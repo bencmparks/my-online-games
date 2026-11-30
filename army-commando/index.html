@@ -13,6 +13,8 @@ a{color:#bbf7d0}
 h1{margin:.3rem 0;color:#86efac}
 p{margin:.35rem 0;color:#d1fae5}
 canvas{display:block;width:100%;height:auto;border:.3rem solid #3f5b3a;border-radius:.75rem;background:#0b130d;touch-action:none;cursor:crosshair}
+input{padding:.4rem .6rem;border:1px solid #4b7a4b;border-radius:.5rem;background:#0b130d;color:#f8fafc;font:inherit;width:9rem}
+.names{margin:.6rem 0 0}.names label{margin:0 .5rem;color:#bbf7d0}[hidden]{display:none!important}
 button.on{outline:3px solid #fde047}
 button{margin:.5rem .25rem 0;padding:.6rem 1.1rem;border:1px solid #4b7a4b;border-radius:.5rem;background:#86efac;color:#102019;font:inherit;font-weight:bold;cursor:pointer}
 </style>
@@ -21,8 +23,10 @@ button{margin:.5rem .25rem 0;padding:.6rem 1.1rem;border:1px solid #4b7a4b;borde
 <main>
 <a href="../">← All games</a>
 <h1>Tile IO</h1>
-<p>Lead your commando out of your camp, claim ground and march back to lock it in. Cut an enemy's trail to eliminate them, and don't let anyone cut yours. Move with WASD or arrows, or click or tap where you want to go. In Circle mode you are a round circle and steer in any direction, even diagonally, by moving the mouse. You only see a fifth of the board, with you in the middle. If you are caught, you come back in at a new camp as long as the others own less than half of the map. In the Teams modes you and two soldier robots form one green army (you start at the same spot and share all the ground) against a red army of three robots, and your army wins at 95% of the map.</p>
+<p>Lead your commando out of your camp, claim ground and march back to lock it in. Cut an enemy's trail to eliminate them, and don't let anyone cut yours. Move with WASD or arrows, or click or tap where you want to go. In Circle mode you are a round circle and steer in any direction, even diagonally, by moving the mouse. You only see a fifth of the board, with you in the middle. If you are caught, you come back in at a new camp as long as the others own less than half of the map. In the Teams modes there are ten teams of soldier robots: you join one (you start at the same spot as your mates and share all the ground) and every time you are caught you come back on a different team. Choose 2 players for a split-screen match on the same map (player 1 uses WASD, player 2 the arrow keys); you may end up as teammates or enemies. Your team wins at 95% of the map. Type your name below and it shows above you.</p>
 <div><button id="mClassic" class="on">Classic</button><button id="mCircle">Circle mode</button><button id="mTeams">Teams</button><button id="mTeamsCircle">Teams circle</button></div>
+<div id="pRow" hidden><button id="pl1" class="on">1 player</button><button id="pl2">2 players</button></div>
+<div class="names"><label>Name <input id="n1" maxlength="10" placeholder="Player 1"></label><label id="n2w" hidden>Player 2 <input id="n2" maxlength="10" placeholder="Player 2"></label></div>
 <canvas id="c" width="800" height="560"></canvas>
 <button id="again">New game</button>
 </main>
@@ -32,22 +36,29 @@ let CW=100,CH=70,CS=8,SC=1;const BK="army-commando-best";
 let owner=new Uint8Array(CW*CH),trail=new Uint8Array(CW*CH);
 const terr=document.createElement("canvas"),toRGB=l=>l.map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)));
 const idx=(a,b)=>b*CW+a;
-const COLS_SOLO=["#22c55e","#ef4444","#3b82f6","#eab308","#a855f7","#f97316","#14b8a6"],COLS_TEAM=["#22c55e","#22c55e","#22c55e","#ef4444","#ef4444","#ef4444"];
+const COLS_SOLO=["#22c55e","#ef4444","#3b82f6","#eab308","#a855f7","#f97316","#14b8a6"];
 let COLS=COLS_SOLO,RGB=toRGB(COLS);
-const NAMES_SOLO=["You","Alpha","Bravo","Charlie","Delta","Echo","Foxtrot"],NAMES_TEAM=["You","Soldier 1","Soldier 2","Red 1","Red 2","Red 3"];
-let teams=false;
-// soldiers of one army (ids 1-3 against 4-6) share one territory id (a.tm) in the Teams modes
-const ally=(p,q)=>p===q||(teams&&p>0&&q>0&&(p<=3)===(q<=3));
+const NAMES_SOLO=["","Alpha","Bravo","Charlie","Delta","Echo","Foxtrot"];
+const TEAMS=[["Green","#22c55e"],["Red","#ef4444"],["Blue","#3b82f6"],["Yellow","#eab308"],["Purple","#a855f7"],["Orange","#f97316"],["Teal","#14b8a6"],["Pink","#ec4899"],["Silver","#d1d5db"],["Brown","#b45309"]],COLS_TEAM=TEAMS.map(t=>t[1]),PERTEAM=2;
+let teams=false,twoP=false,hum=[];
+const NK="tile-io-names",saved=(()=>{try{return JSON.parse(localStorage.getItem(NK))||[]}catch(_){return[]}})();
+const n1=document.getElementById("n1"),n2=document.getElementById("n2");n1.value=saved[0]||"";n2.value=saved[1]||"";
+const nameOf=i=>((i?n2:n1).value.trim().slice(0,10))||(i?"Player 2":"Player 1");
+const pickTeam=old=>{let t;do t=1+Math.random()*TEAMS.length|0;while(t===old);return t};
+function syncNames(){localStorage.setItem(NK,JSON.stringify([n1.value,n2.value]));hum.forEach((h,i)=>h.name=nameOf(i))}
+n1.oninput=n2.oninput=syncNames;
+// soldiers of one team share one territory id (a.tm) in the Teams modes; owner[] holds a team id, trail[] an agent id
+const ally=(p,q)=>p===q||(teams&&p>0&&q>0&&ag[p-1]&&ag[q-1]&&ag[p-1].tm===ag[q-1].tm);
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
 let ag=[],over=false,won=false,winT=0,fall=[],best=+localStorage.getItem(BK)||0,cnt=[],cntT=0,flash=0,msg="",msgT=0;
 const mouse={x:-1,y:-1,use:false};
 let circle=false;
 // the view shows about a fifth of the board, centred on you
-const ZOOM=Math.sqrt(5);let camX=400,camY=280;
+const ZOOM=Math.sqrt(5),cams=[{x:400,y:280},{x:400,y:280}];
 
 function spawn(a){
-  let found=false;
+  let found=false;a.col=COLS[a.tm-1];
   if(teams){
     // soldiers join their army: same spot as a mate at the start, otherwise on the army's own ground
     const mate=ag.find(o=>o!==a&&o.tm===a.tm&&o.alive&&!o.out);
@@ -73,8 +84,15 @@ function spawn(a){
 }
 function newGame(){
   owner.fill(0);trail.fill(0);over=false;won=false;fall=[];ag=[];
-  const names=teams?NAMES_TEAM:NAMES_SOLO;COLS=teams?COLS_TEAM:COLS_SOLO;RGB=toRGB(COLS);
-  for(let i=0;i<names.length;i++){const a={id:i+1,name:names[i],col:COLS[i],tm:teams?(i<3?1:4):i+1,bot:i>0,kills:0,respawn:0,aggr:Math.random()<.5,speed:(i?6.2+Math.random()*1.2:8)*SC};ag.push(a);a.alive=false;a.trail=[];spawn(a)}
+  COLS=teams?COLS_TEAM:COLS_SOLO;RGB=toRGB(COLS);
+  const defs=[];
+  if(teams){
+    const t1=pickTeam(0);defs.push({name:nameOf(0),tm:t1,hp:0});
+    if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1),hp:1});
+    for(let t=1;t<=TEAMS.length;t++)for(let j=1;j<=PERTEAM;j++)defs.push({name:TEAMS[t-1][0]+" "+j,tm:t,bot:true});
+  }else for(let i=0;i<COLS.length;i++)defs.push(i?{name:NAMES_SOLO[i],tm:i+1,bot:true}:{name:nameOf(0),tm:1,hp:0});
+  for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC;a.alive=false;a.trail=[];ag.push(a);spawn(a)}
+  hum=ag.filter(a=>!a.bot);
   msg="Go!";msgT=1.5;
 }
 function pct(id){let s=0;for(let i=0;i<owner.length;i++)if(owner[i]===id)s++;return 100*s/owner.length}
@@ -83,28 +101,33 @@ function kill(v,by){
   v.alive=false;
   for(const t of v.trail)trail[t]=0;
   v.trail=[];
-  const heir=by&&by!==v?by.tm:0;
+  const heir=by&&by!==v?by.tm:0,old=v.tm;
   if(heir&&v.bot&&!by.bot)flash=.25;
-  if(!teams||!ag.some(o=>o!==v&&o.tm===v.tm&&o.alive))for(let i=0;i<owner.length;i++)if(owner[i]===v.tm)owner[i]=heir;
+  if(!teams||!ag.some(o=>o!==v&&o.tm===old&&o.alive))for(let i=0;i<owner.length;i++)if(owner[i]===old)owner[i]=teams?0:heir;
   if(by&&by!==v)by.kills++;
   v.respawn=v.bot?3:2;
   if(!v.bot){
-    // you come back in unless the others already own half of the map
-    let others=0;for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==v.tm)others++;
+    // you come back in unless the others already own half of the map (in Teams: one other team owns half)
+    let others=0;
+    if(teams){const per=new Array(TEAMS.length+1).fill(0);for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==old)per[owner[i]]++;others=Math.max(...per)}
+    else for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==old)others++;
     cntT=0;
     if(others/owner.length>=.5){over=true;if(lastPct>best){best=lastPct;localStorage.setItem(BK,best)}}
+    else if(teams){v.tm=pickTeam(old);msg=v.name+" caught! Joining the "+TEAMS[v.tm-1][0]+" team...";msgT=2}
     else{msg="Caught! Coming back in...";msgT=2}
   }
   else if(by&&!by.bot){msg="Eliminated "+v.name+"!";msgT=1.5}
 }
 let lastPct=0;
 const WINPCT=100;
-function win(){
+function win(wt){
   over=won=true;winT=0;msgT=0;
   if(lastPct>best){best=lastPct;localStorage.setItem(BK,best)}
   const m=document.createElement("canvas");m.width=CW;m.height=CH;const g=m.getContext("2d");
-  g.fillStyle="#fff";g.font="bold "+36*SC+"px Arial";g.textAlign="center";g.textBaseline="middle";
-  g.fillText("YOU",CW/2,CH*.27);g.fillText("WIN",CW/2,CH*.73);
+  const who=(hum.filter(h=>h.tm===wt).map(h=>h.name.toUpperCase()).join(" & ")||"YOU");
+  g.fillStyle="#fff";g.textAlign="center";g.textBaseline="middle";
+  let fs=36*SC;g.font="bold "+fs+"px Arial";while(g.measureText(who).width>CW*.94&&fs>6){fs-=1;g.font="bold "+fs+"px Arial"}
+  g.fillText(who,CW/2,CH*.27);g.font="bold "+36*SC+"px Arial";g.fillText("WIN",CW/2,CH*.73);
   const px=g.getImageData(0,0,CW,CH).data;
   fall=[];
   for(let k=0;k<CW*CH;k++){
@@ -176,7 +199,7 @@ function botPick(a){
   return pick;
 }
 function pickPlayerDir(a){
-  if(mouse.use){
+  if(mouse.use&&!twoP){
     const dx=mouse.x/(CS*ZOOM),dy=mouse.y/(CS*ZOOM);
     if(Math.abs(dx)>1||Math.abs(dy)>1){
       const ang=Math.atan2(dy,dx),q=Math.round(ang/(Math.PI/4)),d=circle?[Math.round(Math.cos(q*Math.PI/4)),Math.round(Math.sin(q*Math.PI/4))]:Math.abs(dx)>Math.abs(dy)?[Math.sign(dx),0]:[0,Math.sign(dy)];
@@ -184,17 +207,25 @@ function pickPlayerDir(a){
     }
   }
 }
-const keyDir={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]};
+const K1={KeyW:[0,-1],KeyS:[0,1],KeyA:[-1,0],KeyD:[1,0]},K2={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
 addEventListener("keydown",e=>{
-  const d=keyDir[e.code];
-  if(d){e.preventDefault();mouse.use=false;if(circle&&ag[0])ag[0].tang=Math.atan2(d[1],d[0]);const p=ag[0];if(p.alive&&!(d[0]===-p.dx&&d[1]===-p.dy&&p.out))p.nd=d}
+  if(e.target&&e.target.tagName==="INPUT")return;
+  let d=K1[e.code],h=0;if(!d){d=K2[e.code];h=twoP?1:0}
+  if(d){e.preventDefault();if(!twoP)mouse.use=false;const p=hum[h];if(!p)return;if(circle)p.tang=Math.atan2(d[1],d[0]);if(p.alive&&!(d[0]===-p.dx&&d[1]===-p.dy&&p.out))p.nd=d}
   if(e.code==="Enter"&&over)newGame();
 });
 function pos(e){const r=c.getBoundingClientRect();mouse.x=(e.clientX-r.left)/r.width*c.width-c.width/2;mouse.y=(e.clientY-r.top)/r.height*c.height-c.height/2;mouse.use=true}
-c.addEventListener("pointerdown",e=>{if(over){newGame();return}pos(e);try{c.setPointerCapture(e.pointerId)}catch(_){}});
+c.addEventListener("pointerdown",e=>{if(over){newGame();return}if(twoP)return;pos(e);try{c.setPointerCapture(e.pointerId)}catch(_){}});
 c.addEventListener("pointermove",e=>{if(e.pointerType!=="mouse"&&!(e.buttons&1))return;pos(e)});
 document.getElementById("again").onclick=newGame;
-function setMode(v,tm){teams=!!tm;circle=v;SC=v?2:1;CW=100*SC;CH=70*SC;CS=8/SC;owner=new Uint8Array(CW*CH);trail=new Uint8Array(CW*CH);terr.width=CW;terr.height=CH;[["mClassic",!v&&!tm],["mCircle",v&&!tm],["mTeams",!v&&tm],["mTeamsCircle",v&&tm]].forEach(([id,on])=>document.getElementById(id).classList.toggle("on",on));newGame()}
+function syncUI(){
+  if(!teams)twoP=false;
+  document.getElementById("pRow").hidden=!teams;document.getElementById("n2w").hidden=!twoP;
+  document.getElementById("pl1").classList.toggle("on",!twoP);document.getElementById("pl2").classList.toggle("on",twoP);
+}
+document.getElementById("pl1").onclick=()=>{twoP=false;syncUI();newGame()};
+document.getElementById("pl2").onclick=()=>{twoP=true;syncUI();newGame()};
+function setMode(v,tm){teams=!!tm;syncUI();circle=v;SC=v?2:1;CW=100*SC;CH=70*SC;CS=8/SC;owner=new Uint8Array(CW*CH);trail=new Uint8Array(CW*CH);terr.width=CW;terr.height=CH;[["mClassic",!v&&!tm],["mCircle",v&&!tm],["mTeams",!v&&tm],["mTeamsCircle",v&&tm]].forEach(([id,on])=>document.getElementById(id).classList.toggle("on",on));newGame()}
 document.getElementById("mClassic").onclick=()=>setMode(false,false);
 document.getElementById("mCircle").onclick=()=>setMode(true,false);
 document.getElementById("mTeams").onclick=()=>setMode(false,true);
@@ -210,7 +241,7 @@ function step(a){
 }
 function stepFree(a){
   // circle mode: turn smoothly toward the mouse and glide at any angle
-  if(mouse.use){const dx=mouse.x/(CS*ZOOM),dy=mouse.y/(CS*ZOOM);if(Math.hypot(dx,dy)>1.5)a.tang=Math.atan2(dy,dx)}
+  if(mouse.use&&!twoP){const dx=mouse.x/(CS*ZOOM),dy=mouse.y/(CS*ZOOM);if(Math.hypot(dx,dy)>1.5)a.tang=Math.atan2(dy,dx)}
   let df=a.tang-a.ang;df=Math.atan2(Math.sin(df),Math.cos(df));a.ang+=Math.max(-.2,Math.min(.2,df));
   a.dx=Math.cos(a.ang);a.dy=Math.sin(a.ang);
   const ox=a.cx,oy=a.cy,fx=a.fx+a.dx,fy=a.fy+a.dy,nx=Math.floor(fx),ny=Math.floor(fy);
@@ -235,7 +266,7 @@ function update(dt){
   msgT-=dt;flash=Math.max(0,flash-dt);
   for(const a of ag){
     if(!a.alive){
-      if(!over){a.respawn-=dt;if(a.respawn<=0&&spawn(a)&&!a.bot){msg="Back in the fight!";msgT=1.5}}
+      if(!over){a.respawn-=dt;if(a.respawn<=0&&spawn(a)&&!a.bot){msg=teams?a.name+" is back on the "+TEAMS[a.tm-1][0]+" team!":"Back in the fight!";msgT=1.5}}
       continue;
     }
     if(over)continue;
@@ -244,9 +275,9 @@ function update(dt){
   }
   cntT-=dt;
   if(cntT<=0){
-    cntT=.4;cnt=ag.map(()=>0);
+    cntT=.4;cnt=COLS.map(()=>0);
     for(let i=0;i<owner.length;i++)if(owner[i])cnt[owner[i]-1]++;
-    if(!over){const mine=cnt[0];lastPct=Math.round(100*mine/owner.length);if(teams?mine>=owner.length*.95:mine>=owner.length)win()}
+    if(!over){let m=0,wt=0;for(const h of hum){const n=cnt[h.tm-1];if(n>m||!wt){m=n;wt=h.tm}}lastPct=Math.round(100*m/owner.length);if(m>=owner.length*(teams?.95:1))win(wt)}
   }
 }
 function drawSmooth(){
@@ -263,11 +294,11 @@ function drawSmooth(){
     x.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);x.stroke();
   }
 }
-function draw(){
-  x.fillStyle="#040704";x.fillRect(0,0,c.width,c.height);
-  const p0=ag[0],zm=won?1:ZOOM;
-  if(!won&&p0&&p0.alive){camX=(circle?p0.fx-p0.dx*(1-p0.prog):p0.cx+.5-p0.dx*(1-p0.prog))*CS;camY=(circle?p0.fy-p0.dy*(1-p0.prog):p0.cy+.5-p0.dy*(1-p0.prog))*CS}
-  x.save();x.translate(c.width/2,c.height/2);x.scale(zm,zm);if(won)x.translate(-c.width/2,-c.height/2);else x.translate(-camX,-camY);
+function drawWorld(vx,vw,p,ci){
+  const zm=won?1:ZOOM,cam=cams[ci];
+  if(!won&&p&&p.alive){cam.x=(circle?p.fx-p.dx*(1-p.prog):p.cx+.5-p.dx*(1-p.prog))*CS;cam.y=(circle?p.fy-p.dy*(1-p.prog):p.cy+.5-p.dy*(1-p.prog))*CS}
+  x.save();x.beginPath();x.rect(vx,0,vw,c.height);x.clip();
+  x.translate(vx+vw/2,c.height/2);x.scale(zm,zm);if(won)x.translate(-c.width/2,-c.height/2);else x.translate(-cam.x,-cam.y);
   x.fillStyle="#0b130d";x.fillRect(0,0,CW*CS,CH*CS);
   if(won){
     winT+=1/60;
@@ -275,10 +306,11 @@ function draw(){
       const i=f.k%CW,j=(f.k/CW)|0;
       if(f.stay){x.fillStyle="#facc15";x.fillRect(i*CS,j*CS,CS,CS);continue}
       const t=winT-f.delay;
-      if(t<=0){x.fillStyle=COLS[(owner[f.k]||trail[f.k])-1]+"aa";x.fillRect(i*CS,j*CS,CS,CS);continue}
+      const fc=owner[f.k]?COLS[owner[f.k]-1]:ag[trail[f.k]-1].col;
+      if(t<=0){x.fillStyle=fc+"aa";x.fillRect(i*CS,j*CS,CS,CS);continue}
       const Y=j*CS+400*t*t,X=i*CS+f.vx*t;
       if(Y>c.height)continue;
-      x.fillStyle=COLS[(owner[f.k]||trail[f.k])-1]+"aa";x.fillRect(X,Y,CS,CS);
+      x.fillStyle=fc+"aa";x.fillRect(X,Y,CS,CS);
     }
   }
   else if(circle)drawSmooth();
@@ -286,7 +318,7 @@ function draw(){
     const k=idx(i,j),o=owner[k],t=trail[k];
     if(o){x.fillStyle=COLS[o-1]+"aa";x.fillRect(i*CS,j*CS,CS,CS)}
     else if((i+j)%2===0){x.fillStyle="#0f1d12";x.fillRect(i*CS,j*CS,CS,CS)}
-    if(t){x.fillStyle=COLS[t-1];x.fillRect(i*CS+1,j*CS+1,CS-2,CS-2)}
+    if(t){x.fillStyle=ag[t-1].col;x.fillRect(i*CS+1,j*CS+1,CS-2,CS-2)}
   }
   x.strokeStyle="#3f5b3a";x.lineWidth=2;x.strokeRect(1,1,c.width-2,c.height-2);
   for(const a of ag){
@@ -297,27 +329,40 @@ function draw(){
     if(!circle){x.fillStyle="#2f4f2f";x.beginPath();x.arc(X,Y-1,8,Math.PI,0);x.fill();
     x.fillStyle="#fff";x.fillRect(X-4,Y,8,2)}else{x.fillStyle="#fff6";x.beginPath();x.arc(X-2.5,Y-2.5,3,0,7);x.fill()}
     x.strokeStyle="#000";x.lineWidth=1.5;x.beginPath();x.arc(X,Y,8,0,7);x.stroke();
-    if(a.id===1){x.fillStyle="#fff";x.font="bold 11px Arial";x.textAlign="center";x.fillText("YOU",X,Y-13)}
+    if(!a.bot){x.fillStyle="#fff";x.font="bold 11px Arial";x.textAlign="center";x.fillText(a.name,X,Y-13)}
   }
   x.restore();
+}
+function hud(vx,p){
+  const tot=owner.length,mine=cnt[p.tm-1]||0;
+  x.fillStyle="#000a";x.fillRect(vx,0,200,56);
+  x.textAlign="left";x.font="bold 16px Arial";x.fillStyle=teams?p.col:"#fff";
+  x.fillText((teams?TEAMS[p.tm-1][0]+" team ":"Territory ")+(100*mine/tot).toFixed(1)+"%",vx+10,22);
+  x.font="13px Arial";x.fillStyle="#bbf7d0";x.fillText(p.name+"  Kills "+p.kills+"  Best "+best+"%",vx+10,44);
+}
+function draw(){
+  x.fillStyle="#040704";x.fillRect(0,0,c.width,c.height);
+  if(won)drawWorld(0,c.width,null,0);
+  else if(hum.length>1){drawWorld(0,c.width/2,hum[0],0);drawWorld(c.width/2,c.width/2,hum[1],1);x.fillStyle="#3f5b3a";x.fillRect(c.width/2-2,0,4,c.height)}
+  else drawWorld(0,c.width,ag[0],0);
   if(flash>0){x.fillStyle="rgba(255,255,255,"+flash*.5+")";x.fillRect(0,0,c.width,c.height)}
-  const tot=owner.length,mine=cnt[0]||0;
-  x.fillStyle="#000a";x.fillRect(0,0,250,56);
-  x.textAlign="left";x.font="bold 16px Arial";x.fillStyle="#fff";
-  x.fillText((teams?"Team ":"Territory ")+(100*mine/tot).toFixed(1)+"%",10,22);
-  x.font="13px Arial";x.fillStyle="#bbf7d0";x.fillText("Kills "+ag[0].kills+"   Best "+best+"%",10,44);
-  const lb=ag.map((a,i)=>({a,n:cnt[i]||0})).filter(r=>!teams||r.a.id===r.a.tm).sort((p,q)=>q.n-p.n).slice(0,5);
-  x.fillStyle="#000a";x.fillRect(c.width-150,0,150,10+lb.length*18);
-  x.textAlign="left";x.font="bold 13px Arial";
-  lb.forEach((r,i)=>{x.fillStyle=r.a.col;x.fillText((i+1)+". "+(teams?(r.a.tm===1?"Your army":"Red army"):r.a.name)+" "+(100*r.n/tot).toFixed(1)+"%",c.width-144,18+i*18)});
+  const tot=owner.length;
+  if(!won){hud(0,hum[0]);if(hum.length>1)hud(c.width/2,hum[1])}
+  const rows=teams?TEAMS.map((t,i)=>({col:t[1],name:t[0]+hum.filter(h=>h.tm===i+1).map(h=>" ("+h.name+")").join(""),n:cnt[i]||0,tm:i+1})):ag.map((a,i)=>({col:a.col,name:a.name,n:cnt[i]||0,tm:a.tm}));
+  rows.sort((p,q)=>q.n-p.n);
+  const lb=rows.slice(0,5).map((r,i)=>Object.assign({rk:i+1},r));
+  for(const h of hum){if(!lb.some(r=>r.tm===h.tm)){const i=rows.findIndex(r=>r.tm===h.tm);if(i>=0)lb.push(Object.assign({rk:i+1},rows[i]))}}
+  x.fillStyle="#000a";x.fillRect(c.width-200,0,200,10+lb.length*18);
+  x.textAlign="left";x.font="bold 12px Arial";
+  lb.forEach((r,i)=>{x.fillStyle=r.col;x.fillText(r.rk+". "+r.name+" "+(100*r.n/tot).toFixed(1)+"%",c.width-194,18+i*18)});
   x.textAlign="center";
   if(msgT>0){x.font="bold 36px Arial";x.fillStyle="rgba(255,255,255,"+Math.min(1,msgT)+")";x.fillText(msg,c.width/2,90)}
   if(won){
-    x.fillStyle="#fff";x.font="20px Arial";x.fillText("Territory "+lastPct+"% · Kills "+ag[0].kills+" · Tap or press Enter to play again",c.width/2,c.height-20);
+    x.fillStyle="#fff";x.font="20px Arial";x.fillText("Territory "+lastPct+"% · Kills "+hum.reduce((s,h)=>s+h.kills,0)+" · Tap or press Enter to play again",c.width/2,c.height-20);
   }else if(over){
     x.fillStyle="#000b";x.fillRect(0,200,c.width,160);x.fillStyle="#fca5a5";x.font="bold 44px Arial";
     x.fillText("Commando down",c.width/2,260);x.fillStyle="#fff";x.font="20px Arial";
-    x.fillText("Territory "+lastPct+"% · Kills "+ag[0].kills+" · Tap or press Enter to play again",c.width/2,300);
+    x.fillText("Territory "+lastPct+"% · Kills "+hum.reduce((s,h)=>s+h.kills,0)+" · Tap or press Enter to play again",c.width/2,300);
   }
 }
 let last=performance.now();
