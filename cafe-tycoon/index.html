@@ -7,7 +7,7 @@ canvas{display:block;width:100%;height:auto;margin:.8rem auto;border:.2rem solid
 .row{display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap;margin:.5rem 0}.row button{padding:.4rem .8rem;font-size:.9rem;background:#1a2e05;color:#f1f5e9;border:.1rem solid #65a30d;border-radius:.6rem;cursor:pointer;font-weight:700}.row button.on{background:#a3e635;color:#111}
 button{touch-action:manipulation}</style></head>
 <body><main><a href="../">← All games</a><h1>🐵 Ape Market</h1>
-<p>Build a giant supermarket! <strong>Walk</strong> (WASD / arrows, or tap the map) around the big store. Grab fruit, corn, eggs and more from the <strong>farms</strong> up top and drop them on the matching <strong>shelves</strong>. Carry raw goods to <strong>machines</strong> (corn → 🍿, bananas → 🧃, milk → 🧀) and shelve what they make. Buy up to three 👮 security guards (yellow pad) to patrol and chase vandals; caught vandals vanish in a puff of colourful smoke that can stun guards. Sometimes 3 vandals sneak in at once! Catch sneaky 😈 vandals before they spray graffiti on a shelf (clean it by standing there). Rich apes in top hats pay triple and drop 💰 as they walk (grab it!). Ape customers shop their whole list, then line up at a <strong>register</strong>: stand there to ring them up and walk over the <strong>💵 pile</strong> to collect. Turn on <strong>2 Players</strong> to run the same market together on one keyboard (P1 WASD, P2 arrows; shared cash, shelves and pads). Stand on glowing <strong>pads</strong> to unlock new goods, registers, cashiers, helpers, bigger shelves, better prices and more.</p>
+<p>Build a giant supermarket! <strong>Walk</strong> (WASD / arrows, or tap the map) around the big store. Grab fruit, corn, eggs and more from the <strong>farms</strong> up top and drop them on the matching <strong>shelves</strong>. Carry raw goods to <strong>machines</strong> (corn → 🍿, bananas → 🧃, milk → 🧀) and shelve what they make. Buy up to three 👮 security guards (yellow pad) to patrol and chase vandals; caught vandals vanish in a puff of colourful smoke that can stun guards. Sometimes 3 vandals sneak in at once! Catch sneaky 😈 vandals before they spray graffiti on a shelf (clean it by standing there). Rich apes in top hats pay triple and drop 💰 as they walk (grab it!). Ape customers shop their whole list, then line up at a <strong>register</strong>: stand there to ring them up and walk over the <strong>💵 pile</strong> to collect. Turn on <strong>2 Players</strong> to run the same market together on one keyboard with a split screen (P1 WASD, P2 arrows; shared cash, shelves and pads). Stand on glowing <strong>pads</strong> to unlock new goods, registers, cashiers, helpers, bigger shelves, better prices and more.</p>
 <div class="hud"><span id="cash"></span><span id="served"></span><span id="carry"></span><span id="staff"></span></div>
 <canvas id="c" width="800" height="520" aria-label="Ape Market game"></canvas>
 <div class="row" id="spd" aria-label="Game speed"><span style="align-self:center;font-weight:700;color:#d9f99d">Speed:</span></div>
@@ -96,7 +96,7 @@ function update(dt){
  let dx=(kd("KeyD","ArrowRight")?1:0)-(kd("KeyA","ArrowLeft")?1:0),dy=(kd("KeyS","ArrowDown")?1:0)-(kd("KeyW","ArrowUp")?1:0);
  if(dx||dy){P.mt=null}else if(P.mt){const d=dist(P,P.mt);if(d<6)P.mt=null;else{dx=(P.mt.x-P.x)/d;dy=(P.mt.y-P.y)/d}}
  if(dx||dy){const m=Math.hypot(dx,dy);P.x=Math.max(20,Math.min(WW-20,P.x+dx/m*SPD()*dt));P.y=Math.max(20,Math.min(WH-20,P.y+dy/m*SPD()*dt))}
- if(two){const o=P===P1?P2:P1;P.x=Math.max(o.x-(VW-100),Math.min(o.x+VW-100,P.x));P.y=Math.max(o.y-(VH-110),Math.min(o.y+VH-110,P.y))}}
+}
  for(const p of PRODS){if(!s.pr[p])continue;const f=INFO[p].from;
   if(!f){const r=prod[p];if(r.n<PCAP){r.t+=dt;if(r.t>=INFO[p].t*GROW()){r.t=0;r.n++}}}
   else{const m=mach[p];if(m.in>=2&&m.out<PCAP){m.t+=dt;if(m.t>=5/(1+.4*s.up.mach)){m.t=0;m.in-=2;m.out++}}else m.t=0}}
@@ -170,9 +170,12 @@ function ape(px,py,fur,shirt,o={}){const pv=apePrev[apeI]||(apePrev[apeI]={x:px,
  if(o.hat==="top"){x.fillStyle="#111";x.fillRect(px-17,py-31,34,5);x.fillRect(px-10,py-47,20,17);x.fillStyle="#facc15";x.fillRect(px-10,py-35,20,4)}
  if(o.hat==="cap"){x.fillStyle=o.cap;x.beginPath();x.arc(px,py-19,14.5,Math.PI,0);x.fill();x.beginPath();x.ellipse(px+9,py-20,11,3.5,0,0,7);x.fill()}}
 const skin=c=>Math.abs(Math.floor(c.ox*13));
+let camB={x:0,y:0};
 function draw(){apeI=0;
- const cx=two?(P.x+P2.x)/2:P.x,cy=two?(P.y+P2.y)/2:P.y;cam.x=Math.max(0,Math.min(WW-VW,cx-VW/2));cam.y=Math.max(0,Math.min(WH-VH,cy-VH/2));
- x.save();x.translate(-Math.round(cam.x),-Math.round(cam.y));
+ if(two){const hw=VW/2-2;[[P1,0],[P2,VW/2+2]].forEach(([q,vx],i)=>{apeI=0;const c=i?camB:cam;c.x=Math.max(0,Math.min(WW-hw,q.x-hw/2));c.y=Math.max(0,Math.min(WH-VH,q.y-VH/2));x.save();x.beginPath();x.rect(vx,0,hw,VH);x.clip();x.translate(vx-Math.round(c.x),-Math.round(c.y));world();x.restore()});x.fillStyle="#000";x.fillRect(VW/2-2,0,4,VH)}
+ else{cam.x=Math.max(0,Math.min(WW-VW,P.x-VW/2));cam.y=Math.max(0,Math.min(WH-VH,P.y-VH/2));x.save();x.translate(-Math.round(cam.x),-Math.round(cam.y));world();x.restore()}
+ drawHud()}
+function world(){
  x.fillStyle=MKT().bg;x.fillRect(0,0,WW,WH);x.fillStyle=MKT().tl;for(let i=0;i<WW;i+=100)for(let j=0;j<WH;j+=100)if((i+j)/100%2)x.fillRect(i,j,100,100);
  x.fillStyle="#bef264";x.fillRect(0,16,WW,170);x.fillStyle="#65a30d";x.fillRect(0,0,WW,16);x.fillRect(0,184,WW,6);
  
@@ -204,15 +207,16 @@ for(const guard of GD()){ape(guard.x,guard.y+4,"#6b4423","#1e3a8a",{hat:"cap",ca
  P.items.forEach((p,i)=>text(INFO[p].e,P.x,P.y-38-i*10,18,"#000"));
  if(two){ape(P2.x,P2.y+4,"#7a4a1f","#3b82f6",{hat:"cap",cap:"#38bdf8",still:!(keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight)});P2.items.forEach((p,i)=>text(INFO[p].e,P2.x,P2.y-38-i*10,18,"#000"));text("P1",P.x,P.y-24,11,"#7f1d1d");text("P2",P2.x,P2.y-24,11,"#1e3a8a")}
  for(const f of floats){x.globalAlpha=Math.min(1,f.l);text(f.t,f.x,f.y-(1.2-f.l)*40,18,f.c);x.globalAlpha=1}
- x.restore();
+}
+function drawHud(){
  let hint="";if(s.served<1&&!shelf.banana&&!P.items.length)hint="Walk up to the 🍌 grove to grab bananas";else if(s.served<1&&P.items.length)hint="Drop the fruit on the matching shelf";else if(queues[0].length&&!hasC(0)&&dist(P,regPos(0))>=95)hint="Stand at the register to ring up customers";else if(piles.some(v=>v>0))hint="Collect the 💵 cash pile";
  if(vands.some(v=>v.st!=="flee"))hint="😈 Vandal! Catch it before it tags a shelf!";else if(PRODS.some(p=>tag[p]))hint="Stand at the tagged shelf to clean it";
  if(hint){x.fillStyle="rgb(0 0 0 / 65%)";x.fillRect(VW/2-190,VH-40,380,28);text(hint,VW/2,VH-20,15,"#fff")}
- const mx=VW-160,my=8,ms=150/WW;x.fillStyle="rgb(0 0 0 / 45%)";x.fillRect(mx-2,my-2,154,WH*ms+4);x.fillStyle=MKT().bg;x.fillRect(mx,my,150,WH*ms);x.fillStyle="#bef264";x.fillRect(mx,my,150,186*ms);
+ const mx=two?VW/2-75:VW-160,my=8,ms=150/WW;x.fillStyle="rgb(0 0 0 / 45%)";x.fillRect(mx-2,my-2,154,WH*ms+4);x.fillStyle=MKT().bg;x.fillRect(mx,my,150,WH*ms);x.fillStyle="#bef264";x.fillRect(mx,my,150,186*ms);
  for(const p of PRODS){x.fillStyle=s.pr[p]?"#166534":"#4d7c0f66";x.fillRect(mx+(INFO[p].x-12)*ms,my+(INFO[p].y-12)*ms,24*ms,24*ms+2)}
  for(const v of vands){x.fillStyle="#dc2626";x.fillRect(mx+v.x*ms-2,my+v.y*ms-2,4,4)}
  for(const c of custs){x.fillStyle="#2563eb";x.fillRect(mx+c.x*ms-1,my+c.y*ms-1,2,2)}
- x.strokeStyle="#fff";x.lineWidth=1;x.strokeRect(mx+cam.x*ms,my+cam.y*ms,VW*ms,VH*ms);x.fillStyle="#facc15";x.fillRect(mx+P.x*ms-2,my+P.y*ms-2,4,4);if(two){x.fillStyle="#38bdf8";x.fillRect(mx+P2.x*ms-2,my+P2.y*ms-2,4,4)}}
+ x.strokeStyle="#fff";x.lineWidth=1;if(two){x.strokeRect(mx+cam.x*ms,my+cam.y*ms,(VW/2-2)*ms,VH*ms);x.strokeRect(mx+camB.x*ms,my+camB.y*ms,(VW/2-2)*ms,VH*ms)}else x.strokeRect(mx+cam.x*ms,my+cam.y*ms,VW*ms,VH*ms);x.fillStyle="#facc15";x.fillRect(mx+P.x*ms-2,my+P.y*ms-2,4,4);if(two){x.fillStyle="#38bdf8";x.fillRect(mx+P2.x*ms-2,my+P2.y*ms-2,4,4)}}
 function ui(){const hk=Math.floor(s.cash)+"|"+s.served+"|"+P.items.length+"|"+P2.items.length+two+"|"+CAP()+"|"+workers.length+"|"+NREG();if(hk===hudKey)return;hudKey=hk;
  document.querySelector("#cash").textContent="💰 $"+Math.floor(s.cash);document.querySelector("#served").textContent="🛒 Customers: "+s.served;document.querySelector("#carry").textContent=two?"🎒 P1 "+P.items.length+"/"+CAP()+" · P2 "+P2.items.length+"/"+CAP():"🎒 "+P.items.length+"/"+CAP();
  document.querySelector("#staff").textContent="🧾 Registers: "+NREG()+" · 🐒 Helpers: "+workers.length+" · 🧑‍💼 Cashiers: "+(s.up.c1+s.up.c2+s.up.c3)}
@@ -224,7 +228,7 @@ document.querySelector("#two").onclick=function(){two=!two;if(two){P2.x=P.x+50;P
 document.querySelector("#reset").onclick=()=>{if(confirm("Reset all progress?")){s=JSON.parse(JSON.stringify(DEF));initWorld();save();hudKey=""}};
 addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code))e.preventDefault();keys[e.code]=true});
 addEventListener("keyup",e=>{keys[e.code]=false});
-C.addEventListener("pointerdown",e=>{const r=C.getBoundingClientRect();P.mt={x:(e.clientX-r.left)/r.width*VW+cam.x,y:(e.clientY-r.top)/r.height*VH+cam.y}});
+C.addEventListener("pointerdown",e=>{const r=C.getBoundingClientRect();if(two&&(e.clientX-r.left)/r.width>=.5)return;P.mt={x:(e.clientX-r.left)/r.width*VW+cam.x,y:(e.clientY-r.top)/r.height*VH+cam.y}});
 function loop(ts){let dt=Math.min(.05,(ts-last)/1000||0)*speed;last=ts;while(dt>0){const d=Math.min(dt,.05);update(d);dt-=d}draw();ui();requestAnimationFrame(loop)}
 applyMarket();buildMk();syncWorkers();requestAnimationFrame(loop);setInterval(save,5000);
 </script><script src="../ads.js"></script></body></html>
