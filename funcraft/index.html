@@ -101,6 +101,7 @@
       torch: { label: "Torch", color: [250, 204, 21], solid: false }, fire: { label: "Fire", color: [249, 115, 22], solid: false, hidden: true },
       bucket: { label: "Bucket", color: [148, 163, 184] }, waterBucket: { label: "Water bucket", color: [56, 189, 248] }, boat: { label: "Boat", color: [139, 90, 43] }, glider: { label: "Glider", color: [220, 60, 60] }, quicksand: { label: "Quicksand", color: [201, 160, 92], solid: false }, airplane: { label: "Airplane", color: [226, 232, 240] }, flower: { label: "Flower", color: [236, 72, 153], solid: false }, chest: { label: "Chest", color: [161, 98, 7] },
       cherryLeaves: { label: "Cherry blossom", color: [249, 168, 212] }, fallLeaves: { label: "Autumn leaves", color: [234, 112, 20] }, snowLeaves: { label: "Frosty leaves", color: [203, 228, 222] },
+      legoRed: { label: "Lego red", color: [220, 30, 30] }, legoBlue: { label: "Lego blue", color: [20, 90, 220] }, legoYellow: { label: "Lego yellow", color: [250, 210, 20] }, legoGreen: { label: "Lego green", color: [30, 160, 60] }, legoWhite: { label: "Lego white", color: [245, 245, 245] }, legoBlack: { label: "Lego black", color: [35, 35, 40] }, legoOrange: { label: "Lego orange", color: [250, 120, 20] }, legoPurple: { label: "Lego purple", color: [130, 50, 190] }, legoPink: { label: "Lego pink", color: [250, 130, 190] }, legoGray: { label: "Lego gray", color: [150, 155, 160] }, legoBrown: { label: "Lego brown", color: [110, 70, 40] }, legoCyan: { label: "Lego cyan", color: [20, 190, 210] },
       door: { label: "Door", color: [150, 95, 45] }, doorOpen: { label: "Open door", color: [150, 95, 45], solid: false, hidden: true }
     };
     const toolTiers = { wood: [.6, "Wooden", [180, 130, 70]], stone: [.4, "Stone", [120, 130, 145]], iron: [.2, "Iron", [226, 232, 240]] }, toolKinds = { Pick: "pickaxe", Axe: "axe", Shovel: "shovel" };
@@ -226,7 +227,8 @@
     ];
     const guestKey = "funcraft-guest-save", saveDefaults = { world: [], inventory: {}, player: null, worldVersion: 0 };
     const saved = GameProfiles.isUnlocked() ? GameProfiles.getGame("funcraft", saveDefaults) : (() => { try { return { ...saveDefaults, ...JSON.parse(localStorage.getItem(guestKey) || "{}") }; } catch { return { ...saveDefaults }; } })();
-    const gameModes = { survival: [true, false, "Survival"], "survival-disaster": [true, true, "Survival + Disasters"], peaceful: [false, false, "Peaceful"], disaster: [false, true, "Disasters"], skyblock: [false, false, "Skyblock"], oneblock: [false, false, "OneBlock"], hub: [false, false, "Hub"], mines: [false, false, "Mines"], bedwars: [true, false, "Bedwars"], containment: [true, false, "Containment Breach"] };
+    const gameModes = { survival: [true, false, "Survival"], "survival-disaster": [true, true, "Survival + Disasters"], peaceful: [false, false, "Peaceful"], disaster: [false, true, "Disasters"], skyblock: [false, false, "Skyblock"], oneblock: [false, false, "OneBlock"], hub: [false, false, "Hub"], mines: [false, false, "Mines"], bedwars: [true, false, "Bedwars"], containment: [true, false, "Containment Breach"], lego: [false, false, "Lego"] };
+    const LEGO = ["legoRed", "legoBlue", "legoYellow", "legoGreen", "legoWhite", "legoBlack", "legoOrange", "legoPurple", "legoPink", "legoGray", "legoBrown", "legoCyan"];
     const skyFamily = (t) => t === "skyblock" || t === "hub" || t === "mines";
     const gameTypeFields = ["world", "player", "mapWidth", "mapDepth", "mapOriginX", "mapOriginZ", "animals", "dayTime", "inventory", "lives", "worldVersion", "deep", "survival", "disasters", "modeName", "chests", "gameType", "oneCount", "slots", "regrow", "bw"];
     // Each game type (normal, skyblock, oneblock) keeps its own world; switching stashes the current one.
@@ -241,7 +243,7 @@
       if (carry) { saved.inventory = carry.inventory; saved.slots = carry.slots; }
       try { localStorage.setItem("funcraft-worlds", JSON.stringify(worlds)); } catch {}
     }
-    { const key = new URLSearchParams(location.search).get("mode"), mode = gameModes[key]; if (mode) { const type = key === "skyblock" || key === "oneblock" || key === "hub" || key === "mines" || key === "bedwars" || key === "containment" ? key : ""; if ((saved.gameType || "") !== type) swapGameType(type); saved.gameType = type; saved.survival = mode[0]; saved.disasters = mode[1]; saved.modeName = mode[2]; } gameType = saved.gameType || ""; document.querySelector("#modeLabel").textContent = saved.modeName ? "Mode: " + saved.modeName : ""; }
+    { const key = new URLSearchParams(location.search).get("mode"), mode = gameModes[key]; if (mode) { const type = key === "skyblock" || key === "oneblock" || key === "hub" || key === "mines" || key === "bedwars" || key === "containment" || key === "lego" ? key : ""; if ((saved.gameType || "") !== type) swapGameType(type); saved.gameType = type; saved.survival = mode[0]; saved.disasters = mode[1]; saved.modeName = mode[2]; } gameType = saved.gameType || ""; document.querySelector("#modeLabel").textContent = saved.modeName ? "Mode: " + saved.modeName : ""; }
     let portalArrival = new URLSearchParams(location.search).has("portal");
     const player = { x: 5.5, y: 8, z: 5.5, yaw: 0, pitch: -.12, velocityY: 0, onGround: false, hunger: 100 };
     const keys = new Set();
@@ -277,6 +279,7 @@
       saved.oneCount = 0; saved.chests = saved.chests || {};
       player.x = gameType === "oneblock" ? 3.5 : 5.5; player.z = gameType === "bedwars" ? 41.5 : 5.5; player.y = surfaceAt(player.x, player.z) + 1; player.velocityY = 0; if (gameType === "bedwars") { saved.bw = {}; inventory.woodSword = 1; inventory.plank = (inventory.plank || 0) + 16; }
       if (gameType === "containment") { cbStart(); return; }
+      if (gameType === "lego") { LEGO.forEach((k) => { inventory[k] = 99; }); return; }
       if (gameType === "hub" || gameType === "mines" || gameType === "bedwars") return;
       if (gameType === "oneblock") { player.yaw = Math.PI / 2; player.pitch = -.35; return; }
       saved.chests[`3,${SKY_Y + 1},4`] = { waterBucket: 1, plank: 8, coal: 4, wheatSeeds: 3, carrotSeeds: 3 };
@@ -314,6 +317,7 @@
     function skyBlock(x, y, z) {
       if (gameType === "bedwars") return bedwarsBlock(x, y, z);
       if (gameType === "containment") return cbBlock(x, y, z);
+      if (gameType === "lego") { const ax = Math.abs(x - 5), az = Math.abs(z - 5); return ax <= 60 && az <= 60 && y <= SKY_Y ? (y === SKY_Y ? "legoGreen" : y === SKY_Y - 1 ? "legoGray" : null) : null; }
       if (gameType === "skyblock" || gameType === "oneblock") { const sp = sidePlatform(x, y, z); if (sp !== undefined) return sp; }
       if (gameType === "hub") {
         const ax = Math.abs(x - 5), az = Math.abs(z - 5);
@@ -1159,7 +1163,7 @@
       }
       if (foods[selected] || swordDamage[selected]) { statusElement.textContent = swordDamage[selected] ? "Swords are for fighting animals and robots." : "Press E to eat."; return; }
       const block = selected === "waterBucket" ? "water" : selected === "lavaBucket" ? "lava" : selected;
-      world[place.y][place.z][place.x] = block; mpBlock(place.x, place.y, place.z, block); inventory[selected] -= 1; if (selected === "waterBucket" || selected === "lavaBucket") inventory.bucket = (inventory.bucket || 0) + 1;
+      world[place.y][place.z][place.x] = block; mpBlock(place.x, place.y, place.z, block); inventory[selected] -= 1; if (gameType === "lego" && LEGO.includes(selected)) inventory[selected] = 99; if (selected === "waterBucket" || selected === "lavaBucket") inventory.bucket = (inventory.bucket || 0) + 1;
       statusElement.textContent = `Placed ${types[block].label.toLowerCase()}.`; rebuildMesh(); persistAndRender();
     }
     function lightFire() {
@@ -1527,7 +1531,7 @@
     function mpSnapshot() { return { t: "world", deep, gt: gameType, world: encodeWorld(), w: mapWidth, d: mapDepth, ox: mapOriginX, oz: mapOriginZ, animals, px: player.x + mapOriginX, py: player.y, pz: player.z + mapOriginZ, edits: [...lobbyEdits] }; }
     function mpAdopt(data) {
       const priorDeep = deep; setDepth(Number(data.deep) || 0); const next = decodeWorld(data.world, data.d, data.w); if (!next) setDepth(priorDeep); if (!next || ![data.w, data.d, data.ox, data.oz, data.px, data.py, data.pz].every(Number.isFinite)) return;
-      world = next; gameType = data.gt === "skyblock" || data.gt === "oneblock" || data.gt === "hub" || data.gt === "mines" || data.gt === "bedwars" || data.gt === "containment" ? data.gt : ""; mapWidth = data.w; mapDepth = data.d; mapOriginX = data.ox; mapOriginZ = data.oz; animals = Array.isArray(data.animals) ? data.animals : [];
+      world = next; gameType = data.gt === "skyblock" || data.gt === "oneblock" || data.gt === "hub" || data.gt === "mines" || data.gt === "bedwars" || data.gt === "containment" || data.gt === "lego" ? data.gt : ""; mapWidth = data.w; mapDepth = data.d; mapOriginX = data.ox; mapOriginZ = data.oz; animals = Array.isArray(data.animals) ? data.animals : [];
       lobbyEdits.clear(); (Array.isArray(data.edits) ? data.edits : []).forEach(([key, value]) => lobbyEdits.set(key, value)); burningPlanks.clear(); thrown.length = 0;
       player.x = Math.max(1, data.px - mapOriginX + 1); player.z = Math.max(1, data.pz - mapOriginZ); player.y = data.py + .5; player.velocityY = 0; mp.adopted = true; gliding = false;
       rebuildMesh(); workbenchNearby = nearWorkbench(); renderCrafting(); mpStatusElement.textContent = `Connected to room ${mp.code}. You are in the host's world; your own world is safe.`;
