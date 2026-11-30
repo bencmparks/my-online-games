@@ -12,6 +12,7 @@ button{padding:.55rem .9rem;border:0;border-radius:.5rem;background:#475569;colo
 <p>Fight through a big maze with two mirrored territories (a new maze every game)! Grab the enemy flag and carry it back to your base. Tag enemies in your own half to send them home. Get tagged in their half and you drop the flag! First to 3 wins. Power-ups: ⚡ speed boost, 🛡️ shield (blocks one tag), ❄️ freeze (stuns the other team). Brown mud slows everyone down.</p>
 <p><b>1 Player:</b> WASD / arrows (or touch and drag), Space = dash. <b>2 Players</b> (versus, or both on the blue team): P1 WASD + Space, P2 arrows + Enter. <b>3D view:</b> W/S (or Up/Down) move, A/D (or Left/Right) turn; two players get a split screen, and each screen has a minimap in the bottom left.</p>
 <div class="row"><button class="d" data-d="0">Easy</button><button class="d on" data-d="1">Normal</button><button class="d" data-d="2">Hard</button><button id="np">👤 1 Player</button><button id="vw">🖥️ View: 2D</button><button id="dash">💨 Dash</button><button id="rs">Restart</button></div>
+<div id="online"></div>
 <canvas id="c" width="800" height="500"></canvas>
 <script>
 const c=document.getElementById("c"),x=c.getContext("2d");
@@ -32,11 +33,14 @@ function genMaze(){
  [...Array(NR).keys()].sort(()=>Math.random()-.5).slice(0,4).forEach(r=>RT[7][r]=true);
  for(let c=0;c<7;c++)for(let r=0;r<NR;r++)RT[14-c][r]=RT[c][r];
  for(let c=0;c<8;c++)for(let r=0;r<NR;r++)DN[15-c][r]=DN[c][r];
+ MUD=[];for(let k=0;k<3;k++){const c=2+Math.floor(Math.random()*6),r=Math.floor(Math.random()*NR);MUD.push([c*CW+5,r*CW+5,40,40],[(15-c)*CW+5,r*CW+5,40,40])}
+ wallsFromMaze();
+}
+function wallsFromMaze(){
  WALLS=[];
  for(let c=1;c<NC;c++)for(let r=0;r<NR;r++)if(!RT[c-1][r])WALLS.push([c*CW-5,r*CW,10,CW]);
  for(let c=0;c<NC;c++)for(let r=1;r<NR;r++)if(!DN[c][r-1])WALLS.push([c*CW,r*CW-5,CW,10]);
  for(let c=1;c<NC;c++)for(let r=1;r<NR;r++)WALLS.push([c*CW-5,r*CW-5,10,10]);
- MUD=[];for(let k=0;k<3;k++){const c=2+Math.floor(Math.random()*6),r=Math.floor(Math.random()*NR);MUD.push([c*CW+5,r*CW+5,40,40],[(15-c)*CW+5,r*CW+5,40,40])}
  buildGrid();
 }
 function buildGrid(){
@@ -57,18 +61,23 @@ function steer(u,gx,gy){
  for(let i=0;i<q.length;i++){const [c,r]=q[i];if(c===sc&&r===sr)break;for(const [a,b] of nbrs(c,r)){const k=a*NR+b;if(!prev.has(k)){prev.set(k,[c,r]);q.push([a,b])}}}
  const nx=prev.get(sc*NR+sr);if(!nx)return[gx-u.x,gy-u.y];
  return[nx[0]*CW+CW/2-u.x,nx[1]*CW+CW/2-u.y]}
-const down={},tgt={on:false,x:0,y:0};let diff=1,S,PL=[],twoP=false,coop=false,view3=false;
+const down={},tgt={on:false,x:0,y:0};let diff=1,S,PL=[],RU=null,online=false,isGuest=false,gReady=false,net=null,remote={u:0,d:0,l:0,r:0,v:false},twoP=false,coop=false,view3=false;
 const half=px=>px<400?0:1;
 const wallHit=(px,py,r)=>WALLS.some(([a,b,w,h])=>px>a-r&&px<a+w+r&&py>b-r&&py<b+h+r);
 const you=u=>!!u.pl&&!twoP;
 const who=u=>u.pl&&twoP?"Player "+u.pl:you(u)?"You":NAME[u.team];
 function mk(team,role,bot,i){const sx=team?775:25,sy=(3+i)*50+25;
   return{team,role,bot,x:sx,y:sy,sx,sy,stun:0,dash:0,dc:0,fx:team?-1:1,fy:0,id:i+team*3,lx:sx,ly:sy,lt:0,side:0,sdir:1,lim:false,spd:0,sh:0,imm:0,a:team?Math.PI:0,pl:0}}
-function reset(){genMaze();
+function reset(){
+  if(isGuest){if(net)net.send({t:"r"});return}
+  genMaze();build();
+  if(online&&net&&net.active())net.send({t:"i",coop,RT,DN,MUD});
+}
+function build(){
   S={u:[mk(0,"you",false,1),mk(0,"att",true,0),mk(0,"def",true,2),mk(1,"att",true,0),mk(1,"att",true,1),mk(1,"def",true,2)],
    f:[{team:0,x:HOME[0].x,y:HOME[0].y,c:null,t:0},{team:1,x:HOME[1].x,y:HOME[1].y,c:null,t:0}],sc:[0,0],pu:[],puT:4,over:-1,msg:coop?"Team up! Player 1 + Player 2 vs the red robots":twoP?"Player 1 vs Player 2 — grab the other flag!":"Go get the red flag!",msgT:2.5,t:0};
-  S.u[0].pl=1;PL=[S.u[0],null];
-  if(twoP){const q=S.u[coop?1:3];q.bot=false;q.pl=2;q.role="you";PL[1]=q}
+  S.u[0].pl=1;PL=[S.u[0],null];RU=null;
+  if(twoP){const q=S.u[coop?1:3];q.bot=false;q.pl=2;q.role="you";RU=q;PL[1]=online?null:q}
 }
 const carrying=u=>S.f.some(f=>f.c===u);
 function say(t){S.msg=t;S.msgT=2.2}
@@ -119,20 +128,21 @@ function ai(u,dt){
   if(u.lim){if(u.team===0&&u.x>388)u.x=388;if(u.team===1&&u.x<412)u.x=412}
 }
 const KS=[["KeyW","ArrowUp"],["KeyS","ArrowDown"],["KeyA","ArrowLeft"],["KeyD","ArrowRight"]];
-function keys(u){const i=twoP?(u.pl===2?1:0):-1,g=j=>i<0?(down[KS[j][0]]||down[KS[j][1]]):down[KS[j][i]];return{u:g(0),d:g(1),l:g(2),r:g(3)}}
+function keys(u){if(online&&u.pl===2)return{u:remote.u,d:remote.d,l:remote.l,r:remote.r};const i=twoP&&!online?(u.pl===2?1:0):-1,g=j=>i<0?(down[KS[j][0]]||down[KS[j][1]]):down[KS[j][i]];return{u:g(0),d:g(1),l:g(2),r:g(3)}}
 function player(u,dt){
-  const k=keys(u);let sp=165*(carrying(u)?.94:1);if(u.dash>0)sp*=2.1;
-  if(view3){
+  const k=keys(u),rem=online&&u.pl===2,own=!rem&&!(twoP&&!online),v3=rem?remote.v:view3;let sp=165*(carrying(u)?.94:1);if(u.dash>0)sp*=2.1;
+  if(v3){
     let t=(k.r?1:0)-(k.l?1:0),f=(k.u?1:0)-(k.d?1:0);
-    if(!twoP&&tgt.on&&!t&&!f){t=Math.max(-1,Math.min(1,(tgt.x-W/2)/(W/3)));f=1}
+    if(own&&tgt.on&&!t&&!f){t=Math.max(-1,Math.min(1,(tgt.x-W/2)/(W/3)));f=1}
     u.a+=t*2.6*dt;
     if(f)mv(u,Math.cos(u.a)*f,Math.sin(u.a)*f,sp,dt);
     return}
   let dx=(k.r?1:0)-(k.l?1:0),dy=(k.d?1:0)-(k.u?1:0);
-  if(!dx&&!dy&&!twoP&&tgt.on){const ex=tgt.x-u.x,ey=tgt.y-u.y;if(Math.hypot(ex,ey)>8){[dx,dy]=steer(u,tgt.x,tgt.y)}}
+  if(!dx&&!dy&&own&&tgt.on){const ex=tgt.x-u.x,ey=tgt.y-u.y;if(Math.hypot(ex,ey)>8){[dx,dy]=steer(u,tgt.x,tgt.y)}}
   if(dx||dy)mv(u,dx,dy,sp,dt);
 }
-function doDash(i){const u=PL[i]||PL[0];if(S.over>=0||u.stun>0||u.dash>0||u.dc>0)return;u.dash=.22;u.dc=1.8}
+function doDash(i){if(isGuest){if(net)net.send({t:"d"});return}dashU(PL[i]||PL[0])}
+function dashU(u){if(!u||S.over>=0||u.stun>0||u.dash>0||u.dc>0)return;u.dash=.22;u.dc=1.8}
 function update(dt){
   if(S.over>=0)return;
   S.t+=dt;S.msgT-=dt;
@@ -291,7 +301,7 @@ function draw(){
   if(S.msgT>0&&S.over<0){x.globalAlpha=Math.min(1,S.msgT);x.fillStyle="#000a";x.fillRect(150,TOP+6,500,36);x.fillStyle="#fde047";x.font="bold 18px system-ui";x.textAlign="center";x.fillText(S.msg,400,TOP+30);x.globalAlpha=1}
   if(S.over>=0){
     x.fillStyle="#000b";x.fillRect(0,150,W,190);x.fillStyle="#fde047";x.font="bold 46px system-ui";x.textAlign="center";
-    x.fillText(coop?(S.over===0?"🏆 Team Blue wins!":"🤖 Red wins!"):twoP?(S.over===0?"🏆 Player 1 (Blue) wins!":"🏆 Player 2 (Red) wins!"):S.over===0?"🏆 You win!":"🤖 Red wins!",400,225);x.fillStyle="#fff";x.font="20px system-ui";
+    x.fillText(isGuest?(S.over===PL[0].team?"🏆 You win!":"💥 You lose"):coop?(S.over===0?"🏆 Team Blue wins!":"🤖 Red wins!"):twoP?(S.over===0?"🏆 Player 1 (Blue) wins!":"🏆 Player 2 (Red) wins!"):S.over===0?"🏆 You win!":"🤖 Red wins!",400,225);x.fillStyle="#fff";x.font="20px system-ui";
     x.fillText("Final score "+S.sc[0]+" – "+S.sc[1],400,265);x.fillText("Click or press Enter to play again",400,305);
   }
 }
@@ -299,11 +309,12 @@ document.querySelectorAll(".d").forEach(b=>b.onclick=()=>{diff=+b.dataset.d;docu
 document.getElementById("rs").onclick=function(){reset();this.blur()};
 document.getElementById("dash").onclick=function(){doDash(0);this.blur()};
 const npB=document.getElementById("np"),vwB=document.getElementById("vw");
-npB.onclick=function(){const m=!twoP?1:coop?0:2;twoP=m>0;coop=m===2;this.textContent=m===2?"🤝 2 Players: Same team":m===1?"👥 2 Players: Versus":"👤 1 Player";reset();this.blur()};
+function npLabel(){npB.textContent=online?(coop?"🌐 Online: Same team":"🌐 Online: Versus"):coop?"🤝 2 Players: Same team":twoP?"👥 2 Players: Versus":"👤 1 Player";npB.disabled=online}
+npB.onclick=function(){const m=!twoP?1:coop?0:2;twoP=m>0;coop=m===2;npLabel();reset();this.blur()};
 vwB.onclick=function(){view3=!view3;this.textContent="🖥️ View: "+(view3?"3D":"2D");this.blur()};
 addEventListener("keydown",e=>{down[e.code]=true;if(["Space","Enter","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();
   if(!e.repeat){const a=e.code==="Space"||e.code==="ShiftLeft",b=e.code==="Enter"||e.code==="ShiftRight";
-    if(twoP){if(a)doDash(0);if(b)doDash(1)}else if(a||b)doDash(0)}
+    if(twoP&&!online){if(a)doDash(0);if(b)doDash(1)}else if(a||b)doDash(0)}
   if(e.code==="Enter"&&S.over>=0)reset()});
 addEventListener("keyup",e=>down[e.code]=false);
 addEventListener("blur",()=>{for(const k in down)down[k]=false;tgt.on=false});
@@ -312,6 +323,52 @@ c.addEventListener("pointerdown",e=>{if(S.over>=0){reset();return}pt(e);tgt.on=t
 c.addEventListener("pointermove",e=>{if(tgt.on)pt(e)});
 addEventListener("pointerup",()=>{tgt.on=false});addEventListener("pointercancel",()=>{tgt.on=false});
 let last=performance.now();
-function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;update(dt);draw();requestAnimationFrame(loop)}
+let fr=0,lastK="",kT=0;
+function inputKeys(){
+  const k={u:!!(down.KeyW||down.ArrowUp),d:!!(down.KeyS||down.ArrowDown),l:!!(down.KeyA||down.ArrowLeft),r:!!(down.KeyD||down.ArrowRight)};
+  if(tgt.on&&!k.u&&!k.d&&!k.l&&!k.r){const me=PL[0];
+    if(view3){const t=(tgt.x-W/2)/(W/3);k.r=t>.2;k.l=t<-.2;k.u=true}
+    else{const ex=tgt.x-me.x,ey=tgt.y-me.y;if(Math.hypot(ex,ey)>8){k.r=ex>6;k.l=ex<-6;k.d=ey>6;k.u=ey<-6}}}
+  return k}
+function guestStep(dt){
+  S.t+=dt;S.msgT-=dt;
+  const k=inputKeys(),s=JSON.stringify(k)+view3;kT+=dt;
+  if(net&&(s!==lastK||kT>.25)){lastK=s;kT=0;net.send({t:"k",u:k.u,d:k.d,l:k.l,r:k.r,v:view3})}
+  const a=Math.min(1,dt*18);
+  for(const u of S.u){if(u.tx===undefined)continue;u.x+=(u.tx-u.x)*a;u.y+=(u.ty-u.y)*a;let d=u.ta-u.a;d-=Math.round(d/6.2832)*6.2832;u.a+=d*a}
+}
+function hostSend(){
+  if(!online||isGuest||!net||!net.active()||++fr%2)return;
+  const r=n=>Math.round(n*100)/100;
+  net.send({t:"s",u:S.u.map(u=>[u.x,u.y,u.a,u.stun,u.dash,u.dc,u.spd,u.sh,u.imm,u.fx,u.fy].map(r)),f:S.f.map(f=>[r(f.x),r(f.y),f.c?S.u.indexOf(f.c):-1,r(f.t)]),sc:S.sc,pu:S.pu.map(q=>[q.k,q.x,q.y]),o:S.over,m:S.msg,mt:r(S.msgT)});
+}
+function applySnap(m){
+  if(!gReady||!m.u||m.u.length!==S.u.length)return;
+  m.u.forEach((v,i)=>{const u=S.u[i];if(u.tx===undefined||Math.hypot(v[0]-u.x,v[1]-u.y)>120){u.x=v[0];u.y=v[1];u.a=v[2]}
+    u.tx=v[0];u.ty=v[1];u.ta=v[2];[,,,u.stun,u.dash,u.dc,u.spd,u.sh,u.imm,u.fx,u.fy]=v});
+  m.f.forEach((v,i)=>{const f=S.f[i];f.x=v[0];f.y=v[1];f.c=v[2]>=0?S.u[v[2]]:null;f.t=v[3]});
+  S.sc=m.sc;S.pu=m.pu.map(q=>({k:q[0],x:q[1],y:q[2],t:S.t}));S.over=m.o;
+  if(m.m!==S.msg){S.msg=m.m;S.msgT=m.mt}
+}
+function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;if(isGuest)guestStep(dt);else{update(dt);hostSend()}draw();requestAnimationFrame(loop)}
+const ol=Online.panel(document.getElementById("online"),"ctf",{
+  onStart(role){
+    net=ol;online=true;isGuest=role==="guest";
+    if(isGuest){gReady=false;twoP=false;S.msg="Connected! Waiting for the host to start…";S.msgT=4}
+    else{if(!twoP){twoP=true;coop=false}reset()}
+    npLabel();
+  },
+  onMessage(m){
+    if(!m)return;
+    if(m.t==="i"&&isGuest){coop=m.coop;RT=m.RT;DN=m.DN;MUD=m.MUD;wallsFromMaze();twoP=true;build();
+      const me=RU;S.u.forEach(u=>{u.pl=0;u.tx=undefined});me.pl=1;PL=[me];RU=null;twoP=false;gReady=true;
+      S.msg=coop?"Teaming up with the host vs the red robots!":"You are Red - grab the blue flag!";S.msgT=3.5}
+    else if(m.t==="s"&&isGuest)applySnap(m);
+    else if(m.t==="k"&&!isGuest){remote.u=!!m.u;remote.d=!!m.d;remote.l=!!m.l;remote.r=!!m.r;remote.v=!!m.v}
+    else if(m.t==="d"&&!isGuest){if(RU)dashU(RU)}
+    else if(m.t==="r"&&!isGuest){if(S.over>=0)reset()}
+  },
+  onEnd(){online=false;isGuest=false;gReady=false;twoP=false;coop=false;remote.u=remote.d=remote.l=remote.r=remote.v=false;npLabel();reset()}
+});
 reset();requestAnimationFrame(loop);
-</script></main><script src="../ads.js"></script></body></html>
+</script></main><script src="../online.js"></script><script src="../ads.js"></script></body></html>
