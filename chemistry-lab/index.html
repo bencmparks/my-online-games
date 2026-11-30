@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chemistry Lab | My Online Games</title><style>
+:root{color-scheme:dark;font-family:Arial,sans-serif;background:#0b1020;color:#e5e7eb}*{box-sizing:border-box}body{display:grid;place-items:center;min-height:100vh;margin:0;padding:1rem;background:#0b1020}
+main{width:min(100%,62rem);padding:1rem;border:.2rem solid #22d3ee;border-radius:1.25rem;background:#111827;text-align:center}a{color:#67e8f9}h1{margin:.3rem 0;color:#67e8f9;font-size:1.6rem}h3{margin:.3rem 0;font-size:.95rem;color:#a5f3fc}
+.row{display:flex;gap:.8rem;flex-wrap:wrap;align-items:flex-start;justify-content:center}
+.shelf{flex:1 1 15rem;max-width:17rem;text-align:left}.shelf .g{display:flex;flex-wrap:wrap;gap:.3rem;margin-bottom:.4rem}
+.chem{display:flex;align-items:center;gap:.35rem;padding:.3rem .5rem;border:.1rem solid #374151;border-radius:.5rem;background:#1f2937;color:#fff;font-size:.78rem;cursor:pointer;text-align:left}.chem:hover{border-color:#67e8f9}.chem i{width:.8rem;height:.8rem;border-radius:50%;border:1px solid #fff8;flex:none}.chem small{color:#9ca3af}
+.mid{flex:1 1 20rem;max-width:30rem}canvas{width:100%;background:#0f172a;border-radius:.6rem;border:1px solid #334155}
+.log{flex:1 1 15rem;max-width:19rem;text-align:left;font-size:.8rem}#log{height:26rem;overflow:auto;background:#0b1220;border:1px solid #334155;border-radius:.5rem;padding:.4rem}#log div{margin-bottom:.4rem;padding-bottom:.3rem;border-bottom:1px solid #1f2937}#log b{color:#fde68a}#log .eq{color:#86efac;font-family:monospace}#log .obs{color:#cbd5e1}#log .no{color:#9ca3af}
+.ctl{display:flex;gap:.4rem;justify-content:center;flex-wrap:wrap;margin:.5rem 0}.ctl button,.ctl input{padding:.45rem .7rem;border:0;border-radius:.5rem;font-weight:700;cursor:pointer}.ctl input{background:#1f2937;color:#fff;cursor:text;font-weight:400;width:9rem}
+#heat{background:#f97316;color:#fff}#save{background:#22c55e;color:#06260f}#nb{background:#6366f1;color:#fff}#new{background:#374151;color:#fff}button:disabled{opacity:.5;cursor:default}
+#msg{min-height:1.3rem;color:#fde68a;font-size:.85rem}.note{font-size:.72rem;color:#9ca3af;margin:.4rem 0 0}
+#modal{position:fixed;inset:0;background:#000b;display:none;place-items:center;padding:1rem;z-index:50}#modal.on{display:grid}
+#box{width:min(100%,44rem);max-height:90vh;overflow:auto;background:#111827;border:.2rem solid #6366f1;border-radius:1rem;padding:1rem;text-align:left}
+#box h2{margin:.2rem 0;color:#c7d2fe}.ex{border:1px solid #334155;border-radius:.6rem;padding:.5rem;margin:.5rem 0;background:#0b1220;font-size:.82rem}.ex h4{margin:0 0 .3rem;color:#fde68a}.ex .eq{color:#86efac;font-family:monospace}.ex button{margin:.3rem .3rem 0 0;padding:.3rem .6rem;border:0;border-radius:.4rem;background:#374151;color:#fff;cursor:pointer}
+.disc{columns:2;font-size:.78rem}.disc div{break-inside:avoid;margin-bottom:.3rem}.dim{color:#6b7280}
+</style></head>
+<body><main><a href="../">← All games</a><h1>🧪 Chemistry Lab</h1>
+<p style="margin:.2rem">Click chemicals to pour them into the beaker. Real reactions happen: fizzing, heat, precipitates, flames and explosions. Press <b>Save</b> to keep an experiment in your notebook.</p>
+<div class="row">
+<div class="shelf" id="shelf"></div>
+<div class="mid"><canvas id="c" width="520" height="440"></canvas><div id="msg"></div>
+<div class="ctl"><button id="heat">🔥 Heat</button><button id="new">🗑️ New beaker</button><input id="nm" placeholder="Experiment name" maxlength="30"><button id="save">💾 Save</button><button id="nb">📓 Notebook</button></div></div>
+<div class="log"><h3>What happened</h3><div id="log"></div></div>
+</div>
+<p class="note">Simplified simulation for fun: each chemical reacts completely and is used up. Real chemicals can be dangerous, so never try these at home.</p>
+</main>
+<div id="modal"><div id="box"></div></div>
+<script src="../ads.js"></script>
+<script>
+const SP={};
+[
+// id,name,formula,kind,color,onShelf
+["water","Water","H₂O","aq","#7cc4ff",1],["hcl","Hydrochloric acid","HCl","aq","#e8f4c8",1],["h2so4","Sulfuric acid","H₂SO₄","aq","#e9e0b0",1],["vinegar","Vinegar","CH₃COOH","aq","#f0d9a0",1],["naoh","Sodium hydroxide","NaOH","aq","#d7eef7",1],["limewater","Limewater","Ca(OH)₂","aq","#e8f3f0",1],["phenol","Phenolphthalein","indicator","aq","#eef2f2",1],["h2o2","Hydrogen peroxide","H₂O₂","aq","#dff3fb",1],["ethanol","Ethanol","C₂H₅OH","aq","#e6f0f5",1],["glycerin","Glycerin","C₃H₈O₃","aq","#e8efe0",1],
+["cuso4","Copper sulfate","CuSO₄","aq","#2f7ff0",1],["agno3","Silver nitrate","AgNO₃","aq","#e9f3f7",1],["nacl","Salt solution","NaCl","aq","#dff0f5",1],["pbno3","Lead nitrate","Pb(NO₃)₂","aq","#eef3f0",1],["ki","Potassium iodide","KI","aq","#eef0f2",1],
+["na","Sodium","Na","solid","#c8ccd4",1],["mg","Magnesium","Mg","solid","#b9bec6",1],["zn","Zinc","Zn","solid","#9aa5b1",1],["fe","Iron","Fe","solid","#6b6f78",1],["cu","Copper","Cu","solid","#c8743a",1],
+["soda","Baking soda","NaHCO₃","solid","#f5f5f5",1],["caco3","Chalk","CaCO₃","solid","#efe9dc",1],["sugar","Sugar","C₁₂H₂₂O₁₁","solid","#fffaf0",1],["mno2","Manganese dioxide","MnO₂","solid","#2b2b2b",1],["kmno4","Permanganate","KMnO₄","solid","#7e22ce",1],
+["co2","Carbon dioxide","CO₂","gas","#cbd5e1",1],["h2","Hydrogen","H₂","gas","#bae6fd",0],["o2","Oxygen","O₂","gas","#bfdbfe",0],["steam","Steam","H₂O(g)","gas","#e2e8f0",0],
+["nano3","Sodium nitrate","NaNO₃","aq","#e6f1f5"],["kno3","Potassium nitrate","KNO₃","aq","#e6f1f5"],["na2so4","Sodium sulfate","Na₂SO₄","aq","#e3eef2"],["nacl2","Salt water","NaCl","aq","#d5ecf5"],["hno3","Nitric acid","HNO₃","aq","#f3ecb8"],["mgcl2","Magnesium chloride","MgCl₂","aq","#e1eef2"],["zncl2","Zinc chloride","ZnCl₂","aq","#e1eef2"],["fecl2","Iron(II) chloride","FeCl₂","aq","#b9e0a8"],["feso4","Iron(II) sulfate","FeSO₄","aq","#b7e3b0"],["znso4","Zinc sulfate","ZnSO₄","aq","#e3eef2"],["cuno3","Copper nitrate","Cu(NO₃)₂","aq","#3a9be8"],["cacl2","Calcium chloride","CaCl₂","aq","#e3eef2"],["naac","Sodium acetate","CH₃COONa","aq","#ecf0e0"],["caac","Calcium acetate","Ca(CH₃COO)₂","aq","#ecf0e0"],["h2co3","Carbonic acid","H₂CO₃","aq","#d6eefc"],["pink","Pink basic solution","phenolphthalein + base","aq","#ff3fa0"],["i2","Iodine solution","I₂","aq","#a8672a"],
+["ag","Silver","Ag","solid","#e5e7eb"],["rust","Rust","Fe₂O₃","solid","#a8481f"],["mgo","Magnesium oxide","MgO","solid","#f4f4f4"],["carbon","Carbon (char)","C","solid","#161616"],["na2co3","Sodium carbonate","Na₂CO₃","solid","#f0f0f0"],["ash","Ash","K₂CO₃","solid","#9ca3af"],
+["agcl","Silver chloride","AgCl","ppt","#fbfbfb"],["pbi2","Lead iodide","PbI₂","ppt","#ffd400"],["cuoh2","Copper hydroxide","Cu(OH)₂","ppt","#4a7fe8"],["caco3p","Calcium carbonate (milky)","CaCO₃","ppt","#f2f2ea"]
+].forEach(([id,name,f,k,c,s])=>SP[id]={id,name,f,k,c,shelf:s});
+// reactants, products, equation, observation, effects
+const RX=[
+[["naoh","phenol"],["pink"],"NaOH + indicator → pink","The solution turns bright pink: phenolphthalein shows it is basic.",{}],
+[["pink","hcl"],["nacl2","phenol"],"NaOH + HCl → NaCl + H₂O","The pink vanishes. The acid neutralised the base.",{heat:15}],
+[["pink","vinegar"],["naac","phenol"],"NaOH + CH₃COOH → CH₃COONa + H₂O","The pink fades as the vinegar neutralises the base.",{}],
+[["pink","h2so4"],["na2so4","phenol"],"2NaOH + H₂SO₄ → Na₂SO₄ + 2H₂O","The pink vanishes and the beaker warms up.",{heat:25}],
+[["na","water"],["naoh","h2"],"2Na + 2H₂O → 2NaOH + H₂","Sodium skates around, fizzes wildly and the hydrogen ignites with a yellow flame!",{fizz:3,flash:.5,shake:1,flame:"#fbbf24",heat:70,smoke:1.5}],
+[["na","hcl"],["nacl2","h2"],"2Na + 2HCl → 2NaCl + H₂","A violent reaction: hydrogen gas and an explosive fizz.",{fizz:3,flash:.7,shake:1.5,flame:"#fbbf24",heat:80,smoke:2}],
+[["mg","hcl"],["mgcl2","h2"],"Mg + 2HCl → MgCl₂ + H₂","The magnesium fizzes quickly and the flask warms as hydrogen bubbles up.",{fizz:3,heat:25}],
+[["zn","hcl"],["zncl2","h2"],"Zn + 2HCl → ZnCl₂ + H₂","Steady bubbles of hydrogen stream off the zinc.",{fizz:3,heat:10}],
+[["zn","h2so4"],["znso4","h2"],"Zn + H₂SO₄ → ZnSO₄ + H₂","Zinc dissolves, giving off hydrogen.",{fizz:3,heat:10}],
+[["fe","hcl"],["fecl2","h2"],"Fe + 2HCl → FeCl₂ + H₂","Slow bubbles; the solution turns pale green.",{fizz:1.5}],
+[["fe","cuso4"],["feso4","cu"],"Fe + CuSO₄ → FeSO₄ + Cu","The iron gets coated in orange-brown copper and the blue fades to pale green.",{}],
+[["zn","cuso4"],["znso4","cu"],"Zn + CuSO₄ → ZnSO₄ + Cu","Copper metal plates out on the zinc and the blue colour fades.",{}],
+[["cu","agno3"],["cuno3","ag"],"Cu + 2AgNO₃ → Cu(NO₃)₂ + 2Ag","Silver crystals grow on the copper and the solution turns blue.",{}],
+[["fe","h2o2"],["rust","water"],"4Fe + 3O₂ → 2Fe₂O₃ (rust)","The peroxide speeds up oxidation: the iron turns to rusty flakes.",{fizz:1.5,heat:10}],
+[["agno3","nacl"],["agcl","nano3"],"AgNO₃ + NaCl → AgCl↓ + NaNO₃","A thick white precipitate of silver chloride clouds the liquid.",{ppt:"#fbfbfb"}],
+[["agno3","hcl"],["agcl","hno3"],"AgNO₃ + HCl → AgCl↓ + HNO₃","White silver chloride precipitates out.",{ppt:"#fbfbfb"}],
+[["pbno3","ki"],["pbi2","kno3"],"Pb(NO₃)₂ + 2KI → PbI₂↓ + 2KNO₃","Golden yellow lead iodide crystals fall like glitter: the golden rain!",{ppt:"#ffd400"}],
+[["cuso4","naoh"],["cuoh2","na2so4"],"CuSO₄ + 2NaOH → Cu(OH)₂↓ + Na₂SO₄","A light blue gel-like precipitate forms.",{ppt:"#4a7fe8"}],
+[["co2","limewater"],["caco3p","water"],"CO₂ + Ca(OH)₂ → CaCO₃↓ + H₂O","The limewater goes milky: the classic test for carbon dioxide.",{ppt:"#f2f2ea"}],
+[["co2","water"],["h2co3"],"CO₂ + H₂O ⇌ H₂CO₃","The gas dissolves into fizzy carbonic acid (mildly acidic).",{fizz:1}],
+[["h2o2","mno2"],["water","o2"],"2H₂O₂ → 2H₂O + O₂ (MnO₂ catalyst)","The peroxide decomposes and froths with oxygen. The catalyst is not used up.",{fizz:3,foam:3,heat:30}],
+[["h2o2","ki"],["water","o2","i2"],"2H₂O₂ → 2H₂O + O₂ (iodide catalyst)","Oxygen foams out and the liquid turns brown from a little iodine.",{fizz:3,foam:3,heat:25}],
+[["kmno4","glycerin"],["co2","water","ash"],"14KMnO₄ + 4C₃H₅(OH)₃ → 7K₂CO₃ + …","After a pause the permanganate heats up, smokes and bursts into a purple flame!",{flash:.4,flame:"#c084fc",smoke:3,heat:150,shake:.6}],
+[["h2so4","sugar"],["carbon","steam"],"C₁₂H₂₂O₁₁ → 12C + 11H₂O (dehydration)","The acid strips the water out of the sugar: it turns black, steams and swells into a hot carbon column.",{foam:4,smoke:4,heat:100,fizz:2}],
+[["hcl","naoh"],["nacl2"],"HCl + NaOH → NaCl + H₂O","Neutralisation: salt water forms and the beaker gets warm.",{heat:30}],
+[["h2so4","naoh"],["na2so4"],"H₂SO₄ + 2NaOH → Na₂SO₄ + 2H₂O","A strongly exothermic neutralisation: the beaker gets hot.",{heat:45}],
+[["vinegar","naoh"],["naac"],"CH₃COOH + NaOH → CH₃COONa + H₂O","The weak acid is neutralised and forms sodium acetate. Little visible change.",{heat:8}],
+[["vinegar","soda"],["naac","water","co2"],"CH₃COOH + NaHCO₃ → CH₃COONa + H₂O + CO₂","Fizz and foam: bubbles of carbon dioxide rise. The classic volcano!",{fizz:3,foam:2.5}],
+[["hcl","soda"],["nacl2","co2"],"HCl + NaHCO₃ → NaCl + H₂O + CO₂","A vigorous fizz of carbon dioxide.",{fizz:3,foam:1.5}],
+[["h2so4","soda"],["na2so4","co2"],"H₂SO₄ + 2NaHCO₃ → Na₂SO₄ + 2H₂O + 2CO₂","A strong fizz and the beaker warms up.",{fizz:3,foam:1.5,heat:15}],
+[["hcl","caco3"],["cacl2","co2"],"CaCO₃ + 2HCl → CaCl₂ + H₂O + CO₂","The chalk dissolves with steady bubbling.",{fizz:3}],
+[["vinegar","caco3"],["caac","co2"],"CaCO₃ + 2CH₃COOH → Ca(CH₃COO)₂ + H₂O + CO₂","Slow, gentle bubbles as the chalk dissolves.",{fizz:2}],
+[["hcl","limewater"],["cacl2"],"Ca(OH)₂ + 2HCl → CaCl₂ + 2H₂O","Neutralisation; no big change you can see.",{heat:15}],
+[["h2","heat"],["water"],"2H₂ + O₂ → 2H₂O","SQUEAK POP! The hydrogen burns with a sharp little bang.",{flash:.5,shake:.5,flame:"#93c5fd",heat:20}],
+[["mg","heat"],["mgo"],"2Mg + O₂ → 2MgO","The magnesium burns with a blinding white light and leaves white powder.",{flash:.9,flame:"#ffffff",heat:100,smoke:1.5}],
+[["ethanol","heat"],["co2","steam"],"C₂H₅OH + 3O₂ → 2CO₂ + 3H₂O","Ethanol burns with a pale blue flame.",{flame:"#60a5fa",heat:40}],
+[["sugar","heat"],["carbon"],"C₁₂H₂₂O₁₁ → C + H₂O (caramelise, char)","The sugar melts, turns brown, smokes and chars to black carbon.",{smoke:3,heat:20}],
+[["soda","heat"],["na2co3","co2","steam"],"2NaHCO₃ → Na₂CO₃ + H₂O + CO₂","Heating baking soda releases carbon dioxide and steam.",{fizz:2,heat:10}],
+[["na","heat"],["naoh"],"4Na + O₂ → 2Na₂O","Sodium melts and burns with a bright yellow flame.",{flame:"#fbbf24",flash:.4,heat:30}],
+[["water","heat"],["water","steam"],"H₂O(l) → H₂O(g)","The water boils and gives off steam.",{fizz:2,smoke:2,heat:60}]
+];
+const $=id=>document.getElementById(id),cv=$("c"),cx=cv.getContext("2d");
+let C=new Set(),log=[],steps=[],temp=20,level=0,fx={},P=[],tt=0,found=new Set(JSON.parse(localStorage.getItem("chemlab-found")||"[]"));
+const BX=160,BW=190,BT=140,BB=400,L=()=>[...C].map(i=>SP[i]);
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function say(t){$("msg").textContent=t}
+function addLog(h,cls){const d=document.createElement("div");d.innerHTML=h;if(cls)d.className=cls;$("log").append(d);$("log").scrollTop=1e9}
+function fxApply(f){for(const k in f){if(k==="heat")temp+=f.heat;else if(k==="ppt"){fx.pc=f.ppt;fx.ppt=3}else if(k==="flame"){fx.flame=f.flame;fx.flameT=2.5}else fx[k]=Math.max(fx[k]||0,f[k])}}
+function apply(r){
+ r[0].forEach(i=>i!=="heat"&&C.delete(i));r[1].forEach(i=>C.add(i));
+ fxApply(r[4]);found.add(r[2]);localStorage.setItem("chemlab-found",JSON.stringify([...found]));
+ const prod=r[1].map(i=>SP[i].name).join(", ");
+ addLog(`<span class="eq">${r[2]}</span><br><span class="obs">${r[3]}</span><br><b>Makes:</b> ${prod}`);
+ log.push({eq:r[2],obs:r[3],prod});
+}
+function chain(){let n=0,any=false;while(n++<12){const r=RX.find(r=>!r[0].includes("heat")&&r[0].every(i=>C.has(i)));if(!r)break;apply(r);any=true}return any}
+function add(id){
+ const had=C.has(id);C.add(id);steps.push({a:id});
+ addLog(`<b>Added</b> ${SP[id].name} <small>${SP[id].f}</small>`);
+ if(SP[id].k==="gas")fx.fizz=Math.max(fx.fizz||0,.8);
+ const any=chain();
+ if(!any)addLog(had?"Nothing new: more of the same.":(C.size>1?"No visible reaction with what's in there.":"Nothing to react with yet."),"no");
+ say(any?"Reaction!":"");
+}
+function heatIt(){
+ steps.push({h:1});fx.heatT=2.2;temp+=40;
+ addLog("<b>Heated</b> the beaker with a burner");
+ if(!C.size){addLog("Nothing in the beaker to heat.","no");return}
+ let any=false;
+ for(const r of RX.filter(r=>r[0].includes("heat")&&r[0].every(i=>i==="heat"||C.has(i)))){apply(r);any=true}
+ if(chain())any=true;
+ if(!any)addLog("It just gets warmer: nothing reacts when heated.","no");
+}
+function resetBeaker(){C=new Set();temp=20;level=0;fx={};P=[];log=[];steps=[];$("log").innerHTML="";say("")}
+const groups=[["Solutions",["water","hcl","h2so4","vinegar","naoh","limewater","phenol","h2o2","ethanol","glycerin","cuso4","agno3","nacl","pbno3","ki"]],["Metals",["na","mg","zn","fe","cu"]],["Solids & gas",["soda","caco3","sugar","mno2","kmno4","co2"]]];
+for(const[t,ids]of groups){const h=document.createElement("h3");h.textContent=t;$("shelf").append(h);const g=document.createElement("div");g.className="g";ids.forEach(id=>{const s=SP[id],b=document.createElement("button");b.className="chem";b.innerHTML=`<i style="background:${s.c}"></i><span>${s.name}<br><small>${s.f}</small></span>`;b.onclick=()=>add(id);g.append(b)});$("shelf").append(g)}
+$("heat").onclick=heatIt;$("new").onclick=resetBeaker;
+$("save").onclick=()=>{if(!steps.length){say("Do an experiment first!");return}
+ const all=JSON.parse(localStorage.getItem("chemlab-notebook")||"[]");
+ all.unshift({name:$("nm").value.trim()||"Experiment "+(all.length+1),t:Date.now(),steps:steps.slice(),rx:log.slice(),end:L().map(s=>s.name)});
+ localStorage.setItem("chemlab-notebook",JSON.stringify(all));$("nm").value="";say("Saved to your notebook! 📓")};
+function openNb(){
+ const all=JSON.parse(localStorage.getItem("chemlab-notebook")||"[]"),b=$("box");
+ let h=`<h2>📓 Lab notebook</h2><button class="chem" id="cl">Close</button><h3>Reactions discovered: ${found.size} / ${RX.length}</h3><div class="disc">`;
+ RX.forEach(r=>{h+=found.has(r[2])?`<div><span style="color:#86efac;font-family:monospace">${r[2]}</span><br>${r[3]}</div>`:`<div class="dim">??? (${r[0].map(i=>i==="heat"?"heat":SP[i].name).join(" + ")})</div>`});
+ h+=`</div><h3>Saved experiments (${all.length})</h3>`;
+ if(!all.length)h+=`<p class="dim">Nothing saved yet. Mix something and press 💾 Save.</p>`;
+ all.forEach((e,n)=>{h+=`<div class="ex"><h4>${e.name.replace(/</g,"&lt;")} <small class="dim">${new Date(e.t).toLocaleString()}</small></h4><b>Steps:</b> ${e.steps.map(s=>s.a?SP[s.a].name:"🔥 heat").join(" → ")}<br>`;
+  if(e.rx.length){h+=`<b>What happened:</b>`;e.rx.forEach(r=>h+=`<div><span class="eq">${r.eq}</span><br>${r.obs}<br><b>Makes:</b> ${r.prod}</div>`)}else h+=`<div class="dim">No reactions.</div>`;
+  h+=`<b>Left in the beaker:</b> ${e.end.join(", ")||"empty"}<br><button data-r="${n}">▶ Redo it</button><button data-d="${n}">Delete</button></div>`});
+ b.innerHTML=h;$("modal").classList.add("on");
+ $("cl").onclick=()=>$("modal").classList.remove("on");
+ b.querySelectorAll("[data-d]").forEach(x=>x.onclick=()=>{all.splice(+x.dataset.d,1);localStorage.setItem("chemlab-notebook",JSON.stringify(all));openNb()});
+ b.querySelectorAll("[data-r]").forEach(x=>x.onclick=()=>{const e=all[+x.dataset.r];$("modal").classList.remove("on");resetBeaker();e.steps.forEach(s=>s.a?add(s.a):heatIt());say("Replaying "+e.name)});
+}
+$("nb").onclick=openNb;$("modal").onclick=e=>{if(e.target===$("modal"))$("modal").classList.remove("on")};
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function liquidColor(){const l=L().filter(s=>s.k==="aq");if(!l.length)return null;let r=0,g=0,b=0;l.forEach(s=>{const c=hex(s.c);r+=c[0];g+=c[1];b+=c[2]});return[r/l.length|0,g/l.length|0,b/l.length|0]}
+function update(dt){
+ tt+=dt;const liq=L().filter(s=>s.k==="aq").length;
+ const tgt=liq?Math.min(200,70+45*liq):0;level+=(tgt-level)*Math.min(1,dt*3);
+ temp+=(20-temp)*Math.min(1,dt*.25);
+ for(const k of["fizz","flash","shake","foam","smoke","ppt","flameT","heatT"])if(fx[k]>0)fx[k]=Math.max(0,fx[k]-dt);
+ const top=BB-level;
+ if(fx.fizz>0&&level>10)for(let i=0;i<4;i++)P.push({t:"b",x:rnd(BX+15,BX+BW-15),y:rnd(top+20,BB-10),vx:rnd(-8,8),vy:rnd(-120,-60),l:rnd(.6,1.4),r:rnd(2,5)});
+ if(fx.foam>0)for(let i=0;i<3;i++)P.push({t:"f",x:rnd(BX+5,BX+BW-5),y:top-rnd(0,10),vx:rnd(-20,20),vy:rnd(-110,-50),l:rnd(.8,1.6),r:rnd(5,11)});
+ if(fx.smoke>0)for(let i=0;i<2;i++)P.push({t:"k",x:rnd(BX+20,BX+BW-20),y:BT-10,vx:rnd(-12,12),vy:rnd(-60,-30),l:rnd(1.5,2.5),r:rnd(8,16)});
+ if(fx.ppt>0&&level>10)for(let i=0;i<5;i++)P.push({t:"p",x:rnd(BX+10,BX+BW-10),y:rnd(top+5,BB-30),vx:0,vy:rnd(15,35),l:rnd(1,2),r:rnd(1.5,3.5),c:fx.pc});
+ if(temp>95&&level>10&&Math.random()<.3)P.push({t:"k",x:rnd(BX+20,BX+BW-20),y:top,vx:rnd(-8,8),vy:rnd(-50,-30),l:1.5,r:rnd(5,9),w:1});
+ for(const p of P){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt;if(p.t==="p"&&p.y>BB-14)p.l=0;if(p.t==="b"&&p.y<top)p.l=0}
+ P=P.filter(p=>p.l>0);if(P.length>500)P.splice(0,P.length-500);
+}
+function draw(){
+ const w=cv.width,h=cv.height;cx.clearRect(0,0,w,h);
+ const gr=cx.createLinearGradient(0,0,0,h);gr.addColorStop(0,"#0f172a");gr.addColorStop(1,"#1e293b");cx.fillStyle=gr;cx.fillRect(0,0,w,h);
+ cx.fillStyle="#334155";cx.fillRect(0,BB+30,w,h-BB-30);cx.fillStyle="#475569";cx.fillRect(0,BB+30,w,4);
+ cx.save();if(fx.shake>0)cx.translate(rnd(-5,5)*Math.min(1,fx.shake),rnd(-4,4)*Math.min(1,fx.shake));
+ cx.fillStyle="#52525b";cx.fillRect(BX+BW/2-18,BB+12,36,18);cx.fillRect(BX+BW/2-6,BB+4,12,10);
+ if(fx.heatT>0){for(let i=0;i<5;i++){const fh=rnd(14,28);cx.fillStyle=i%2?"#fb923c":"#fde047";cx.beginPath();cx.moveTo(BX+BW/2-16+i*8,BB+8);cx.lineTo(BX+BW/2-12+i*8,BB+8-fh);cx.lineTo(BX+BW/2-8+i*8,BB+8);cx.fill()}}
+ const path=()=>{cx.beginPath();cx.moveTo(BX,BT);cx.lineTo(BX,BB-14);cx.quadraticCurveTo(BX,BB,BX+14,BB);cx.lineTo(BX+BW-14,BB);cx.quadraticCurveTo(BX+BW,BB,BX+BW,BB-14);cx.lineTo(BX+BW,BT)};
+ cx.save();path();cx.lineTo(BX,BT);cx.clip();
+ const lc=liquidColor(),top=BB-level;
+ if(lc&&level>2){cx.fillStyle=`rgba(${lc},.78)`;cx.fillRect(BX,top,BW,level+2);cx.fillStyle="rgba(255,255,255,.25)";cx.fillRect(BX,top,BW,3)}
+ let sx=BX+8;
+ L().forEach(s=>{if(s.k==="solid"){cx.fillStyle=s.c;for(let i=0;i<10;i++){const a=(s.id.charCodeAt(0)*13+i*37)%100/100,b=(s.id.charCodeAt(1)*7+i*53)%100/100;cx.fillRect(sx+a*30,BB-6-b*10-i%3*3,6+i%3*2,5)}sx+=Math.min(36,BW/6)}});
+ let py=BB;L().forEach(s=>{if(s.k==="ppt"){py-=14;cx.fillStyle=s.c;cx.globalAlpha=.9;cx.fillRect(BX,py,BW,14);cx.globalAlpha=1}});
+ if(L().some(s=>s.k==="gas")){cx.fillStyle="rgba(200,220,255,.12)";cx.fillRect(BX,BT,BW,top-BT);
+  for(let i=0;i<8;i++){cx.fillStyle="rgba(220,235,255,.18)";cx.beginPath();cx.arc(BX+20+(i*47+tt*14)%(BW-30),BT+30+Math.sin(tt*1.2+i)*20+i*8,10,0,6.3);cx.fill()}}
+ for(const p of P){const a=Math.min(1,p.l);
+  if(p.t==="b"){cx.strokeStyle=`rgba(255,255,255,${a*.8})`;cx.lineWidth=1.5;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.stroke()}
+  else if(p.t==="f"){cx.fillStyle=`rgba(255,255,255,${a*.9})`;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill()}
+  else if(p.t==="p"){cx.fillStyle=p.c;cx.globalAlpha=a;cx.fillRect(p.x,p.y,p.r,p.r);cx.globalAlpha=1}}
+ cx.restore();
+ cx.strokeStyle="rgba(220,240,255,.75)";cx.lineWidth=4;path();cx.stroke();cx.beginPath();cx.moveTo(BX-8,BT);cx.lineTo(BX+8,BT);cx.moveTo(BX+BW-8,BT);cx.lineTo(BX+BW+8,BT);cx.stroke();
+ for(let i=1;i<6;i++){cx.fillStyle="rgba(220,240,255,.5)";cx.fillRect(BX+BW-22,BB-i*38,i%2?10:16,2)}
+ for(const p of P)if(p.t==="k"){const a=Math.min(1,p.l)*.5;cx.fillStyle=p.w?`rgba(240,245,255,${a})`:`rgba(110,110,120,${a})`;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill()}
+ for(const p of P)if(p.t==="f"&&p.y<BT){cx.fillStyle="rgba(255,255,255,.9)";cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill()}
+ if(fx.flameT>0){cx.fillStyle=fx.flame;cx.globalAlpha=Math.min(1,fx.flameT);for(let i=0;i<7;i++){const f0=BX+14+i*(BW-28)/6,fh=rnd(30,70);cx.beginPath();cx.moveTo(f0-10,BT);cx.quadraticCurveTo(f0,BT-fh,f0+10,BT);cx.fill()}cx.globalAlpha=1}
+ cx.restore();
+ const tx=430,ty=120,th=260,tf=Math.max(0,Math.min(1,temp/300));
+ cx.fillStyle="#0b1220";cx.fillRect(tx,ty,16,th);cx.fillStyle=temp>150?"#ef4444":temp>60?"#f97316":"#38bdf8";cx.fillRect(tx+3,ty+th-tf*th,10,tf*th);
+ cx.strokeStyle="#94a3b8";cx.lineWidth=2;cx.strokeRect(tx,ty,16,th);cx.fillStyle="#e2e8f0";cx.font="bold 13px Arial";cx.textAlign="center";cx.fillText(Math.round(temp)+"°C",tx+8,ty-8);
+ cx.textAlign="left";cx.font="12px Arial";cx.fillStyle="#cbd5e1";const ids=[...C];cx.fillText(ids.length?"In the beaker:":"The beaker is empty",12,24);
+ ids.slice(0,14).forEach((id,i)=>{cx.fillStyle=SP[id].c;cx.fillRect(12,34+i*17,9,9);cx.fillStyle="#e5e7eb";cx.fillText(SP[id].name,26,43+i*17)});
+ if(fx.flash>0){cx.fillStyle=`rgba(255,255,255,${Math.min(1,fx.flash)*.85})`;cx.fillRect(0,0,w,h)}
+}
+let last=performance.now();
+function loop(n){const dt=Math.min(.05,(n-last)/1e3);last=n;update(dt);draw();requestAnimationFrame(loop)}
+loop(last);
+addLog("Welcome to the lab! Pick a chemical from the shelf.","no");
+</script></body></html>

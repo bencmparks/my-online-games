@@ -133,6 +133,7 @@ Keep a list of my games here.
 
 - Element Merging (`element-merging/`, start with water/fire/earth/air and merge 80 elements; ad gives 2 hints)
 - Element Playground (`element-playground/`, falling-sand sandbox with 48 elements: powders, liquids, gases, explosives (TNT, nitro, thermite, fireworks), sparks along metal, cloner, void, seeds that grow in wet dirt)
+- Chemistry Lab (chemistry-lab/, mix 26 chemicals in a beaker with ~40 real reactions (fizz, heat, precipitates, flames, explosions, indicator colour changes; Heat button for combustion); Save button stores the experiment (steps, reactions, products) in a lab notebook (localStorage chemlab-notebook) with Redo/Delete plus a discovered-reactions list)
 
 ## ads
 
