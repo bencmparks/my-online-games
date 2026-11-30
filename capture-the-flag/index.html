@@ -9,14 +9,17 @@ button{padding:.55rem .9rem;border:0;border-radius:.5rem;background:#475569;colo
 #dash{background:#2563eb}p{margin:.3rem 0;font-size:.9rem;color:#cbd5e1}
 </style></head>
 <body><main><a href="../">← All games</a><h1>🚩 Capture the Flag</h1>
-<p>Fight through a big maze with two mirrored territories (a new maze every game)! Grab the red flag and carry it back to your base. Tag enemies in your own half to send them home. Get tagged in their half and you drop the flag! First to 3 wins. Move with WASD / arrows or touch and drag. Space or the Dash button to sprint. Power-ups appear on the field: ⚡ speed boost, 🛡️ shield (blocks one tag), ❄️ freeze (stuns the other team). Brown mud slows everyone down.</p>
-<div class="row"><button class="d" data-d="0">Easy</button><button class="d on" data-d="1">Normal</button><button class="d" data-d="2">Hard</button><button id="dash">💨 Dash</button><button id="rs">Restart</button></div>
+<p>Fight through a big maze with two mirrored territories (a new maze every game)! Grab the enemy flag and carry it back to your base. Tag enemies in your own half to send them home. Get tagged in their half and you drop the flag! First to 3 wins. Power-ups: ⚡ speed boost, 🛡️ shield (blocks one tag), ❄️ freeze (stuns the other team). Brown mud slows everyone down.</p>
+<p><b>1 Player:</b> WASD / arrows (or touch and drag), Space = dash. <b>2 Players:</b> P1 (Blue) WASD + Space, P2 (Red) arrows + Enter. <b>3D view:</b> W/S (or Up/Down) move, A/D (or Left/Right) turn; two players get a split screen, and each screen has a minimap in the bottom left.</p>
+<div class="row"><button class="d" data-d="0">Easy</button><button class="d on" data-d="1">Normal</button><button class="d" data-d="2">Hard</button><button id="np">👤 1 Player</button><button id="vw">🖥️ View: 2D</button><button id="dash">💨 Dash</button><button id="rs">Restart</button></div>
 <canvas id="c" width="800" height="500"></canvas>
 <script>
 const c=document.getElementById("c"),x=c.getContext("2d");
 const W=800,H=500,R=11,WIN=3,COL=["#3b82f6","#ef4444"],NAME=["Blue","Red"];
-const HOME=[{x:75,y:225},{x:725,y:225}],CW=50,NC=16,NR=10;
-let WALLS=[],RT,DN;
+const HOME=[{x:75,y:225},{x:725,y:225}],CW=50,NC=16,NR=10,TS=5,GW=160,GH=100,TOP=30;
+let MUD=[];const PU={speed:["⚡","#facc15"],shield:["🛡️","#38bdf8"],freeze:["❄️","#a5f3fc"]};
+const inMud=(px,py)=>MUD.some(([a,b,w,h])=>px>a&&px<a+w&&py>b&&py<b+h);
+let WALLS=[],RT,DN,G=new Uint8Array(GW*GH),MM=document.createElement("canvas");MM.width=GW;MM.height=GH;
 function openE(c,r,a,b){if(b===r)RT[Math.min(c,a)][r]=true;else DN[c][Math.min(r,b)]=true}
 function genMaze(){
  RT=Array.from({length:NC},()=>Array(NR).fill(false));DN=Array.from({length:NC},()=>Array(NR).fill(false));
@@ -34,6 +37,16 @@ function genMaze(){
  for(let c=0;c<NC;c++)for(let r=1;r<NR;r++)if(!DN[c][r-1])WALLS.push([c*CW,r*CW-5,CW,10]);
  for(let c=1;c<NC;c++)for(let r=1;r<NR;r++)WALLS.push([c*CW-5,r*CW-5,10,10]);
  MUD=[];for(let k=0;k<3;k++){const c=2+Math.floor(Math.random()*6),r=Math.floor(Math.random()*NR);MUD.push([c*CW+5,r*CW+5,40,40],[(15-c)*CW+5,r*CW+5,40,40])}
+ buildGrid();
+}
+function buildGrid(){
+ G.fill(0);
+ for(const [a,b,w,h] of WALLS)for(let ty=Math.floor(b/TS);ty<Math.ceil((b+h)/TS);ty++)for(let tx=Math.floor(a/TS);tx<Math.ceil((a+w)/TS);tx++)if(tx>=0&&ty>=0&&tx<GW&&ty<GH)G[ty*GW+tx]=1;
+ const m=MM.getContext("2d");m.clearRect(0,0,GW,GH);m.fillStyle="#0b1220";m.fillRect(0,0,GW,GH);
+ m.fillStyle="#3b82f633";m.fillRect(0,0,GW/2,GH);m.fillStyle="#ef444433";m.fillRect(GW/2,0,GW/2,GH);
+ m.fillStyle="#5b3a1e";for(const [a,b,w,h] of MUD)m.fillRect(a/5,b/5,w/5,h/5);
+ m.fillStyle="#d6d3d1";for(const [a,b,w,h] of WALLS)m.fillRect(a/5,b/5,Math.max(1,w/5),Math.max(1,h/5));
+ for(let t=0;t<2;t++){m.strokeStyle=COL[t];m.lineWidth=1;m.beginPath();m.arc(HOME[t].x/5,HOME[t].y/5,5,0,7);m.stroke()}
 }
 const cellOf=(px,py)=>[Math.max(0,Math.min(NC-1,Math.floor(px/CW))),Math.max(0,Math.min(NR-1,Math.floor(py/CW)))];
 function nbrs(c,r){const o=[];if(c<NC-1&&RT[c][r])o.push([c+1,r]);if(c>0&&RT[c-1][r])o.push([c-1,r]);if(r<NR-1&&DN[c][r])o.push([c,r+1]);if(r>0&&DN[c][r-1])o.push([c,r-1]);return o}
@@ -44,25 +57,27 @@ function steer(u,gx,gy){
  for(let i=0;i<q.length;i++){const [c,r]=q[i];if(c===sc&&r===sr)break;for(const [a,b] of nbrs(c,r)){const k=a*NR+b;if(!prev.has(k)){prev.set(k,[c,r]);q.push([a,b])}}}
  const nx=prev.get(sc*NR+sr);if(!nx)return[gx-u.x,gy-u.y];
  return[nx[0]*CW+CW/2-u.x,nx[1]*CW+CW/2-u.y]}
-let MUD=[];const PU={speed:["⚡","#facc15"],shield:["🛡️","#38bdf8"],freeze:["❄️","#a5f3fc"]};
-const inMud=(px,py)=>MUD.some(([a,b,w,h])=>px>a&&px<a+w&&py>b&&py<b+h);
-const down={},tgt={on:false,x:0,y:0};let diff=1,S;
+const down={},tgt={on:false,x:0,y:0};let diff=1,S,PL=[],twoP=false,view3=false;
 const half=px=>px<400?0:1;
 const wallHit=(px,py,r)=>WALLS.some(([a,b,w,h])=>px>a-r&&px<a+w+r&&py>b-r&&py<b+h+r);
+const you=u=>!!u.pl&&!twoP;
+const who=u=>u.pl&&twoP?"Player "+u.pl:you(u)?"You":NAME[u.team];
 function mk(team,role,bot,i){const sx=team?775:25,sy=(3+i)*50+25;
-  return{team,role,bot,x:sx,y:sy,sx,sy,stun:0,dash:0,dc:0,fx:team?-1:1,fy:0,id:i+team*3,lx:sx,ly:sy,lt:0,side:0,sdir:1,lim:false,spd:0,sh:0,imm:0}}
+  return{team,role,bot,x:sx,y:sy,sx,sy,stun:0,dash:0,dc:0,fx:team?-1:1,fy:0,id:i+team*3,lx:sx,ly:sy,lt:0,side:0,sdir:1,lim:false,spd:0,sh:0,imm:0,a:team?Math.PI:0,pl:0}}
 function reset(){genMaze();
   S={u:[mk(0,"you",false,1),mk(0,"att",true,0),mk(0,"def",true,2),mk(1,"att",true,0),mk(1,"att",true,1),mk(1,"def",true,2)],
-   f:[{team:0,x:HOME[0].x,y:HOME[0].y,c:null,t:0},{team:1,x:HOME[1].x,y:HOME[1].y,c:null,t:0}],sc:[0,0],pu:[],puT:4,over:-1,msg:"Go get the red flag!",msgT:2.5,t:0};
+   f:[{team:0,x:HOME[0].x,y:HOME[0].y,c:null,t:0},{team:1,x:HOME[1].x,y:HOME[1].y,c:null,t:0}],sc:[0,0],pu:[],puT:4,over:-1,msg:twoP?"Player 1 vs Player 2 — grab the other flag!":"Go get the red flag!",msgT:2.5,t:0};
+  S.u[0].pl=1;PL=[S.u[0],null];
+  if(twoP){S.u[3].bot=false;S.u[3].pl=2;S.u[3].role="you";PL[1]=S.u[3]}
 }
 const carrying=u=>S.f.some(f=>f.c===u);
 function say(t){S.msg=t;S.msgT=2.2}
 function drop(u){for(const f of S.f)if(f.c===u){f.c=null;f.x=u.x;f.y=u.y;f.t=0}}
 function tagged(u,by){
   if(u.imm>0)return;
-  if(u.sh){u.sh=0;u.imm=1;say(u===S.u[0]?"Your shield blocked a tag!":NAME[u.team]+" shield blocked a tag!");return}
-  if(carrying(u))say(NAME[by.team]+" tagged the flag carrier!");
-  drop(u);u.stun=2;u.x=u.sx;u.y=u.sy;u.dash=0;
+  if(u.sh){u.sh=0;u.imm=1;say(you(u)?"Your shield blocked a tag!":who(u)+"'s shield blocked a tag!");return}
+  if(carrying(u))say(who(by)+" tagged the flag carrier!");
+  drop(u);u.stun=2;u.x=u.sx;u.y=u.sy;u.dash=0;u.a=u.team?Math.PI:0;
 }
 function mv(u,dx,dy,sp,dt){
   const m=Math.hypot(dx,dy);if(!m)return;dx/=m;dy/=m;u.fx=dx;u.fy=dy;sp*=(u.spd>0?1.5:1)*(inMud(u.x,u.y)?.5:1);
@@ -103,13 +118,21 @@ function ai(u,dt){
   if(dist>6)mv(u,dx,dy,sp,dt);
   if(u.lim){if(u.team===0&&u.x>388)u.x=388;if(u.team===1&&u.x<412)u.x=412}
 }
+const KS=[["KeyW","ArrowUp"],["KeyS","ArrowDown"],["KeyA","ArrowLeft"],["KeyD","ArrowRight"]];
+function keys(u){const i=twoP?(u.pl===2?1:0):-1,g=j=>i<0?(down[KS[j][0]]||down[KS[j][1]]):down[KS[j][i]];return{u:g(0),d:g(1),l:g(2),r:g(3)}}
 function player(u,dt){
-  let dx=(down.KeyD||down.ArrowRight?1:0)-(down.KeyA||down.ArrowLeft?1:0),dy=(down.KeyS||down.ArrowDown?1:0)-(down.KeyW||down.ArrowUp?1:0);
-  if(!dx&&!dy&&tgt.on){const ex=tgt.x-u.x,ey=tgt.y-u.y;if(Math.hypot(ex,ey)>8){[dx,dy]=steer(u,tgt.x,tgt.y)}}
-  let sp=165*(carrying(u)?.94:1);if(u.dash>0)sp*=2.1;
+  const k=keys(u);let sp=165*(carrying(u)?.94:1);if(u.dash>0)sp*=2.1;
+  if(view3){
+    let t=(k.r?1:0)-(k.l?1:0),f=(k.u?1:0)-(k.d?1:0);
+    if(!twoP&&tgt.on&&!t&&!f){t=Math.max(-1,Math.min(1,(tgt.x-W/2)/(W/3)));f=1}
+    u.a+=t*2.6*dt;
+    if(f)mv(u,Math.cos(u.a)*f,Math.sin(u.a)*f,sp,dt);
+    return}
+  let dx=(k.r?1:0)-(k.l?1:0),dy=(k.d?1:0)-(k.u?1:0);
+  if(!dx&&!dy&&!twoP&&tgt.on){const ex=tgt.x-u.x,ey=tgt.y-u.y;if(Math.hypot(ex,ey)>8){[dx,dy]=steer(u,tgt.x,tgt.y)}}
   if(dx||dy)mv(u,dx,dy,sp,dt);
 }
-function doDash(){const u=S.u[0];if(S.over>=0||u.stun>0||u.dash>0||u.dc>0)return;u.dash=.22;u.dc=1.8}
+function doDash(i){const u=PL[i]||PL[0];if(S.over>=0||u.stun>0||u.dash>0||u.dc>0)return;u.dash=.22;u.dc=1.8}
 function update(dt){
   if(S.over>=0)return;
   S.t+=dt;S.msgT-=dt;
@@ -122,9 +145,9 @@ function update(dt){
   S.puT-=dt;if(S.puT<=0&&S.pu.length<3){S.puT=6+Math.random()*3;let px,py,n=0;do{px=(Math.floor(Math.random()*NC)+.5)*CW;py=(Math.floor(Math.random()*NR)+.5)*CW;n++}while(inMud(px,py)&&n<30);S.pu.push({k:["speed","shield","freeze"][Math.floor(Math.random()*3)],x:px,y:py,t:0})}
   for(const q of S.pu)q.t+=dt;
   for(const u of S.u){if(u.stun>0)continue;const q=S.pu.find(q=>Math.hypot(q.x-u.x,q.y-u.y)<R+12);if(!q)continue;S.pu.splice(S.pu.indexOf(q),1);
-   if(q.k==="speed"){u.spd=5;say(u===S.u[0]?"⚡ Speed boost!":NAME[u.team]+" grabbed a speed boost")}
-   else if(q.k==="shield"){u.sh=1;say(u===S.u[0]?"🛡️ Shield! It blocks one tag.":NAME[u.team]+" got a shield")}
-   else{say("❄️ "+(u===S.u[0]?"You froze":NAME[u.team]+" froze")+" the other team!");for(const e of S.u)if(e.team!==u.team&&e.sh<1){drop(e);e.stun=2.5}}}
+   if(q.k==="speed"){u.spd=5;say(you(u)?"⚡ Speed boost!":who(u)+" grabbed a speed boost")}
+   else if(q.k==="shield"){u.sh=1;say(you(u)?"🛡️ Shield! It blocks one tag.":who(u)+" got a shield")}
+   else{say("❄️ "+(you(u)?"You froze":who(u)+" froze")+" the other team!");for(const e of S.u)if(e.team!==u.team&&e.sh<1){drop(e);e.stun=2.5}}}
   for(const a of S.u)for(const b of S.u){
     if(a.team!==0||b.team!==1||a.stun>0||b.stun>0)continue;
     if(Math.hypot(a.x-b.x,a.y-b.y)>2*R-2)continue;
@@ -146,7 +169,7 @@ function update(dt){
     if(away){f.t+=dt;if(f.t>10){f.x=HOME[f.team].x;f.y=HOME[f.team].y;f.t=0;say(NAME[f.team]+" flag returned")}}
     for(const u of S.u){
       if(u.stun>0||Math.hypot(u.x-f.x,u.y-f.y)>R+10)continue;
-      if(u.team!==f.team&&!carrying(u)){f.c=u;f.t=0;say(u===S.u[0]?"You have the red flag! Run home!":NAME[u.team]+" has the "+NAME[f.team].toLowerCase()+" flag!");break}
+      if(u.team!==f.team&&!carrying(u)){f.c=u;f.t=0;say(you(u)?"You have the red flag! Run home!":who(u)+" has the "+NAME[f.team].toLowerCase()+" flag!");break}
       if(u.team===f.team&&away){f.x=HOME[f.team].x;f.y=HOME[f.team].y;f.t=0;say(NAME[f.team]+" flag returned");break}
     }
   }
@@ -155,7 +178,7 @@ function flag(px,py,col,wave){
   x.fillStyle="#e5e7eb";x.fillRect(px-1.5,py-24,3,26);
   x.fillStyle=col;x.beginPath();x.moveTo(px+1.5,py-24);x.lineTo(px+20,py-18+Math.sin(wave)*2);x.lineTo(px+1.5,py-11);x.fill();
 }
-function draw(){
+function draw2(){
   x.fillStyle="#3f6b3a";x.fillRect(0,0,W,H);
   x.fillStyle="#3b82f61f";x.fillRect(0,0,400,H);x.fillStyle="#ef44441f";x.fillRect(400,0,400,H);
   for(let i=0;i<14;i++)for(let j=0;j<9;j++){if((i+j)%2){x.fillStyle="#0000000a";x.fillRect(i*57,j*56,57,56)}}
@@ -176,31 +199,111 @@ function draw(){
     x.fillStyle="#0004";x.beginPath();x.ellipse(u.x+2,u.y+R*.8,R,R*.55,0,0,7);x.fill();
     if(u.dash>0){x.fillStyle="#fff6";x.beginPath();x.arc(u.x-u.fx*10,u.y-u.fy*10,R*.8,0,7);x.fill()}
     x.fillStyle=COL[u.team];x.beginPath();x.arc(u.x,u.y,R,0,7);x.fill();
-    x.strokeStyle=u===S.u[0]?"#fde047":"#000";x.lineWidth=u===S.u[0]?3:1.5;x.stroke();
+    x.strokeStyle=u.pl?"#fde047":"#000";x.lineWidth=u.pl?3:1.5;x.stroke();
     x.fillStyle="#fff";x.beginPath();x.arc(u.x+u.fx*4,u.y+u.fy*4-1,3,0,7);x.fill();
-    x.globalAlpha=1;
     if(u.sh){x.strokeStyle="#38bdf8";x.lineWidth=3;x.beginPath();x.arc(u.x,u.y,R+4,0,7);x.stroke()}
     if(u.spd>0){x.fillStyle="#facc1599";x.beginPath();x.arc(u.x-u.fx*14,u.y-u.fy*14,R*.6,0,7);x.fill()}
+    x.globalAlpha=1;
     if(carrying(u))flag(u.x+4,u.y-4,COL[1-u.team],S.t*8);
-    if(u===S.u[0]){x.fillStyle="#fff";x.font="bold 11px system-ui";x.textAlign="center";x.fillText("YOU",u.x,u.y-R-5)}
+    if(u.pl){x.fillStyle="#fff";x.font="bold 11px system-ui";x.textAlign="center";x.fillText(twoP?"P"+u.pl:"YOU",u.x,u.y-R-5)}
   }
+  PL.forEach((u,i)=>u&&hud(u,i,i?W-100:10,H-20,i?"right":"left"));
+}
+function hud(u,i,bx,by){
+  if(u.dc>0){x.fillStyle="#000b";x.fillRect(bx,by,90,10);x.fillStyle="#2563eb";x.fillRect(bx,by,90*(1-Math.min(1,u.dc/1.8)),10)}
+}
+function sprites(u){
+  const L=[];
+  for(const e of S.u)if(e!==u)L.push({k:"u",e,x:e.x,y:e.y});
+  for(const f of S.f)if(!f.c)L.push({k:"f",f,x:f.x,y:f.y});
+  for(const q of S.pu)L.push({k:"p",q,x:q.x,y:q.y});
+  for(const [a,b,w,h] of MUD)L.push({k:"m",x:a+w/2,y:b+h/2});
+  return L}
+function drawSprites(u,vx,vy,vw,vh,pd,zb){
+  const ca=Math.cos(u.a),sa=Math.sin(u.a),L=[];
+  for(const s of sprites(u)){const dx=s.x-u.x,dy=s.y-u.y,dep=dx*ca+dy*sa;if(dep<6)continue;s.dep=dep;s.lat=-dx*sa+dy*ca;L.push(s)}
+  L.sort((a,b)=>b.dep-a.dep);
+  for(const s of L){
+    const sc=pd/s.dep,cx=vx+vw/2+s.lat*sc,hw=(s.k==="m"?22:s.k==="u"?14:10)*sc;
+    if(cx+hw<vx||cx-hw>vx+vw)continue;
+    const c0=Math.max(0,Math.floor((cx-hw-vx)/2)),c1=Math.min(zb.length-1,Math.floor((cx+hw-vx)/2)),gy=vy+vh/2+20*sc;
+    x.save();x.beginPath();let any=false;
+    for(let cc=c0;cc<=c1;cc++)if(zb[cc]>s.dep){x.rect(vx+cc*2,vy,2,vh);any=true}
+    if(!any){x.restore();continue}
+    x.clip();
+    if(s.k==="u"){const e=s.e;x.globalAlpha=e.stun>0?.45:1;
+      x.fillStyle="#0005";x.beginPath();x.ellipse(cx,gy,11*sc,3*sc,0,0,7);x.fill();
+      x.fillStyle=COL[e.team];x.beginPath();x.roundRect(cx-8*sc,gy-18*sc,16*sc,18*sc,4*sc);x.fill();x.strokeStyle=e.pl?"#fde047":"#000";x.lineWidth=Math.max(1,sc*(e.pl?1.6:.8));x.stroke();
+      x.fillStyle="#fcd9b6";x.beginPath();x.arc(cx,gy-24*sc,6*sc,0,7);x.fill();x.stroke();
+      if(e.sh){x.strokeStyle="#38bdf8";x.lineWidth=Math.max(1,2*sc);x.beginPath();x.arc(cx,gy-12*sc,16*sc,0,7);x.stroke()}
+      if(carrying(e)){x.fillStyle="#e5e7eb";x.fillRect(cx-sc,gy-52*sc,2*sc,22*sc);x.fillStyle=COL[1-e.team];x.beginPath();x.moveTo(cx+sc,gy-52*sc);x.lineTo(cx+14*sc,gy-46*sc);x.lineTo(cx+sc,gy-40*sc);x.fill()}
+      if(e.pl&&twoP){x.fillStyle="#fff";x.font=`bold ${Math.max(9,9*sc)}px system-ui`;x.textAlign="center";x.fillText("P"+e.pl,cx,gy-(carrying(e)?56:32)*sc)}
+      x.globalAlpha=1}
+    else if(s.k==="f"){const col=COL[s.f.team];x.fillStyle="#e5e7eb";x.fillRect(cx-sc,gy-34*sc,2*sc,34*sc);x.fillStyle=col;x.beginPath();x.moveTo(cx+sc,gy-34*sc);x.lineTo(cx+16*sc,gy-28*sc+Math.sin(S.t*6)*2*sc);x.lineTo(cx+sc,gy-21*sc);x.fill()}
+    else if(s.k==="p"){const cy=gy-(12+Math.sin(s.q.t*4)*2)*sc;x.fillStyle=PU[s.q.k][1]+"88";x.beginPath();x.arc(cx,cy,9*sc,0,7);x.fill();x.strokeStyle=PU[s.q.k][1];x.lineWidth=Math.max(1,sc);x.stroke();x.font=`${Math.max(8,12*sc)}px system-ui`;x.textAlign="center";x.fillStyle="#fff";x.fillText(PU[s.q.k][0],cx,cy+4*sc)}
+    else{x.fillStyle="#5b3a1e";x.beginPath();x.ellipse(cx,gy,22*sc,Math.max(1,22*sc*.16),0,0,7);x.fill()}
+    x.restore();
+  }
+}
+function view(u,vx,vy,vw,vh,pi){
+  const fov=1.15,pd=(vw/2)/Math.tan(fov/2),ncol=Math.ceil(vw/2),zb=new Float32Array(ncol);
+  x.save();x.beginPath();x.rect(vx,vy,vw,vh);x.clip();
+  let g=x.createLinearGradient(0,vy,0,vy+vh/2);g.addColorStop(0,"#1e3a5f");g.addColorStop(1,"#7dd3fc");x.fillStyle=g;x.fillRect(vx,vy,vw,vh/2);
+  g=x.createLinearGradient(0,vy+vh/2,0,vy+vh);g.addColorStop(0,"#2d5a2a");g.addColorStop(1,"#4f9a40");x.fillStyle=g;x.fillRect(vx,vy+vh/2,vw,vh/2);
+  for(let cc=0;cc<ncol;cc++){
+    const ang=u.a+Math.atan((cc*2+1-vw/2)/pd),rx=Math.cos(ang),ry=Math.sin(ang),px=u.x/TS,py=u.y/TS;
+    let mx=Math.floor(px),my=Math.floor(py);const ddx=Math.abs(1/(rx||1e-9)),ddy=Math.abs(1/(ry||1e-9));
+    let sx,sy,sdx,sdy;
+    if(rx<0){sx=-1;sdx=(px-mx)*ddx}else{sx=1;sdx=(mx+1-px)*ddx}
+    if(ry<0){sy=-1;sdy=(py-my)*ddy}else{sy=1;sdy=(my+1-py)*ddy}
+    let side=0,hit=false,n=0;
+    while(!hit&&n<400){if(sdx<sdy){sdx+=ddx;mx+=sx;side=0}else{sdy+=ddy;my+=sy;side=1}n++;if(mx<0||my<0||mx>=GW||my>=GH||G[my*GW+mx])hit=true}
+    const d=(side?sdy-ddy:sdx-ddx)*TS,perp=Math.max(2,d*Math.cos(ang-u.a));zb[cc]=perp;
+    const h=Math.min(vh*4,40*pd/perp),v=Math.round(170*(side?.72:1)*Math.max(.3,1-perp/650));
+    const wx=u.x+rx*d,hl=wx<400?0:1;
+    x.fillStyle=`rgb(${v+(hl?25:5)},${v},${v+(hl?0:25)})`;x.fillRect(vx+cc*2,vy+vh/2-h/2,2,h);
+  }
+  drawSprites(u,vx,vy,vw,vh,pd,zb);
+  if(u.stun>0){x.fillStyle="#ef444455";x.fillRect(vx,vy,vw,vh);x.fillStyle="#fff";x.font="bold 18px system-ui";x.textAlign="center";x.fillText("Tagged! Back to base…",vx+vw/2,vy+vh-20)}
+  x.fillStyle=COL[u.team];x.font="bold 14px system-ui";x.textAlign="left";x.fillText(twoP?"P"+u.pl+" · "+NAME[u.team]:"You · "+NAME[u.team],vx+8,vy+18);
+  if(carrying(u)){x.fillStyle="#fde047";x.font="bold 15px system-ui";x.textAlign="center";x.fillText("🚩 You have the flag! Run home!",vx+vw/2,vy+vh-44)}
+  x.strokeStyle="#fff8";x.lineWidth=2;x.beginPath();x.moveTo(vx+vw/2-8,vy+vh/2);x.lineTo(vx+vw/2+8,vy+vh/2);x.moveTo(vx+vw/2,vy+vh/2-8);x.lineTo(vx+vw/2,vy+vh/2+8);x.stroke();
+  hud(u,pi,vx+vw-100,vy+vh-20);
+  const ox=vx+8,oy=vy+vh-GH-8;x.drawImage(MM,ox,oy);
+  x.fillStyle="#fff";for(const q of S.pu){x.beginPath();x.arc(ox+q.x/5,oy+q.y/5,2,0,7);x.fill()}
+  for(const f of S.f){if(f.c)continue;x.fillStyle=COL[f.team];x.strokeStyle="#fff";x.lineWidth=1;x.fillRect(ox+f.x/5-3,oy+f.y/5-3,6,6);x.strokeRect(ox+f.x/5-3,oy+f.y/5-3,6,6)}
+  for(const e of S.u){if(e===u)continue;x.globalAlpha=e.stun>0?.4:1;x.fillStyle=COL[e.team];x.beginPath();x.arc(ox+e.x/5,oy+e.y/5,3,0,7);x.fill();if(carrying(e)){x.strokeStyle="#fde047";x.lineWidth=1.5;x.stroke()}x.globalAlpha=1}
+  x.fillStyle=COL[u.team];x.strokeStyle="#fde047";x.lineWidth=2;x.beginPath();x.arc(ox+u.x/5,oy+u.y/5,4,0,7);x.fill();x.stroke();
+  x.beginPath();x.moveTo(ox+u.x/5,oy+u.y/5);x.lineTo(ox+u.x/5+Math.cos(u.a)*11,oy+u.y/5+Math.sin(u.a)*11);x.stroke();
+  x.strokeStyle="#fffc";x.lineWidth=2;x.strokeRect(ox,oy,GW,GH);
+  x.restore();
+}
+function draw3(){
+  x.fillStyle="#0b1220";x.fillRect(0,0,W,H);
+  if(twoP&&PL[1]){view(PL[0],0,TOP,W/2-2,H-TOP,0);view(PL[1],W/2+2,TOP,W/2-2,H-TOP,1)}
+  else view(PL[0],0,TOP,W,H-TOP,0);
+}
+function draw(){
+  if(view3)draw3();else draw2();
   x.fillStyle="#000b";x.fillRect(0,0,W,30);x.textAlign="center";x.font="bold 16px system-ui";
   x.fillStyle=COL[0];x.fillText("Blue "+S.sc[0],110,21);x.fillStyle="#fff";x.fillText("First to "+WIN,400,21);x.fillStyle=COL[1];x.fillText(S.sc[1]+" Red",690,21);
-  const you=S.u[0];
-  if(you.dc>0){x.fillStyle="#000b";x.fillRect(10,H-20,90,10);x.fillStyle="#2563eb";x.fillRect(10,H-20,90*(1-Math.min(1,you.dc/1.8)),10)}
-  if(you.stun>0){x.fillStyle="#fff";x.font="bold 18px system-ui";x.fillText("Tagged! Back to base…",400,H-24)}
-  if(S.msgT>0&&S.over<0){x.globalAlpha=Math.min(1,S.msgT);x.fillStyle="#000a";x.fillRect(150,50,500,36);x.fillStyle="#fde047";x.font="bold 18px system-ui";x.fillText(S.msg,400,74);x.globalAlpha=1}
+  if(!view3&&PL[0].stun>0){x.fillStyle="#fff";x.font="bold 18px system-ui";x.fillText(twoP?"P1 tagged! Back to base…":"Tagged! Back to base…",400,H-24)}
+  if(S.msgT>0&&S.over<0){x.globalAlpha=Math.min(1,S.msgT);x.fillStyle="#000a";x.fillRect(150,TOP+6,500,36);x.fillStyle="#fde047";x.font="bold 18px system-ui";x.textAlign="center";x.fillText(S.msg,400,TOP+30);x.globalAlpha=1}
   if(S.over>=0){
-    x.fillStyle="#000b";x.fillRect(0,150,W,190);x.fillStyle="#fde047";x.font="bold 46px system-ui";
-    x.fillText(S.over===0?"🏆 You win!":"🤖 Red wins!",400,225);x.fillStyle="#fff";x.font="20px system-ui";
+    x.fillStyle="#000b";x.fillRect(0,150,W,190);x.fillStyle="#fde047";x.font="bold 46px system-ui";x.textAlign="center";
+    x.fillText(twoP?(S.over===0?"🏆 Player 1 (Blue) wins!":"🏆 Player 2 (Red) wins!"):S.over===0?"🏆 You win!":"🤖 Red wins!",400,225);x.fillStyle="#fff";x.font="20px system-ui";
     x.fillText("Final score "+S.sc[0]+" – "+S.sc[1],400,265);x.fillText("Click or press Enter to play again",400,305);
   }
 }
 document.querySelectorAll(".d").forEach(b=>b.onclick=()=>{diff=+b.dataset.d;document.querySelectorAll(".d").forEach(o=>o.classList.toggle("on",o===b));reset();b.blur()});
 document.getElementById("rs").onclick=function(){reset();this.blur()};
-document.getElementById("dash").onclick=function(){doDash();this.blur()};
-addEventListener("keydown",e=>{down[e.code]=true;if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();
-  if((e.code==="Space"||e.code==="ShiftLeft"||e.code==="ShiftRight")&&!e.repeat)doDash();
+document.getElementById("dash").onclick=function(){doDash(0);this.blur()};
+const npB=document.getElementById("np"),vwB=document.getElementById("vw");
+npB.onclick=function(){twoP=!twoP;this.textContent=twoP?"👥 2 Players":"👤 1 Player";reset();this.blur()};
+vwB.onclick=function(){view3=!view3;this.textContent="🖥️ View: "+(view3?"3D":"2D");this.blur()};
+addEventListener("keydown",e=>{down[e.code]=true;if(["Space","Enter","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();
+  if(!e.repeat){const a=e.code==="Space"||e.code==="ShiftLeft",b=e.code==="Enter"||e.code==="ShiftRight";
+    if(twoP){if(a)doDash(0);if(b)doDash(1)}else if(a||b)doDash(0)}
   if(e.code==="Enter"&&S.over>=0)reset()});
 addEventListener("keyup",e=>down[e.code]=false);
 addEventListener("blur",()=>{for(const k in down)down[k]=false;tgt.on=false});

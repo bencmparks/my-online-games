@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dodgeball | My Online Games</title><style>
+:root{color-scheme:dark;font-family:Arial,sans-serif;background:#0b1020;color:#e5e7eb}*{box-sizing:border-box}body{display:grid;place-items:center;min-height:100vh;margin:0;padding:1rem;background:radial-gradient(circle at 50% 0,#9a3412,#0b1020)}
+main{width:min(100%,46rem);padding:1.5rem;border:.2rem solid #fb923c;border-radius:1.25rem;background:rgb(8 12 30 / 94%);text-align:center}a{color:#7dd3fc}h1{margin:.6rem 0;color:#fb923c;letter-spacing:.05em;font-size:1.6rem}
+canvas{display:block;width:100%;height:auto;margin:1rem 0;border:.2rem solid #475569;border-radius:.4rem;background:#c68b4e;touch-action:none;cursor:crosshair}
+.row{display:flex;flex-wrap:wrap;justify-content:center;gap:.5rem}
+button{border:0;border-radius:.5rem;background:#fb923c;color:#1e293b;cursor:pointer;font:inherit;font-weight:bold;padding:.6rem 1rem;touch-action:none}button.on{background:#38bdf8}
+.pad{display:flex;justify-content:center;align-items:center;gap:1.5rem;margin-top:.5rem;user-select:none;-webkit-user-select:none}.dpad{display:grid;grid-template-columns:repeat(3,3.2rem);grid-template-rows:repeat(3,3.2rem);gap:.2rem}.dpad button{padding:0;font-size:1.3rem}.a{width:4.5rem;height:4.5rem;border-radius:50%;padding:0}
+</style></head>
+<body><main><a href="../">← All games</a><h1>🏐 Dodgeball</h1>
+<p>4 vs 4! Throw balls at the other team. If one hits you, you go <strong>down</strong> – but every time your team hits someone, one of your downed teammates <strong>gets back up</strong>. Put all 4 of them down to win the round. You can't cross the centre line.</p>
+<p><strong>Dodgeball:</strong> walk over a ball to pick it up, then throw it – it bounces off the walls. <strong>Snowball fight:</strong> unlimited snowballs, but you can only throw one every half second and the snow forts block them.</p>
+<p><strong>WASD/arrows</strong> move · <strong>mouse</strong> aim and <strong>click / Space</strong> throw (with no mouse you aim at the nearest enemy) · <strong>R</strong> next round.</p>
+<div class="row"><button id="m0" type="button">🏐 Dodgeball</button><button id="m1" type="button">⛄ Snowball fight</button><button id="df" type="button">Bots: Normal</button></div>
+<canvas id="g" width="640" height="400" aria-label="Dodgeball game"></canvas>
+<div class="pad"><div class="dpad"><span></span><button data-k="up" type="button">▲</button><span></span><button data-k="left" type="button">◀</button><span></span><button data-k="right" type="button">▶</button><span></span><button data-k="down" type="button">▼</button><span></span></div><button class="a" data-k="act" type="button">THROW</button></div>
+</main>
+<script>
+const C=document.querySelector("#g"),x=C.getContext("2d"),W=640,H=400,R=13,MID=W/2;
+const DN=["Easy","Normal","Hard"],AIM=[.28,.15,.06],DEL=[1.6,1,.6],DOD=[.25,.55,.85],SPD=[110,130,145];
+let diff=1,mode=0,state="title",P=[],B=[],OB=[],fx=[],held={},mx=0,my=0,mouseUsed=0,t=0,msg="",msgT=0,spawnT=0,wins=[0,0],last=0;
+const $=s=>document.querySelector(s);
+const FORTS=[[110,70,28,70],[110,260,28,70],[200,165,28,70]];
+function setBtns(){$("#m0").className=mode===0?"on":"";$("#m1").className=mode===1?"on":"";$("#df").textContent="Bots: "+DN[diff]}
+function mk(team,i){const sp=[[70,200],[70,70],[70,330],[160,200]][i],px=team?W-sp[0]:sp[0];return{t:team,i,x:px,y:sp[1],up:true,ball:false,cd:0,inv:0,human:!team&&i===0,thr:1+Math.random(),dir:Math.random()*6.28,wt:0,dodgeRoll:-1}}
+function ball(bx,by,snow){return{x:bx,y:by,vx:0,vy:0,team:-1,fly:false,snow:!!snow,life:0}}
+function start(m){
+  if(m!==undefined)mode=m;setBtns();
+  P=[];for(let k=0;k<2;k++)for(let i=0;i<4;i++)P.push(mk(k,i));
+  B=[];fx=[];OB=mode?FORTS.flatMap(f=>[f,[W-f[0]-f[2],f[1],f[2],f[3]]]):[];
+  if(!mode)for(let i=0;i<6;i++)B.push(ball(MID,35+i*66));
+  state="play";msg="";msgT=0;spawnT=0;
+}
+function upCount(t){return P.filter(p=>p.t===t&&p.up).length}
+function blocked(px,py){for(const o of OB)if(px>o[0]-R&&px<o[0]+o[2]+R&&py>o[1]-R&&py<o[1]+o[3]+R)return true;return false}
+function move(p,dx,dy,sp,dt){
+  let nx=p.x+dx*sp*dt,ny=p.y+dy*sp*dt;
+  const lo=p.t?MID+R:R,hi=p.t?W-R:MID-R;
+  nx=Math.max(lo,Math.min(hi,nx));ny=Math.max(R,Math.min(H-R,ny));
+  if(!blocked(nx,p.y))p.x=nx;if(!blocked(p.x,ny))p.y=ny;
+}
+function nearestEnemy(p){let b=null,bd=1e9;for(const e of P)if(e.t!==p.t&&e.up){const d=Math.hypot(e.x-p.x,e.y-p.y);if(d<bd){bd=d;b=e}}return b}
+function throwBall(p,tx,ty,err){
+  if(!p.up||p.cd>0)return;
+  if(!mode&&!p.ball)return;
+  const a=Math.atan2(ty-p.y,tx-p.x)+(err||0)*(Math.random()*2-1),sp=mode?310:430;
+  const b=ball(p.x+Math.cos(a)*(R+8),p.y+Math.sin(a)*(R+8),mode);
+  b.vx=Math.cos(a)*sp;b.vy=Math.sin(a)*sp;b.team=p.t;b.fly=true;B.push(b);
+  p.cd=mode?.5:.3;if(!mode)p.ball=false;
+}
+function revive(t){const d=P.find(p=>p.t===t&&!p.up);if(d){d.up=true;d.inv=1.6;puff(d.x,d.y,"#fde047",14);return true}return false}
+function puff(px,py,c,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=40+Math.random()*120;fx.push({x:px,y:py,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:.5+Math.random()*.3,c})}}
+function botThink(p,dt){
+  if(!p.up)return;
+  p.thr-=dt;p.wt-=dt;let dx=0,dy=0,sp=SPD[diff],dodge=false;
+  for(const b of B){
+    if(!b.fly||b.team===p.t)continue;
+    const rx=p.x-b.x,ry=p.y-b.y,d=Math.hypot(rx,ry);
+    if(d<170&&b.vx*rx+b.vy*ry>0){
+      const bs=Math.hypot(b.vx,b.vy),cr=(rx*b.vy-ry*b.vx)/bs;
+      if(Math.abs(cr)<R+14){
+        if(p.dodgeRoll<0)p.dodgeRoll=Math.random()<DOD[diff]?1:0;
+        if(p.dodgeRoll){const s=cr>0?1:-1;dx=b.vy/bs*s;dy=-b.vx/bs*s;dodge=true;sp*=1.15;break}
+      }
+    }else if(d>200)p.dodgeRoll=-1;
+  }
+  if(!dodge){
+    p.dodgeRoll=-1;
+    let tgt=null;
+    if(!mode&&!p.ball){
+      let bd=1e9;for(const b of B){if(b.fly)continue;const ok=p.t?b.x>=MID-8:b.x<=MID+8;if(!ok)continue;const d=Math.hypot(b.x-p.x,b.y-p.y);if(d<bd){bd=d;tgt=b}}
+    }
+    if(tgt){const d=Math.hypot(tgt.x-p.x,tgt.y-p.y)||1;dx=(tgt.x-p.x)/d;dy=(tgt.y-p.y)/d}
+    else{
+      if(p.wt<=0){p.wt=.6+Math.random()*1.2;p.dir=Math.random()*6.28}
+      const homeX=p.t?W-150:150;
+      dx=Math.cos(p.dir)*.6+(homeX-p.x)*.004;dy=Math.sin(p.dir)*.6;sp*=.7;
+      if(mode){const e=nearestEnemy(p);if(e)dy+=(e.y-p.y)*.004}
+    }
+  }
+  const l=Math.hypot(dx,dy);if(l>0)move(p,dx/l,dy/l,sp,dt);
+  if(p.thr<=0&&(mode||p.ball)&&p.cd<=0){
+    const e=nearestEnemy(p);
+    if(e){throwBall(p,e.x,e.y,AIM[diff]);p.thr=(.7+Math.random()*1.2)*DEL[diff]*(mode?1.1:1)}
+  }
+}
+function human(p,dt){
+  if(!p.up)return;
+  let dx=(held.KeyD||held.ArrowRight||held.right?1:0)-(held.KeyA||held.ArrowLeft||held.left?1:0),dy=(held.KeyS||held.ArrowDown||held.down?1:0)-(held.KeyW||held.ArrowUp||held.up?1:0);
+  const l=Math.hypot(dx,dy);if(l>0)move(p,dx/l,dy/l,150,dt);
+  if(held.Space||held.act){const a=aimPoint(p);if(a)throwBall(p,a[0],a[1],0)}
+}
+function aimPoint(p){if(mouseUsed>0)return[mx,my];const e=nearestEnemy(p);return e?[e.x,e.y]:null}
+function endCheck(){
+  const a=upCount(0),b=upCount(1);
+  if(a&&b)return;
+  state="over";const w=a?0:1;wins[w]++;
+  msg=w===0?"You win the round! 🎉":"The red team wins the round";
+}
+function update(dt){
+  t+=dt;mouseUsed-=dt;
+  for(const p of P){p.cd=Math.max(0,p.cd-dt);p.inv=Math.max(0,p.inv-dt)}
+  for(const p of P){if(p.human)human(p,dt);else botThink(p,dt)}
+  if(!mode)for(const p of P){
+    if(!p.up||p.ball)continue;
+    for(let i=0;i<B.length;i++){const b=B[i];if(b.fly)continue;const ok=p.t?b.x>=MID-10:b.x<=MID+10;if(ok&&Math.hypot(b.x-p.x,b.y-p.y)<R+9){B.splice(i,1);p.ball=true;break}}
+  }
+  for(let i=B.length-1;i>=0;i--){
+    const b=B[i];if(!b.fly)continue;
+    b.x+=b.vx*dt;b.y+=b.vy*dt;b.life+=dt;
+    let dead=false;
+    if(!b.snow){
+      const f=Math.exp(-.45*dt);b.vx*=f;b.vy*=f;
+      if(b.x<8){b.x=8;b.vx=Math.abs(b.vx)}if(b.x>W-8){b.x=W-8;b.vx=-Math.abs(b.vx)}
+      if(b.y<8){b.y=8;b.vy=Math.abs(b.vy)}if(b.y>H-8){b.y=H-8;b.vy=-Math.abs(b.vy)}
+      if(Math.hypot(b.vx,b.vy)<140){b.fly=false;b.team=-1;b.vx=b.vy=0}
+    }else{
+      if(b.x<0||b.x>W||b.y<0||b.y>H||b.life>1.4)dead=true;
+      for(const o of OB)if(b.x>o[0]&&b.x<o[0]+o[2]&&b.y>o[1]&&b.y<o[1]+o[3])dead=true;
+      if(dead)puff(b.x,b.y,"#fff",6);
+    }
+    if(!dead&&b.fly){
+      for(const p of P){
+        if(p.t===b.team||!p.up||p.inv>0)continue;
+        if(Math.hypot(p.x-b.x,p.y-b.y)<R+(b.snow?5:8)){
+          p.up=false;puff(p.x,p.y,b.snow?"#fff":"#fb923c",16);
+          if(p.ball){p.ball=false;B.push(ball(p.x,p.y))}
+          const got=revive(b.team);
+          msg=(p.human?"You're down!":(b.team===0?"Nice hit!":"Hit!"))+(got?(b.team===0?" A teammate is back up!":" A red player is back up!"):"");msgT=1.6;
+          if(b.snow)dead=true;else{b.vx*=-.35;b.vy*=-.35;b.team=-1;if(Math.hypot(b.vx,b.vy)<140){b.fly=false;b.vx=b.vy=0}}
+          break;
+        }
+      }
+    }
+    if(dead)B.splice(i,1);
+  }
+  if(!mode){
+    spawnT+=dt;
+    if(spawnT>5){
+      spawnT=0;
+      for(let tm=0;tm<2;tm++){
+        const has=B.some(b=>!b.fly&&(tm?b.x>MID:b.x<MID))||P.some(p=>p.t===tm&&p.ball);
+        if(!has)B.push(ball(tm?MID+60+Math.random()*180:MID-60-Math.random()*180,40+Math.random()*320));
+      }
+    }
+  }
+  for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.x+=f.vx*dt;f.y+=f.vy*dt;f.l-=dt;if(f.l<=0)fx.splice(i,1)}
+  msgT-=dt;if(state==="play")endCheck();
+}
+function drawBall(snow,bx,by,r){
+  if(snow){x.fillStyle="#fff";x.strokeStyle="#7dd3fc";x.lineWidth=2;x.beginPath();x.arc(bx,by,r,0,6.28);x.fill();x.stroke()}
+  else{x.fillStyle="#ef4444";x.beginPath();x.arc(bx,by,r,0,6.28);x.fill();x.strokeStyle="#7f1d1d";x.lineWidth=1.5;x.stroke();x.beginPath();x.moveTo(bx-r,by);x.lineTo(bx+r,by);x.stroke()}
+}
+function draw(){
+  x.fillStyle=mode?"#dbeafe":"#c68b4e";x.fillRect(0,0,W,H);
+  x.strokeStyle=mode?"#93c5fd":"#fff";x.lineWidth=3;x.strokeRect(6,6,W-12,H-12);
+  x.beginPath();x.moveTo(MID,6);x.lineTo(MID,H-6);x.stroke();x.beginPath();x.arc(MID,H/2,40,0,6.28);x.stroke();
+  x.fillStyle="rgba(56,189,248,.07)";x.fillRect(6,6,MID-6,H-12);x.fillStyle="rgba(239,68,68,.07)";x.fillRect(MID,6,MID-6,H-12);
+  for(const o of OB){x.fillStyle="#f8fafc";x.strokeStyle="#60a5fa";x.lineWidth=2;x.beginPath();x.roundRect(o[0],o[1],o[2],o[3],8);x.fill();x.stroke();x.fillStyle="#cbd5e1";x.fillRect(o[0]+4,o[1]+o[3]-8,o[2]-8,4)}
+  for(const b of B)if(!b.fly)drawBall(false,b.x,b.y,8);
+  const hp=P[0],ap=hp&&hp.up&&state==="play"?aimPoint(hp):null;
+  if(ap){x.strokeStyle="rgba(250,204,21,.45)";x.setLineDash([4,6]);x.lineWidth=2;x.beginPath();x.moveTo(hp.x,hp.y);x.lineTo(ap[0],ap[1]);x.stroke();x.setLineDash([])}
+  for(const p of P){
+    const col=p.t?"#ef4444":"#3b82f6";
+    if(!p.up){
+      x.fillStyle="rgba(100,116,139,.85)";x.beginPath();x.ellipse(p.x,p.y+4,R+3,R-3,0,0,6.28);x.fill();
+      x.fillStyle="#fff";x.font="bold 11px Arial";x.textAlign="center";x.fillText("✖ ✖",p.x,p.y+8);x.fillText(mode?"❄":"💤",p.x,p.y-9);continue;
+    }
+    if(p.inv>0&&Math.floor(t*10)%2)x.globalAlpha=.45;
+    x.fillStyle=col;x.beginPath();x.arc(p.x,p.y,R,0,6.28);x.fill();
+    x.fillStyle="#fde68a";x.beginPath();x.arc(p.x,p.y-3,R-5,0,6.28);x.fill();
+    x.fillStyle="#111";x.fillRect(p.x-4,p.y-5,2,3);x.fillRect(p.x+2,p.y-5,2,3);
+    x.globalAlpha=1;
+    if(p.human){x.strokeStyle="#facc15";x.lineWidth=2.5;x.beginPath();x.arc(p.x,p.y,R+4,0,6.28);x.stroke();x.fillStyle="#facc15";x.font="bold 10px Arial";x.textAlign="center";x.fillText("YOU",p.x,p.y-R-7)}
+    if(p.ball)drawBall(false,p.x+R-1,p.y+6,6);
+  }
+  for(const b of B)if(b.fly)drawBall(b.snow,b.x,b.y,b.snow?5:8);
+  for(const f of fx){x.globalAlpha=Math.max(0,Math.min(1,f.l*2));x.fillStyle=f.c;x.fillRect(f.x-2,f.y-2,4,4)}x.globalAlpha=1;
+  x.fillStyle="rgba(0,0,0,.55)";x.fillRect(0,0,W,24);x.font="bold 14px Arial";x.textAlign="left";x.fillStyle="#7dd3fc";
+  x.fillText("Blue up: "+"●".repeat(upCount(0))+"○".repeat(4-upCount(0)),10,17);
+  x.textAlign="right";x.fillStyle="#fca5a5";x.fillText("Red up: "+"●".repeat(upCount(1))+"○".repeat(4-upCount(1)),W-10,17);
+  x.textAlign="center";x.fillStyle="#fff";x.fillText("Rounds "+wins[0]+" - "+wins[1],MID,17);
+  if(msgT>0&&state==="play"){x.fillStyle="rgba(0,0,0,.6)";x.fillRect(0,H-34,W,26);x.fillStyle="#fde047";x.font="bold 15px Arial";x.fillText(msg,MID,H-15)}
+  if(state!=="play"){
+    x.fillStyle="rgba(0,0,0,.6)";x.fillRect(0,H/2-60,W,120);x.fillStyle="#fde047";x.font="bold 26px Arial";x.textAlign="center";
+    x.fillText(state==="title"?"Pick a mode to start":msg,MID,H/2-8);x.fillStyle="#fff";x.font="16px Arial";
+    x.fillText(state==="title"?"🏐 Dodgeball or ⛄ Snowball fight":"Press R, Space or click for the next round",MID,H/2+26);
+  }
+}
+function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;if(state==="play")update(dt);draw();requestAnimationFrame(loop)}
+function toXY(e){const r=C.getBoundingClientRect();mx=(e.clientX-r.left)*W/r.width;my=(e.clientY-r.top)*H/r.height}
+C.addEventListener("pointermove",e=>{toXY(e);if(e.pointerType==="mouse")mouseUsed=4});
+C.addEventListener("pointerdown",e=>{
+  toXY(e);if(e.pointerType==="mouse")mouseUsed=4;
+  if(state==="over"){start();return}if(state!=="play")return;
+  throwBall(P[0],mx,my,0);
+});
+addEventListener("keydown",e=>{
+  held[e.code]=true;
+  if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();
+  if((e.code==="KeyR"||e.code==="Space")&&state==="over")start();
+});
+addEventListener("keyup",e=>{held[e.code]=false});
+document.querySelectorAll("[data-k]").forEach(b=>{const k=b.dataset.k,on=e=>{e.preventDefault();held[k]=true},off=e=>{e.preventDefault();held[k]=false};b.addEventListener("pointerdown",on);["pointerup","pointerleave","pointercancel"].forEach(n=>b.addEventListener(n,off))});
+$("#m0").onclick=()=>start(0);$("#m1").onclick=()=>start(1);
+$("#df").onclick=()=>{diff=(diff+1)%3;try{localStorage.setItem("dodgeDiff",diff)}catch(e){}setBtns()};
+try{diff=Math.max(0,Math.min(2,+localStorage.getItem("dodgeDiff")||1))}catch(e){}
+start(0);state="title";setBtns();requestAnimationFrame(loop);
+</script>
+<script src="../ads.js"></script>
+</body></html>
