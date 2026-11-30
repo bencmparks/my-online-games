@@ -14,6 +14,7 @@ button{padding:.55rem .9rem;border:0;border-radius:.5rem;background:#475569;colo
 <div class="row"><button class="d" data-d="0">Easy</button><button class="d on" data-d="1">Normal</button><button class="d" data-d="2">Hard</button><button id="np">👤 1 Player</button><button id="vw">🖥️ View: 2D</button><button id="dash">💨 Dash</button><button id="rs">Restart</button></div>
 <div id="online"></div>
 <canvas id="c" width="800" height="500"></canvas>
+<script src="../online.js"></script>
 <script>
 const c=document.getElementById("c"),x=c.getContext("2d");
 const W=800,H=500,R=11,WIN=3,COL=["#3b82f6","#ef4444"],NAME=["Blue","Red"];
@@ -371,4 +372,4 @@ const ol=Online.panel(document.getElementById("online"),"ctf",{
   onEnd(){online=false;isGuest=false;gReady=false;twoP=false;coop=false;remote.u=remote.d=remote.l=remote.r=remote.v=false;npLabel();reset()}
 });
 reset();requestAnimationFrame(loop);
-</script></main><script src="../online.js"></script><script src="../ads.js"></script></body></html>
+</script></main><script src="../ads.js"></script></body></html>
