@@ -10,7 +10,7 @@ button{padding:.55rem .9rem;border:0;border-radius:.5rem;background:#475569;colo
 </style></head>
 <body><main><a href="../">← All games</a><h1>🚩 Capture the Flag</h1>
 <p>Fight through a big maze with two mirrored territories (a new maze every game)! Grab the enemy flag and carry it back to your base. Tag enemies in your own half to send them home. Get tagged in their half and you drop the flag! First to 3 wins. Power-ups: ⚡ speed boost, 🛡️ shield (blocks one tag), ❄️ freeze (stuns the other team). Brown mud slows everyone down.</p>
-<p><b>1 Player:</b> WASD / arrows (or touch and drag), Space = dash. <b>2 Players:</b> P1 (Blue) WASD + Space, P2 (Red) arrows + Enter. <b>3D view:</b> W/S (or Up/Down) move, A/D (or Left/Right) turn; two players get a split screen, and each screen has a minimap in the bottom left.</p>
+<p><b>1 Player:</b> WASD / arrows (or touch and drag), Space = dash. <b>2 Players</b> (versus, or both on the blue team): P1 WASD + Space, P2 arrows + Enter. <b>3D view:</b> W/S (or Up/Down) move, A/D (or Left/Right) turn; two players get a split screen, and each screen has a minimap in the bottom left.</p>
 <div class="row"><button class="d" data-d="0">Easy</button><button class="d on" data-d="1">Normal</button><button class="d" data-d="2">Hard</button><button id="np">👤 1 Player</button><button id="vw">🖥️ View: 2D</button><button id="dash">💨 Dash</button><button id="rs">Restart</button></div>
 <canvas id="c" width="800" height="500"></canvas>
 <script>
@@ -57,7 +57,7 @@ function steer(u,gx,gy){
  for(let i=0;i<q.length;i++){const [c,r]=q[i];if(c===sc&&r===sr)break;for(const [a,b] of nbrs(c,r)){const k=a*NR+b;if(!prev.has(k)){prev.set(k,[c,r]);q.push([a,b])}}}
  const nx=prev.get(sc*NR+sr);if(!nx)return[gx-u.x,gy-u.y];
  return[nx[0]*CW+CW/2-u.x,nx[1]*CW+CW/2-u.y]}
-const down={},tgt={on:false,x:0,y:0};let diff=1,S,PL=[],twoP=false,view3=false;
+const down={},tgt={on:false,x:0,y:0};let diff=1,S,PL=[],twoP=false,coop=false,view3=false;
 const half=px=>px<400?0:1;
 const wallHit=(px,py,r)=>WALLS.some(([a,b,w,h])=>px>a-r&&px<a+w+r&&py>b-r&&py<b+h+r);
 const you=u=>!!u.pl&&!twoP;
@@ -66,9 +66,9 @@ function mk(team,role,bot,i){const sx=team?775:25,sy=(3+i)*50+25;
   return{team,role,bot,x:sx,y:sy,sx,sy,stun:0,dash:0,dc:0,fx:team?-1:1,fy:0,id:i+team*3,lx:sx,ly:sy,lt:0,side:0,sdir:1,lim:false,spd:0,sh:0,imm:0,a:team?Math.PI:0,pl:0}}
 function reset(){genMaze();
   S={u:[mk(0,"you",false,1),mk(0,"att",true,0),mk(0,"def",true,2),mk(1,"att",true,0),mk(1,"att",true,1),mk(1,"def",true,2)],
-   f:[{team:0,x:HOME[0].x,y:HOME[0].y,c:null,t:0},{team:1,x:HOME[1].x,y:HOME[1].y,c:null,t:0}],sc:[0,0],pu:[],puT:4,over:-1,msg:twoP?"Player 1 vs Player 2 — grab the other flag!":"Go get the red flag!",msgT:2.5,t:0};
+   f:[{team:0,x:HOME[0].x,y:HOME[0].y,c:null,t:0},{team:1,x:HOME[1].x,y:HOME[1].y,c:null,t:0}],sc:[0,0],pu:[],puT:4,over:-1,msg:coop?"Team up! Player 1 + Player 2 vs the red robots":twoP?"Player 1 vs Player 2 — grab the other flag!":"Go get the red flag!",msgT:2.5,t:0};
   S.u[0].pl=1;PL=[S.u[0],null];
-  if(twoP){S.u[3].bot=false;S.u[3].pl=2;S.u[3].role="you";PL[1]=S.u[3]}
+  if(twoP){const q=S.u[coop?1:3];q.bot=false;q.pl=2;q.role="you";PL[1]=q}
 }
 const carrying=u=>S.f.some(f=>f.c===u);
 function say(t){S.msg=t;S.msgT=2.2}
@@ -291,7 +291,7 @@ function draw(){
   if(S.msgT>0&&S.over<0){x.globalAlpha=Math.min(1,S.msgT);x.fillStyle="#000a";x.fillRect(150,TOP+6,500,36);x.fillStyle="#fde047";x.font="bold 18px system-ui";x.textAlign="center";x.fillText(S.msg,400,TOP+30);x.globalAlpha=1}
   if(S.over>=0){
     x.fillStyle="#000b";x.fillRect(0,150,W,190);x.fillStyle="#fde047";x.font="bold 46px system-ui";x.textAlign="center";
-    x.fillText(twoP?(S.over===0?"🏆 Player 1 (Blue) wins!":"🏆 Player 2 (Red) wins!"):S.over===0?"🏆 You win!":"🤖 Red wins!",400,225);x.fillStyle="#fff";x.font="20px system-ui";
+    x.fillText(coop?(S.over===0?"🏆 Team Blue wins!":"🤖 Red wins!"):twoP?(S.over===0?"🏆 Player 1 (Blue) wins!":"🏆 Player 2 (Red) wins!"):S.over===0?"🏆 You win!":"🤖 Red wins!",400,225);x.fillStyle="#fff";x.font="20px system-ui";
     x.fillText("Final score "+S.sc[0]+" – "+S.sc[1],400,265);x.fillText("Click or press Enter to play again",400,305);
   }
 }
@@ -299,7 +299,7 @@ document.querySelectorAll(".d").forEach(b=>b.onclick=()=>{diff=+b.dataset.d;docu
 document.getElementById("rs").onclick=function(){reset();this.blur()};
 document.getElementById("dash").onclick=function(){doDash(0);this.blur()};
 const npB=document.getElementById("np"),vwB=document.getElementById("vw");
-npB.onclick=function(){twoP=!twoP;this.textContent=twoP?"👥 2 Players":"👤 1 Player";reset();this.blur()};
+npB.onclick=function(){const m=!twoP?1:coop?0:2;twoP=m>0;coop=m===2;this.textContent=m===2?"🤝 2 Players: Same team":m===1?"👥 2 Players: Versus":"👤 1 Player";reset();this.blur()};
 vwB.onclick=function(){view3=!view3;this.textContent="🖥️ View: "+(view3?"3D":"2D");this.blur()};
 addEventListener("keydown",e=>{down[e.code]=true;if(["Space","Enter","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault();
   if(!e.repeat){const a=e.code==="Space"||e.code==="ShiftLeft",b=e.code==="Enter"||e.code==="ShiftRight";
