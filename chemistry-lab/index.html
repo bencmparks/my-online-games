@@ -16,7 +16,7 @@ main{width:min(100%,62rem);padding:1rem;border:.2rem solid #22d3ee;border-radius
 .disc{columns:2;font-size:.78rem}.disc div{break-inside:avoid;margin-bottom:.3rem}.dim{color:#6b7280}
 </style></head>
 <body><main><a href="../">← All games</a><h1>🧪 Chemistry Lab</h1>
-<p style="margin:.2rem">Click chemicals to pour them into the beaker. Real reactions happen: fizzing, heat, precipitates, flames and explosions. Press <b>Save</b> to keep an experiment in your notebook.</p>
+<p style="margin:.2rem">Click chemicals to pour them into the beaker. Real reactions happen: fizzing, heat, precipitates, flames and explosions. Try caesium in water, hydrogen + oxygen + Heat, or Mentos in cola! Press <b>Save</b> to keep an experiment in your notebook.</p>
 <div class="row">
 <div class="shelf" id="shelf"></div>
 <div class="mid"><canvas id="c" width="520" height="440"></canvas><div id="msg"></div>
@@ -35,19 +35,36 @@ const SP={};
 ["cuso4","Copper sulfate","CuSO₄","aq","#2f7ff0",1],["agno3","Silver nitrate","AgNO₃","aq","#e9f3f7",1],["nacl","Salt solution","NaCl","aq","#dff0f5",1],["pbno3","Lead nitrate","Pb(NO₃)₂","aq","#eef3f0",1],["ki","Potassium iodide","KI","aq","#eef0f2",1],
 ["na","Sodium","Na","solid","#c8ccd4",1],["mg","Magnesium","Mg","solid","#b9bec6",1],["zn","Zinc","Zn","solid","#9aa5b1",1],["fe","Iron","Fe","solid","#6b6f78",1],["cu","Copper","Cu","solid","#c8743a",1],
 ["soda","Baking soda","NaHCO₃","solid","#f5f5f5",1],["caco3","Chalk","CaCO₃","solid","#efe9dc",1],["sugar","Sugar","C₁₂H₂₂O₁₁","solid","#fffaf0",1],["mno2","Manganese dioxide","MnO₂","solid","#2b2b2b",1],["kmno4","Permanganate","KMnO₄","solid","#7e22ce",1],
-["co2","Carbon dioxide","CO₂","gas","#cbd5e1",1],["h2","Hydrogen","H₂","gas","#bae6fd",0],["o2","Oxygen","O₂","gas","#bfdbfe",0],["steam","Steam","H₂O(g)","gas","#e2e8f0",0],
+["co2","Carbon dioxide","CO₂","gas","#cbd5e1",1],["h2","Hydrogen","H₂","gas","#bae6fd",1],["o2","Oxygen","O₂","gas","#bfdbfe",1],["ch4","Methane","CH₄","gas","#d9f99d",1],["c2h2","Acetylene","C₂H₂","gas","#fde68a",0],["n2","Nitrogen","N₂","gas","#cbd5e1",0],
+["li","Lithium","Li","solid","#cbd5e1",1],["k","Potassium","K","solid","#d4d4d8",1],["cs","Caesium","Cs","solid","#e8d8a0",1],["al","Aluminium powder","Al","solid","#cfd5dc",1],["cola","Cola","soft drink","aq","#4a2a10",1],["mentos","Mint candy","Mentos","solid","#f8fafc",1],["soap","Dish soap","soap","aq","#a7f3d0",1],["dryice","Dry ice","CO₂(s)","solid","#e0f2fe",1],["carbide","Calcium carbide","CaC₂","solid","#6b7280",1],["dichromate","Ammonium dichromate","(NH₄)₂Cr₂O₇","solid","#f97316",1],
+["lioh","Lithium hydroxide","LiOH","aq","#e3eef2"],["koh","Potassium hydroxide","KOH","aq","#e3eef2"],["csoh","Caesium hydroxide","CsOH","aq","#e8e0c0"],["feliq","Molten iron","Fe(l)","aq","#ff8a1f"],["al2o3","Aluminium oxide","Al₂O₃","solid","#f1f5f9"],["cr2o3","Chromium oxide ash","Cr₂O₃","solid","#4d9a3c"],["steam","Steam","H₂O(g)","gas","#e2e8f0",0],
 ["nano3","Sodium nitrate","NaNO₃","aq","#e6f1f5"],["kno3","Potassium nitrate","KNO₃","aq","#e6f1f5"],["na2so4","Sodium sulfate","Na₂SO₄","aq","#e3eef2"],["nacl2","Salt water","NaCl","aq","#d5ecf5"],["hno3","Nitric acid","HNO₃","aq","#f3ecb8"],["mgcl2","Magnesium chloride","MgCl₂","aq","#e1eef2"],["zncl2","Zinc chloride","ZnCl₂","aq","#e1eef2"],["fecl2","Iron(II) chloride","FeCl₂","aq","#b9e0a8"],["feso4","Iron(II) sulfate","FeSO₄","aq","#b7e3b0"],["znso4","Zinc sulfate","ZnSO₄","aq","#e3eef2"],["cuno3","Copper nitrate","Cu(NO₃)₂","aq","#3a9be8"],["cacl2","Calcium chloride","CaCl₂","aq","#e3eef2"],["naac","Sodium acetate","CH₃COONa","aq","#ecf0e0"],["caac","Calcium acetate","Ca(CH₃COO)₂","aq","#ecf0e0"],["h2co3","Carbonic acid","H₂CO₃","aq","#d6eefc"],["pink","Pink basic solution","phenolphthalein + base","aq","#ff3fa0"],["i2","Iodine solution","I₂","aq","#a8672a"],
 ["ag","Silver","Ag","solid","#e5e7eb"],["rust","Rust","Fe₂O₃","solid","#a8481f"],["mgo","Magnesium oxide","MgO","solid","#f4f4f4"],["carbon","Carbon (char)","C","solid","#161616"],["na2co3","Sodium carbonate","Na₂CO₃","solid","#f0f0f0"],["ash","Ash","K₂CO₃","solid","#9ca3af"],
 ["agcl","Silver chloride","AgCl","ppt","#fbfbfb"],["pbi2","Lead iodide","PbI₂","ppt","#ffd400"],["cuoh2","Copper hydroxide","Cu(OH)₂","ppt","#4a7fe8"],["caco3p","Calcium carbonate (milky)","CaCO₃","ppt","#f2f2ea"]
 ].forEach(([id,name,f,k,c,s])=>SP[id]={id,name,f,k,c,shelf:s});
 // reactants, products, equation, observation, effects
 const RX=[
-[["naoh","phenol"],["pink"],"NaOH + indicator → pink","The solution turns bright pink: phenolphthalein shows it is basic.",{}],
+[["h2o2","ki","soap"],["water","o2","i2","soap"],"2H₂O₂ → 2H₂O + O₂ (elephant toothpaste)","Soap traps the oxygen: a huge column of hot foam erupts!",{fizz:4,foam:7,heat:45,shake:.8,boom:1}],
+[["cola","mentos"],["cola","co2"],"Mentos + cola: CO₂ released at once","The candy's rough surface sets off a giant geyser of foam!",{fizz:3,foam:5,shake:.6}],
+[["li","water"],["lioh","h2"],"2Li + 2H₂O → 2LiOH + H₂","Lithium fizzes steadily and darts around with a red-tinged flame.",{fizz:3,flame:"#ef4444",heat:40,smoke:1}],
+[["k","water"],["koh","h2"],"2K + 2H₂O → 2KOH + H₂","Potassium bursts into a lilac flame and pops violently!",{fizz:3,flash:.7,shake:1.2,flame:"#c084fc",heat:90,smoke:2,boom:1}],
+[["cs","water"],["csoh","h2"],"2Cs + 2H₂O → 2CsOH + H₂","Caesium reacts explosively on contact: BOOM, the beaker shatters!",{flash:1,heat:150,flame:"#fbbf24",boom:3}],
+[["carbide","water"],["c2h2","limewater"],"CaC₂ + 2H₂O → C₂H₂ + Ca(OH)₂","Bubbles of flammable acetylene stream off the grey lumps.",{fizz:3,heat:15}],
+[["dryice","water"],["co2","water"],"CO₂(s) → CO₂(g)","Dry ice sublimes in a roiling white fog with bubbles.",{fizz:3,fog:4}],
+[["kmno4","h2o2"],["mno2","o2","water"],"2KMnO₄ + 3H₂O₂ → 2MnO₂ + 3O₂ + 2H₂O + 2KOH","Purple turns brown as oxygen foams out and the flask pops hot.",{fizz:4,foam:3,heat:50,shake:.5,boom:1}],
+[["al","rust","heat"],["feliq","al2o3"],"2Al + Fe₂O₃ → Al₂O₃ + 2Fe (thermite)","White-hot sparks! The aluminium steals oxygen from rust and molten iron pours out at 2500°C.",{flash:1,flame:"#fff7ed",heat:300,spark:4,boom:2,smoke:3}],
+[["dichromate","heat"],["cr2o3","n2","steam"],"(NH₄)₂Cr₂O₇ → Cr₂O₃ + N₂ + 4H₂O","The orange crystals ignite and erupt like a volcano of sparks, leaving fluffy green ash!",{spark:5,flame:"#fb923c",smoke:3,heat:120,shake:.5}],
+[["h2","o2","heat"],["water"],"2H₂ + O₂ → 2H₂O","BANG! Hydrogen and oxygen explode violently, forming water vapour.",{flash:1,heat:120,flame:"#93c5fd",boom:2,spark:2}],
+[["ch4","o2","heat"],["co2","steam"],"CH₄ + 2O₂ → CO₂ + 2H₂O","BOOM! Methane and oxygen explode in a big fireball.",{flash:.9,heat:140,flame:"#fb923c",boom:2,spark:2}],
+[["c2h2","o2","heat"],["co2","steam"],"2C₂H₂ + 5O₂ → 4CO₂ + 2H₂O","Acetylene and oxygen detonate in a blinding white fireball: the hottest common flame! The beaker shatters.",{flash:1,heat:200,flame:"#fef9c3",boom:3,spark:3}],
+[["ch4","heat"],["co2","steam"],"CH₄ + 2O₂ → CO₂ + 2H₂O","Methane burns with a steady blue flame.",{flame:"#60a5fa",heat:50}],
+[["c2h2","heat"],["carbon","steam"],"2C₂H₂ + O₂ → 4C + 2H₂O (sooty)","Acetylene burns with a bright, smoky, sooty flame.",{flame:"#fde047",smoke:3,heat:80}],
+[["h2o2","heat"],["water","o2"],"2H₂O₂ → 2H₂O + O₂ (heat)","Heating makes the peroxide fizz out oxygen.",{fizz:3,foam:1.5,heat:20}],[["naoh","phenol"],["pink"],"NaOH + indicator → pink","The solution turns bright pink: phenolphthalein shows it is basic.",{}],
 [["pink","hcl"],["nacl2","phenol"],"NaOH + HCl → NaCl + H₂O","The pink vanishes. The acid neutralised the base.",{heat:15}],
 [["pink","vinegar"],["naac","phenol"],"NaOH + CH₃COOH → CH₃COONa + H₂O","The pink fades as the vinegar neutralises the base.",{}],
 [["pink","h2so4"],["na2so4","phenol"],"2NaOH + H₂SO₄ → Na₂SO₄ + 2H₂O","The pink vanishes and the beaker warms up.",{heat:25}],
-[["na","water"],["naoh","h2"],"2Na + 2H₂O → 2NaOH + H₂","Sodium skates around, fizzes wildly and the hydrogen ignites with a yellow flame!",{fizz:3,flash:.5,shake:1,flame:"#fbbf24",heat:70,smoke:1.5}],
-[["na","hcl"],["nacl2","h2"],"2Na + 2HCl → 2NaCl + H₂","A violent reaction: hydrogen gas and an explosive fizz.",{fizz:3,flash:.7,shake:1.5,flame:"#fbbf24",heat:80,smoke:2}],
+[["na","water"],["naoh","h2"],"2Na + 2H₂O → 2NaOH + H₂","Sodium skates around, fizzes wildly and the hydrogen ignites with a yellow flame!",{fizz:3,flash:.5,shake:1,flame:"#fbbf24",heat:70,smoke:1.5,boom:1}],
+[["na","hcl"],["nacl2","h2"],"2Na + 2HCl → 2NaCl + H₂","A violent reaction: hydrogen gas and an explosive fizz.",{fizz:3,flash:.7,shake:1.5,flame:"#fbbf24",heat:80,smoke:2,boom:2}],
 [["mg","hcl"],["mgcl2","h2"],"Mg + 2HCl → MgCl₂ + H₂","The magnesium fizzes quickly and the flask warms as hydrogen bubbles up.",{fizz:3,heat:25}],
 [["zn","hcl"],["zncl2","h2"],"Zn + 2HCl → ZnCl₂ + H₂","Steady bubbles of hydrogen stream off the zinc.",{fizz:3,heat:10}],
 [["zn","h2so4"],["znso4","h2"],"Zn + H₂SO₄ → ZnSO₄ + H₂","Zinc dissolves, giving off hydrogen.",{fizz:3,heat:10}],
@@ -84,12 +101,19 @@ const RX=[
 [["water","heat"],["water","steam"],"H₂O(l) → H₂O(g)","The water boils and gives off steam.",{fizz:2,smoke:2,heat:60}]
 ];
 const $=id=>document.getElementById(id),cv=$("c"),cx=cv.getContext("2d");
-let C=new Set(),log=[],steps=[],temp=20,level=0,fx={},P=[],tt=0,found=new Set(JSON.parse(localStorage.getItem("chemlab-found")||"[]"));
+let C=new Set(),log=[],steps=[],temp=20,level=0,fx={},P=[],tt=0,rings=[],shards=[],broken=0,dc=null,rip=0,found=new Set(JSON.parse(localStorage.getItem("chemlab-found")||"[]"));
 const BX=160,BW=190,BT=140,BB=400,L=()=>[...C].map(i=>SP[i]);
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 function say(t){$("msg").textContent=t}
 function addLog(h,cls){const d=document.createElement("div");d.innerHTML=h;if(cls)d.className=cls;$("log").append(d);$("log").scrollTop=1e9}
-function fxApply(f){for(const k in f){if(k==="heat")temp+=f.heat;else if(k==="ppt"){fx.pc=f.ppt;fx.ppt=3}else if(k==="flame"){fx.flame=f.flame;fx.flameT=2.5}else fx[k]=Math.max(fx[k]||0,f[k])}}
+function fxApply(f){for(const k in f){if(k==="heat")temp+=f.heat;else if(k==="ppt"){fx.pc=f.ppt;fx.ppt=3}else if(k==="flame"){fx.flame=f.flame;fx.flameT=2.5}else if(k==="boom")doBoom(f.boom);else fx[k]=Math.max(fx[k]||0,f[k])}}
+function doBoom(n){
+ const mx=BX+BW/2,my=BB-110;rings.push({r:20,a:1,n});fx.shake=Math.max(fx.shake||0,.5+n*.5);fx.flash=Math.max(fx.flash||0,.4+n*.2);fx.fire=.6*n;fx.fireN=n;
+ for(let i=0;i<22*n;i++){const a=rnd(0,6.28),v=rnd(120,260+120*n);P.push({t:"x",x:mx,y:my,vx:Math.cos(a)*v,vy:Math.sin(a)*v-120,l:rnd(.8,1.8),r:rnd(1.5,3.5),c:["#fde047","#fb923c","#fff","#f87171"][i%4]})}
+ for(let i=0;i<4*n;i++)P.push({t:"k",x:mx+rnd(-40,40),y:my+rnd(-30,30),vx:rnd(-50,50),vy:rnd(-90,-30),l:rnd(1.5,3),r:rnd(14,28)});
+ if(n>=3){for(let i=0;i<22;i++){const a=rnd(0,6.28),v=rnd(150,420);shards.push({x:BX+rnd(0,BW),y:rnd(BT,BB),vx:Math.cos(a)*v,vy:Math.sin(a)*v-200,rot:rnd(0,6),vr:rnd(-8,8),s:rnd(8,20),l:3})}
+  broken=2.8;C=new Set();level=0;addLog("<b>💥 The beaker shattered!</b> A new one is placed on the bench.")}
+}
 function apply(r){
  r[0].forEach(i=>i!=="heat"&&C.delete(i));r[1].forEach(i=>C.add(i));
  fxApply(r[4]);found.add(r[2]);localStorage.setItem("chemlab-found",JSON.stringify([...found]));
@@ -99,6 +123,8 @@ function apply(r){
 }
 function chain(){let n=0,any=false;while(n++<12){const r=RX.find(r=>!r[0].includes("heat")&&r[0].every(i=>C.has(i)));if(!r)break;apply(r);any=true}return any}
 function add(id){
+ if(broken>0){say("Wait: the lab is replacing the shattered beaker…");return}
+ pour(id);
  const had=C.has(id);C.add(id);steps.push({a:id});
  addLog(`<b>Added</b> ${SP[id].name} <small>${SP[id].f}</small>`);
  if(SP[id].k==="gas")fx.fizz=Math.max(fx.fizz||0,.8);
@@ -111,12 +137,13 @@ function heatIt(){
  addLog("<b>Heated</b> the beaker with a burner");
  if(!C.size){addLog("Nothing in the beaker to heat.","no");return}
  let any=false;
- for(const r of RX.filter(r=>r[0].includes("heat")&&r[0].every(i=>i==="heat"||C.has(i)))){apply(r);any=true}
+ if(broken>0)return;
+ for(const r of RX.filter(r=>r[0].includes("heat"))){if(broken<=0&&r[0].every(i=>i==="heat"||C.has(i))){apply(r);any=true}}
  if(chain())any=true;
  if(!any)addLog("It just gets warmer: nothing reacts when heated.","no");
 }
-function resetBeaker(){C=new Set();temp=20;level=0;fx={};P=[];log=[];steps=[];$("log").innerHTML="";say("")}
-const groups=[["Solutions",["water","hcl","h2so4","vinegar","naoh","limewater","phenol","h2o2","ethanol","glycerin","cuso4","agno3","nacl","pbno3","ki"]],["Metals",["na","mg","zn","fe","cu"]],["Solids & gas",["soda","caco3","sugar","mno2","kmno4","co2"]]];
+function resetBeaker(){C=new Set();temp=20;level=0;fx={};P=[];rings=[];shards=[];broken=0;dc=null;log=[];steps=[];$("log").innerHTML="";say("")}
+const groups=[["Solutions",["water","hcl","h2so4","vinegar","naoh","limewater","phenol","h2o2","ethanol","glycerin","cola","soap","cuso4","agno3","nacl","pbno3","ki"]],["Metals",["na","mg","zn","fe","cu"]],["Solids",["soda","caco3","sugar","mno2","kmno4","mentos","dryice","carbide","dichromate","al"]],["Explosive metals",["li","k","cs"]],["Gases",["co2","h2","o2","ch4"]]];
 for(const[t,ids]of groups){const h=document.createElement("h3");h.textContent=t;$("shelf").append(h);const g=document.createElement("div");g.className="g";ids.forEach(id=>{const s=SP[id],b=document.createElement("button");b.className="chem";b.innerHTML=`<i style="background:${s.c}"></i><span>${s.name}<br><small>${s.f}</small></span>`;b.onclick=()=>add(id);g.append(b)});$("shelf").append(g)}
 $("heat").onclick=heatIt;$("new").onclick=resetBeaker;
 $("save").onclick=()=>{if(!steps.length){say("Do an experiment first!");return}
@@ -140,19 +167,39 @@ function openNb(){
 $("nb").onclick=openNb;$("modal").onclick=e=>{if(e.target===$("modal"))$("modal").classList.remove("on")};
 const rnd=(a,b)=>a+Math.random()*(b-a);
 function liquidColor(){const l=L().filter(s=>s.k==="aq");if(!l.length)return null;let r=0,g=0,b=0;l.forEach(s=>{const c=hex(s.c);r+=c[0];g+=c[1];b+=c[2]});return[r/l.length|0,g/l.length|0,b/l.length|0]}
+function pour(id){
+ const s=SP[id];
+ if(s.k==="gas"){for(let i=0;i<10;i++)P.push({t:"g",x:rnd(BX+20,BX+BW-20),y:BT-30-i*6,vx:rnd(-15,15),vy:rnd(40,90),l:rnd(1,1.8),r:rnd(6,12),c:s.c});return}
+ const n=s.k==="solid"?7:16;
+ for(let i=0;i<n;i++)P.push({t:"d",x:BX+BW/2+rnd(-10,10),y:-10-i*(s.k==="solid"?26:12),vx:0,vy:rnd(300,400),l:9,r:s.k==="solid"?rnd(3,6):rnd(2,4),c:s.c,sq:s.k==="solid"})
+}
+function splash(p){rip=Math.min(1.3,rip+.12);for(let i=0;i<3;i++)P.push({t:"s",x:p.x,y:p.y,vx:rnd(-70,70),vy:rnd(-170,-70),l:rnd(.3,.6),r:2,c:p.c})}
 function update(dt){
  tt+=dt;const liq=L().filter(s=>s.k==="aq").length;
  const tgt=liq?Math.min(200,70+45*liq):0;level+=(tgt-level)*Math.min(1,dt*3);
  temp+=(20-temp)*Math.min(1,dt*.25);
- for(const k of["fizz","flash","shake","foam","smoke","ppt","flameT","heatT"])if(fx[k]>0)fx[k]=Math.max(0,fx[k]-dt);
+ rip=Math.max(0,rip-dt*.6);const tc=liquidColor();if(!tc)dc=null;else if(!dc)dc=tc.slice();else for(let i=0;i<3;i++)dc[i]+=(tc[i]-dc[i])*Math.min(1,dt*3);
+ if(broken>0)broken-=dt;
+ for(const r of rings){r.r+=dt*(420+r.n*80);r.a-=dt*1.3}rings=rings.filter(r=>r.a>0);
+ for(const s of shards){s.vy+=700*dt;s.x+=s.vx*dt;s.y+=s.vy*dt;s.rot+=s.vr*dt;s.l-=dt}shards=shards.filter(s=>s.l>0);
+ if(fx.spark>0)for(let i=0;i<6;i++)P.push({t:"x",x:BX+BW/2+rnd(-25,25),y:BT,vx:rnd(-130,130),vy:rnd(-420,-200),l:rnd(.8,1.4),r:rnd(1.5,3),c:["#fde047","#fb923c","#fff","#fbbf24"][i%4]});
+ if(fx.fog>0)for(let i=0;i<2;i++)P.push({t:"k",x:rnd(BX+10,BX+BW-10),y:BT+rnd(0,30),vx:rnd(-40,40),vy:rnd(-5,25),l:rnd(2,3),r:rnd(14,24),w:1});
+ for(const k of["fizz","flash","shake","foam","smoke","ppt","flameT","heatT","spark","fog","fire"])if(fx[k]>0)fx[k]=Math.max(0,fx[k]-dt);
  const top=BB-level;
  if(fx.fizz>0&&level>10)for(let i=0;i<4;i++)P.push({t:"b",x:rnd(BX+15,BX+BW-15),y:rnd(top+20,BB-10),vx:rnd(-8,8),vy:rnd(-120,-60),l:rnd(.6,1.4),r:rnd(2,5)});
  if(fx.foam>0)for(let i=0;i<3;i++)P.push({t:"f",x:rnd(BX+5,BX+BW-5),y:top-rnd(0,10),vx:rnd(-20,20),vy:rnd(-110,-50),l:rnd(.8,1.6),r:rnd(5,11)});
  if(fx.smoke>0)for(let i=0;i<2;i++)P.push({t:"k",x:rnd(BX+20,BX+BW-20),y:BT-10,vx:rnd(-12,12),vy:rnd(-60,-30),l:rnd(1.5,2.5),r:rnd(8,16)});
  if(fx.ppt>0&&level>10)for(let i=0;i<5;i++)P.push({t:"p",x:rnd(BX+10,BX+BW-10),y:rnd(top+5,BB-30),vx:0,vy:rnd(15,35),l:rnd(1,2),r:rnd(1.5,3.5),c:fx.pc});
  if(temp>95&&level>10&&Math.random()<.3)P.push({t:"k",x:rnd(BX+20,BX+BW-20),y:top,vx:rnd(-8,8),vy:rnd(-50,-30),l:1.5,r:rnd(5,9),w:1});
- for(const p of P){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt;if(p.t==="p"&&p.y>BB-14)p.l=0;if(p.t==="b"&&p.y<top)p.l=0}
- P=P.filter(p=>p.l>0);if(P.length>500)P.splice(0,P.length-500);
+ for(const p of P){
+  if(p.t==="d"){p.y+=p.vy*dt;if(p.y>=(level>5?top:BB-8)){p.l=0;splash(p)}continue}
+  if(p.t==="x"||p.t==="s")p.vy+=600*dt;
+  if(p.t==="b")p.x+=Math.sin(tt*9+p.y*.1)*25*dt;
+  p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt;
+  if(p.t==="p"&&p.y>BB-14)p.l=0;if(p.t==="b"&&p.y<top)p.l=0;
+  if(p.t==="x"&&p.y>BB+28){p.y=BB+28;p.vy*=-.3;p.vx*=.6}
+ }
+ P=P.filter(p=>p.l>0);if(P.length>900)P.splice(0,P.length-900);
 }
 function draw(){
  const w=cv.width,h=cv.height;cx.clearRect(0,0,w,h);
@@ -162,9 +209,11 @@ function draw(){
  cx.fillStyle="#52525b";cx.fillRect(BX+BW/2-18,BB+12,36,18);cx.fillRect(BX+BW/2-6,BB+4,12,10);
  if(fx.heatT>0){for(let i=0;i<5;i++){const fh=rnd(14,28);cx.fillStyle=i%2?"#fb923c":"#fde047";cx.beginPath();cx.moveTo(BX+BW/2-16+i*8,BB+8);cx.lineTo(BX+BW/2-12+i*8,BB+8-fh);cx.lineTo(BX+BW/2-8+i*8,BB+8);cx.fill()}}
  const path=()=>{cx.beginPath();cx.moveTo(BX,BT);cx.lineTo(BX,BB-14);cx.quadraticCurveTo(BX,BB,BX+14,BB);cx.lineTo(BX+BW-14,BB);cx.quadraticCurveTo(BX+BW,BB,BX+BW,BB-14);cx.lineTo(BX+BW,BT)};
- cx.save();path();cx.lineTo(BX,BT);cx.clip();
- const lc=liquidColor(),top=BB-level;
- if(lc&&level>2){cx.fillStyle=`rgba(${lc},.78)`;cx.fillRect(BX,top,BW,level+2);cx.fillStyle="rgba(255,255,255,.25)";cx.fillRect(BX,top,BW,3)}
+ const lc=dc,top=BB-level;
+ if(broken<=0){cx.save();path();cx.lineTo(BX,BT);cx.clip();
+ if(lc&&level>2){const amp=1.5+rip*5+(fx.fizz>0?2:0),wy=x=>top+Math.sin(x*.06+tt*3)*amp+Math.sin(x*.11-tt*2)*amp*.5;
+  cx.beginPath();cx.moveTo(BX,BB+2);for(let x=BX;x<=BX+BW;x+=6)cx.lineTo(x,wy(x));cx.lineTo(BX+BW,BB+2);cx.fillStyle=`rgba(${lc.map(v=>v|0)},.78)`;cx.fill();
+  cx.beginPath();for(let x=BX;x<=BX+BW;x+=6)x===BX?cx.moveTo(x,wy(x)):cx.lineTo(x,wy(x));cx.strokeStyle="rgba(255,255,255,.4)";cx.lineWidth=2;cx.stroke()}
  let sx=BX+8;
  L().forEach(s=>{if(s.k==="solid"){cx.fillStyle=s.c;for(let i=0;i<10;i++){const a=(s.id.charCodeAt(0)*13+i*37)%100/100,b=(s.id.charCodeAt(1)*7+i*53)%100/100;cx.fillRect(sx+a*30,BB-6-b*10-i%3*3,6+i%3*2,5)}sx+=Math.min(36,BW/6)}});
  let py=BB;L().forEach(s=>{if(s.k==="ppt"){py-=14;cx.fillStyle=s.c;cx.globalAlpha=.9;cx.fillRect(BX,py,BW,14);cx.globalAlpha=1}});
@@ -175,11 +224,19 @@ function draw(){
   else if(p.t==="f"){cx.fillStyle=`rgba(255,255,255,${a*.9})`;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill()}
   else if(p.t==="p"){cx.fillStyle=p.c;cx.globalAlpha=a;cx.fillRect(p.x,p.y,p.r,p.r);cx.globalAlpha=1}}
  cx.restore();
- cx.strokeStyle="rgba(220,240,255,.75)";cx.lineWidth=4;path();cx.stroke();cx.beginPath();cx.moveTo(BX-8,BT);cx.lineTo(BX+8,BT);cx.moveTo(BX+BW-8,BT);cx.lineTo(BX+BW+8,BT);cx.stroke();
- for(let i=1;i<6;i++){cx.fillStyle="rgba(220,240,255,.5)";cx.fillRect(BX+BW-22,BB-i*38,i%2?10:16,2)}
+ cx.strokeStyle="rgba(220,240,255,.75)";cx.shadowColor=temp>110?"#ef4444":"transparent";cx.shadowBlur=temp>110?Math.min(28,(temp-100)/5):0;cx.lineWidth=4;path();cx.stroke();cx.shadowBlur=0;cx.beginPath();cx.moveTo(BX-8,BT);cx.lineTo(BX+8,BT);cx.moveTo(BX+BW-8,BT);cx.lineTo(BX+BW+8,BT);cx.stroke();
+ for(let i=1;i<6;i++){cx.fillStyle="rgba(220,240,255,.5)";cx.fillRect(BX+BW-22,BB-i*38,i%2?10:16,2)}}
  for(const p of P)if(p.t==="k"){const a=Math.min(1,p.l)*.5;cx.fillStyle=p.w?`rgba(240,245,255,${a})`:`rgba(110,110,120,${a})`;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill()}
  for(const p of P)if(p.t==="f"&&p.y<BT){cx.fillStyle="rgba(255,255,255,.9)";cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill()}
  if(fx.flameT>0){cx.fillStyle=fx.flame;cx.globalAlpha=Math.min(1,fx.flameT);for(let i=0;i<7;i++){const f0=BX+14+i*(BW-28)/6,fh=rnd(30,70);cx.beginPath();cx.moveTo(f0-10,BT);cx.quadraticCurveTo(f0,BT-fh,f0+10,BT);cx.fill()}cx.globalAlpha=1}
+ for(const p of P){const a=Math.min(1,p.l);
+  if(p.t==="d"){cx.fillStyle=p.c;if(p.sq)cx.fillRect(p.x-p.r,p.y-p.r,p.r*2,p.r*2);else{cx.beginPath();cx.ellipse(p.x,p.y,p.r,p.r*2,0,0,6.3);cx.fill()}}
+  else if(p.t==="s"){cx.globalAlpha=a;cx.fillStyle=p.c;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill();cx.globalAlpha=1}
+  else if(p.t==="g"){cx.globalAlpha=a*.35;cx.fillStyle=p.c;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill();cx.globalAlpha=1}
+  else if(p.t==="x"){cx.globalAlpha=a;cx.fillStyle=p.c;cx.shadowColor=p.c;cx.shadowBlur=8;cx.beginPath();cx.arc(p.x,p.y,p.r,0,6.3);cx.fill();cx.shadowBlur=0;cx.globalAlpha=1}}
+ if(fx.fire>0){const t=Math.max(0,Math.min(1,1-fx.fire/(.6*fx.fireN))),rad=30+t*fx.fireN*70,a=1-t,fxx=BX+BW/2,fy=BB-110,gr2=cx.createRadialGradient(fxx,fy,rad*.1,fxx,fy,rad);gr2.addColorStop(0,`rgba(255,250,200,${a})`);gr2.addColorStop(.5,`rgba(255,150,30,${a*.8})`);gr2.addColorStop(1,"rgba(255,60,0,0)");cx.fillStyle=gr2;cx.beginPath();cx.arc(fxx,fy,rad,0,6.3);cx.fill()}
+ for(const r of rings){cx.strokeStyle=`rgba(255,235,190,${Math.max(0,r.a)})`;cx.lineWidth=2+6*Math.max(0,r.a);cx.beginPath();cx.arc(BX+BW/2,BB-110,r.r,0,6.3);cx.stroke()}
+ for(const s of shards){cx.save();cx.translate(s.x,s.y);cx.rotate(s.rot);cx.fillStyle="rgba(190,230,255,.55)";cx.strokeStyle="rgba(255,255,255,.8)";cx.beginPath();cx.moveTo(-s.s/2,s.s/2);cx.lineTo(s.s/2,s.s/3);cx.lineTo(0,-s.s/2);cx.closePath();cx.fill();cx.stroke();cx.restore()}
  cx.restore();
  const tx=430,ty=120,th=260,tf=Math.max(0,Math.min(1,temp/300));
  cx.fillStyle="#0b1220";cx.fillRect(tx,ty,16,th);cx.fillStyle=temp>150?"#ef4444":temp>60?"#f97316":"#38bdf8";cx.fillRect(tx+3,ty+th-tf*th,10,tf*th);
