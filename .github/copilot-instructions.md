@@ -132,7 +132,7 @@ Keep a list of my games here.
 - Pig Escape (`pig-escape/`, autumn pixel farm escape: 30 screens, Lila smashes crates and digs mud mounds one at a time and digs buried keys out of mud, presses paw plates; tip pigs on every screen, rescue a little piglet (brass key, cage) who squeezes through tiny fences; red/blue/gold keys, latches, farmers and dogs)
 
 - Element Merging (`element-merging/`, start with water/fire/earth/air and merge 80 elements; ad gives 2 hints)
-- Element Playground (`element-playground/`, falling-sand sandbox with 13 elements)
+- Element Playground (`element-playground/`, falling-sand sandbox with 48 elements: powders, liquids, gases, explosives (TNT, nitro, thermite, fireworks), sparks along metal, cloner, void, seeds that grow in wet dirt)
 
 ## ads
 
