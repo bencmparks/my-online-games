@@ -7,12 +7,12 @@ canvas{display:block;width:100%;height:auto;margin:.8rem auto;border:.2rem solid
 .row{display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap;margin:.5rem 0}.row button{padding:.4rem .8rem;font-size:.9rem;background:#1a2e05;color:#f1f5e9;border:.1rem solid #65a30d;border-radius:.6rem;cursor:pointer;font-weight:700}.row button.on{background:#a3e635;color:#111}
 button{touch-action:manipulation}</style></head>
 <body><main><a href="../">← All games</a><h1>🐵 Ape Market</h1>
-<p>Build a giant supermarket! <strong>Walk</strong> (WASD / arrows, or tap the map) around the big store. Grab fruit, corn, eggs and more from the <strong>farms</strong> up top and drop them on the matching <strong>shelves</strong>. Carry raw goods to <strong>machines</strong> (corn → 🍿, bananas → 🧃, milk → 🧀) and shelve what they make. Buy up to three 👮 security guards (yellow pad) to patrol and chase vandals; caught vandals vanish in a puff of colourful smoke that can stun guards. Sometimes 3 vandals sneak in at once! Catch sneaky 😈 vandals before they spray graffiti on a shelf (clean it by standing there). Rich apes in top hats pay triple and drop 💰 as they walk (grab it!). Ape customers shop their whole list, then line up at a <strong>register</strong>: stand there to ring them up and walk over the <strong>💵 pile</strong> to collect. Stand on glowing <strong>pads</strong> to unlock new goods, registers, cashiers, helpers, bigger shelves, better prices and more.</p>
+<p>Build a giant supermarket! <strong>Walk</strong> (WASD / arrows, or tap the map) around the big store. Grab fruit, corn, eggs and more from the <strong>farms</strong> up top and drop them on the matching <strong>shelves</strong>. Carry raw goods to <strong>machines</strong> (corn → 🍿, bananas → 🧃, milk → 🧀) and shelve what they make. Buy up to three 👮 security guards (yellow pad) to patrol and chase vandals; caught vandals vanish in a puff of colourful smoke that can stun guards. Sometimes 3 vandals sneak in at once! Catch sneaky 😈 vandals before they spray graffiti on a shelf (clean it by standing there). Rich apes in top hats pay triple and drop 💰 as they walk (grab it!). Ape customers shop their whole list, then line up at a <strong>register</strong>: stand there to ring them up and walk over the <strong>💵 pile</strong> to collect. Turn on <strong>2 Players</strong> to run the same market together on one keyboard (P1 WASD, P2 arrows; shared cash, shelves and pads). Stand on glowing <strong>pads</strong> to unlock new goods, registers, cashiers, helpers, bigger shelves, better prices and more.</p>
 <div class="hud"><span id="cash"></span><span id="served"></span><span id="carry"></span><span id="staff"></span></div>
 <canvas id="c" width="800" height="520" aria-label="Ape Market game"></canvas>
 <div class="row" id="spd" aria-label="Game speed"><span style="align-self:center;font-weight:700;color:#d9f99d">Speed:</span></div>
 <div class="row" id="mkt" aria-label="Markets"><span style="align-self:center;font-weight:700;color:#d9f99d">Market:</span></div>
-<div class="row"><button id="reset" style="background:#7f1d1d;color:#fff;font-size:.85rem">Reset progress</button></div>
+<div class="row"><button id="two">👥 2 Players: off</button><button id="reset" style="background:#7f1d1d;color:#fff;font-size:.85rem">Reset progress</button></div>
 </main>
 <script>
 const C=document.querySelector("#c"),x=C.getContext("2d"),VW=800,VH=520,WW=1700,WH=1100,SPK="ape-marketSpeed";
@@ -63,14 +63,14 @@ const loadS=()=>{const d=JSON.parse(JSON.stringify(DEF));try{const o=JSON.parse(
 const saveMeta=()=>{try{localStorage.setItem("ape-market-meta",JSON.stringify(meta));localStorage.setItem("ape-market-cur",mk)}catch(e){}};
 function applyMarket(){const g=Array.from(MKT().g),nm=MKT().nm.split(",");PRODS.forEach((p,i)=>{INFO[p].e=g[i];INFO[p].n=nm[i];INFO[p].icon=i<5?g[i]:"⚙️"});document.querySelector("h1").textContent=MKT().ic+" "+MKT().n;document.title=MKT().n+" | My Online Games";C.setAttribute("aria-label",MKT().n+" game")}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}};
-const P={x:300,y:430,items:[],pk:0},keys={},cam={x:0,y:0};
+const P={x:300,y:430,items:[],pk:0},P1=P,P2={x:350,y:430,items:[],pk:0},keys={},cam={x:0,y:0};let two=false;const PLS=()=>two?[P1,P2]:[P1],near=(a,b,r)=>PLS().some(q=>Math.hypot(q.x-a,q.y-b)<r);
 const guards=[0,1,2].map(i=>({x:DOOR.x-120+i*120,y:DOOR.y-80,pt:i*2.1,stun:0})),GD=()=>guards.slice(0,s.up.guard);
 const COL=["#ef4444","#f97316","#facc15","#22c55e","#06b6d4","#6366f1","#d946ef"];
 // a caught vandal vanishes in a puff of coloured smoke that stuns the guard if he is close
 function poof(px,py){smoke.push({x:px,y:py,l:3,hit:false,pf:Array.from({length:44},(_,i)=>({a:Math.random()*6.28,r:10+Math.random()*60,s:18+Math.random()*26,c:COL[i%7],u:30+Math.random()*60})),sp:Array.from({length:14},(_,i)=>({a:i/14*6.28+Math.random()*.4,v:110+Math.random()*120}))});fl(px,py-60,"💥 POOF!","#f0abfc")}
 let smoke=[],vands=[],tag={},tagT={},vT=40,drops=[],prod,mach,shelf,custs,queues,piles,payT,workers,floats,spawnT,last=0,hudKey="",speed=+localStorage.getItem(SPK)||1;
 function initWorld(){prod={};mach={};shelf={};for(const p of PRODS){prod[p]={n:p==="banana"?4:0,t:0};mach[p]={in:0,out:0,t:0};shelf[p]=0}
- custs=[];drops=[];vands=[];smoke=[];guards.forEach(g=>g.stun=0);tag={};tagT={};vT=40;queues=[[],[],[]];piles=[0,0,0];payT=[0,0,0];workers=[];floats=[];spawnT=2;P.items=[]}
+ custs=[];drops=[];vands=[];smoke=[];guards.forEach(g=>g.stun=0);tag={};tagT={};vT=40;queues=[[],[],[]];piles=[0,0,0];payT=[0,0,0];workers=[];floats=[];spawnT=2;P.items=[];P2.items=[]}
 initWorld();
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),fl=(px,py,t,c)=>floats.push({x:px,y:py,t,c,l:1.2});
 const CAP=()=>4+3*s.up.bag,SPD=()=>170*(1+.2*s.up.speed),MAXC=()=>3+2*s.up.cust,SH=()=>10+5*s.up.shelf,GROW=()=>.75**s.up.grow,PM=()=>(1+.15*s.up.price)*MKT().pm,CM=c=>Math.round(c*MKT().pm),NREG=()=>1+s.up.reg2+s.up.reg3,hasC=r=>s.up["c"+(r+1)]>0;
@@ -91,18 +91,21 @@ function nextItem(c){c.i++;c.pat=20;if(c.i<c.list.length){c.st="go";return}
 const spot=c=>{const I=INFO[c.list[c.i].p];return{x:I.sx+c.ox,y:I.sy+I.sd+(c.ox>0?16*Math.sign(I.sd):0)}};
 function update(dt){
  syncWorkers();
- let dx=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0),dy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
+ for(const P of PLS()){
+ const kd=(a,b)=>P===P2?keys[b]:two?keys[a]:keys[a]||keys[b];
+ let dx=(kd("KeyD","ArrowRight")?1:0)-(kd("KeyA","ArrowLeft")?1:0),dy=(kd("KeyS","ArrowDown")?1:0)-(kd("KeyW","ArrowUp")?1:0);
  if(dx||dy){P.mt=null}else if(P.mt){const d=dist(P,P.mt);if(d<6)P.mt=null;else{dx=(P.mt.x-P.x)/d;dy=(P.mt.y-P.y)/d}}
  if(dx||dy){const m=Math.hypot(dx,dy);P.x=Math.max(20,Math.min(WW-20,P.x+dx/m*SPD()*dt));P.y=Math.max(20,Math.min(WH-20,P.y+dy/m*SPD()*dt))}
+ if(two){const o=P===P1?P2:P1;P.x=Math.max(o.x-(VW-100),Math.min(o.x+VW-100,P.x));P.y=Math.max(o.y-(VH-110),Math.min(o.y+VH-110,P.y))}}
  for(const p of PRODS){if(!s.pr[p])continue;const f=INFO[p].from;
   if(!f){const r=prod[p];if(r.n<PCAP){r.t+=dt;if(r.t>=INFO[p].t*GROW()){r.t=0;r.n++}}}
   else{const m=mach[p];if(m.in>=2&&m.out<PCAP){m.t+=dt;if(m.t>=5/(1+.4*s.up.mach)){m.t=0;m.in-=2;m.out++}}else m.t=0}}
- P.pk-=dt;if(P.pk<=0){P.pk=.09;
+ for(const P of PLS()){P.pk-=dt;if(P.pk<=0){P.pk=.09;
   for(const p of PRODS){if(!s.pr[p])continue;const px=INFO[p].x,f=INFO[p].from;
    if(s.sh[p]&&!tag[p]&&shelf[p]<SH()&&Math.hypot(P.x-INFO[p].sx,P.y-INFO[p].sy)<85){const k=P.items.lastIndexOf(p);if(k>=0){P.items.splice(k,1);shelf[p]++;break}}
    if(Math.hypot(P.x-px,P.y-INFO[p].y)<85){
     if(f&&mach[p].in<8){const k=P.items.lastIndexOf(f);if(k>=0){P.items.splice(k,1);mach[p].in++;break}}
-    if(src(p)>0&&P.items.length<CAP()){takeSrc(p,1);P.items.push(p);break}}}}
+    if(src(p)>0&&P.items.length<CAP()){takeSrc(p,1);P.items.push(p);break}}}}}
  spawnT-=dt;if(spawnT<=0){spawnT=Math.max(.9,6-.6*s.up.cust)*(.7+Math.random()*.6);if(custs.length<MAXC())mkCust()}
  for(const c of custs){let tg=null;
   if(c.st==="go"){tg=spot(c);if(Math.hypot(tg.x-c.x,tg.y-c.y)<4)c.st="take"}
@@ -112,16 +115,16 @@ function update(dt){
   else if(c.st==="queue"){const i=queues[c.reg].indexOf(c);tg={x:RX[c.reg],y:Math.min(1050,RY+50+i*34)}}
   else if(c.st==="leave"){tg={x:DOOR.x,y:DOOR.y}}
   if(tg){const d=Math.hypot(tg.x-c.x,tg.y-c.y);if(d>1){const sp=c.st==="queue"||c.st==="leave"?150:125;const m=Math.min(d,sp*dt);c.x+=(tg.x-c.x)/d*m;c.y+=(tg.y-c.y)/d*m;if(c.vip&&c.st!=="queue"){c.dm+=m;if(c.dm>=55){c.dm=0;if(drops.length<80&&c.y<DOOR.y-30)drops.push({x:c.x,y:c.y+8,v:Math.round((8+Math.min(60,s.served/4))*PM())})}}}}}
- for(let i=drops.length-1;i>=0;i--){const d=drops[i];if(Math.hypot(P.x-d.x,P.y-d.y)<36){s.cash+=d.v;fl(d.x,d.y-10,"+$"+d.v,"#ca8a04");drops.splice(i,1)}}
+ for(let i=drops.length-1;i>=0;i--){const d=drops[i];if(near(d.x,d.y,36)){s.cash+=d.v;fl(d.x,d.y-10,"+$"+d.v,"#ca8a04");drops.splice(i,1)}}
  for(let r=0;r<NREG();r++){const f=queues[r][0];
-  if(f&&(hasC(r)||dist(P,regPos(r))<95)&&Math.hypot(f.x-RX[r],f.y-(RY+50))<8){payT[r]+=dt;const cnt=f.list.reduce((a,l)=>a+l.got,0);
-   if(payT[r]>=.45*cnt){payT[r]=0;const amt=Math.round(f.list.reduce((a,l)=>a+l.got*INFO[l.p].p,0)*PM()*(f.vip?3:1));queues[r].shift();f.st="leave";f.mood=f.vip?"🤩":"😊";s.served++;if(s.served>=50&&mk===meta.u&&meta.u<8){meta.u++;saveMeta();buildMk();fl(P.x,P.y-60,"🎉 New market unlocked!","#7c3aed")}
+  if(f&&(hasC(r)||near(regPos(r).x,regPos(r).y,95))&&Math.hypot(f.x-RX[r],f.y-(RY+50))<8){payT[r]+=dt;const cnt=f.list.reduce((a,l)=>a+l.got,0);
+   if(payT[r]>=.45*cnt){payT[r]=0;const amt=Math.round(f.list.reduce((a,l)=>a+l.got*INFO[l.p].p,0)*PM()*(f.vip?3:1));queues[r].shift();f.st="leave";f.mood=f.vip?"🤩":"😊";s.served++;if(s.served>=50&&mk===meta.u&&meta.u<8){meta.u++;saveMeta();buildMk();fl(RX[r],RY-60,"🎉 New market unlocked!","#7c3aed")}
     piles[r]+=amt;save()}}else payT[r]=0;
-  if(piles[r]>0&&dist(P,{x:RX[r]+80,y:RY})<70){s.cash+=piles[r];fl(RX[r]+80,RY-30,"+$"+piles[r],"#16a34a");piles[r]=0;save()}}
+  if(piles[r]>0&&near(RX[r]+80,RY,70)){s.cash+=piles[r];fl(RX[r]+80,RY-30,"+$"+piles[r],"#16a34a");piles[r]=0;save()}}
  custs=custs.filter(c=>!(c.st==="leave"&&c.y>=DOOR.y-2));
  vT-=dt;if(vT<=0){vT=45+Math.random()*45;const own=PRODS.filter(p=>s.pr[p]&&s.sh[p]&&!tag[p]);if(s.served>=8&&!vands.length&&own.length&&Math.random()<.35)for(let i=0;i<3;i++)vands.push({x:DOOR.x+i*30-30,y:DOOR.y-20-i*14,p:own[Math.floor(Math.random()*own.length)],st:"go",tm:3,ox:Math.random()*80-40});else if(s.served>=8&&vands.length<2&&own.length)vands.push({x:DOOR.x,y:DOOR.y-20,p:own[Math.floor(Math.random()*own.length)],st:"go",tm:3,ox:Math.random()*80-40})}
  for(const v of vands){let tg=null;const I=INFO[v.p];
-  if(v.st!=="flee"&&Math.hypot(P.x-v.x,P.y-v.y)<45){v.st="flee";v.gone=1;poof(v.x,v.y);const b=500;s.cash+=b;fl(v.x,v.y-30,"Caught! +$"+b,"#ca8a04")}
+  if(v.st!=="flee"&&near(v.x,v.y,45)){v.st="flee";v.gone=1;poof(v.x,v.y);const b=500;s.cash+=b;fl(v.x,v.y-30,"Caught! +$"+b,"#ca8a04")}
   const gg=v.st!=="flee"&&GD().find(g=>g.stun<=0&&Math.hypot(g.x-v.x,g.y-v.y)<40);if(gg){v.st="flee";v.gone=1;poof(v.x,v.y);const b=250;s.cash+=b;fl(v.x,v.y-30,"👮 Guard caught it! +$"+b,"#2563eb")}
   if(v.st==="go"){tg={x:I.sx+v.ox,y:I.sy+I.sd};if(Math.hypot(tg.x-v.x,tg.y-v.y)<4)v.st="spray"}
   else if(v.st==="spray"){v.tm-=dt;if(v.tm<=0){if(s.sh[v.p]){tag[v.p]=1;tagT[v.p]=0}v.st="flee"}}
@@ -133,7 +136,7 @@ function update(dt){
  vands=vands.filter(v=>!v.gone&&!(v.st==="flee"&&v.y>=DOOR.y-2));
 for(const c of smoke){c.l-=dt;if(!c.hit&&GD().some(g=>Math.hypot(g.x-c.x,g.y-c.y)<110)){c.hit=true;for(const o of GD())if(Math.hypot(o.x-c.x,o.y-c.y)<110){o.stun=3;fl(o.x,o.y-50,"😵 Stunned by smoke!","#a855f7")}}}
 smoke=smoke.filter(c=>c.l>0);
- for(const p of PRODS){if(tag[p]&&Math.hypot(P.x-INFO[p].sx,P.y-INFO[p].sy)<85){tagT[p]+=dt;if(tagT[p]>=1.5){tag[p]=0;tagT[p]=0;fl(INFO[p].sx,INFO[p].sy-40,"Cleaned!","#16a34a")}}else tagT[p]=0}
+ for(const p of PRODS){if(tag[p]&&near(INFO[p].sx,INFO[p].sy,85)){tagT[p]+=dt;if(tagT[p]>=1.5){tag[p]=0;tagT[p]=0;fl(INFO[p].sx,INFO[p].sy-40,"Cleaned!","#16a34a")}}else tagT[p]=0}
  for(const w of workers){const go=(px,py)=>{const d=Math.hypot(px-w.x,py-w.y);if(d<=3)return true;w.x+=(px-w.x)/d*Math.min(d,150*dt);w.y+=(py-w.y)/d*Math.min(d,150*dt);return false};
   if(w.st==="idle"){for(const p of PRODS){const f=INFO[p].from;if(f&&s.pr[p]&&s.sh[p]&&s.pr[f]&&mach[p].in<2&&mach[p].out<2&&shelf[p]<SH()/2&&prod[f].n>=2&&!workers.some(o=>o.st!=="idle"&&o.job==="feed"&&o.p===p)){w.job="feed";w.p=p;w.from=f;w.st="fetch";break}}
    let best=null,bs=1;if(w.st==="idle")for(const p of PRODS){if(!s.pr[p]||!s.sh[p]||tag[p]||src(p)<1)continue;const d=SH()-shelf[p];if(d>bs){bs=d;best=p}}
@@ -145,7 +148,7 @@ smoke=smoke.filter(c=>c.l>0);
     if(w.job==="shelf"){while(w.items.length&&shelf[w.p]<SH()){w.items.pop();shelf[w.p]++}}else{while(w.items.length&&mach[w.p].in<8){w.items.pop();mach[w.p].in++}}
     w.items=[];w.st="idle"}}}
  for(const q of floats)q.l-=dt;floats=floats.filter(q=>q.l>0);
- for(const pd of pads()){if(Math.hypot(P.x-pd.x,P.y-pd.y)<38&&s.cash>0){const paid=s.paid[pd.id]||0,a=Math.min(s.cash,Math.max(10,pd.cost/2.5)*dt,pd.cost-paid);s.cash-=a;s.paid[pd.id]=paid+a;if(s.paid[pd.id]>=pd.cost-.01)buy(pd)}}}
+ for(const P of PLS())for(const pd of pads()){if(Math.hypot(P.x-pd.x,P.y-pd.y)<38&&s.cash>0){const paid=s.paid[pd.id]||0,a=Math.min(s.cash,Math.max(10,pd.cost/2.5)*dt,pd.cost-paid);s.cash-=a;s.paid[pd.id]=paid+a;if(s.paid[pd.id]>=pd.cost-.01)buy(pd)}}}
 function text(t,px,py,sz,col,al="center"){x.font=sz+"px Arial";x.textAlign=al;x.fillStyle=col;x.fillText(t,px,py)}
 const FUR=["#8b5a2b","#a06a3a","#6b4423","#c08457","#4a3320"],SHIRT=["#ef4444","#3b82f6","#22c55e","#f59e0b","#a855f7","#ec4899"];
 let apeI=0;const apePrev=[];
@@ -168,7 +171,7 @@ function ape(px,py,fur,shirt,o={}){const pv=apePrev[apeI]||(apePrev[apeI]={x:px,
  if(o.hat==="cap"){x.fillStyle=o.cap;x.beginPath();x.arc(px,py-19,14.5,Math.PI,0);x.fill();x.beginPath();x.ellipse(px+9,py-20,11,3.5,0,0,7);x.fill()}}
 const skin=c=>Math.abs(Math.floor(c.ox*13));
 function draw(){apeI=0;
- cam.x=Math.max(0,Math.min(WW-VW,P.x-VW/2));cam.y=Math.max(0,Math.min(WH-VH,P.y-VH/2));
+ const cx=two?(P.x+P2.x)/2:P.x,cy=two?(P.y+P2.y)/2:P.y;cam.x=Math.max(0,Math.min(WW-VW,cx-VW/2));cam.y=Math.max(0,Math.min(WH-VH,cy-VH/2));
  x.save();x.translate(-Math.round(cam.x),-Math.round(cam.y));
  x.fillStyle=MKT().bg;x.fillRect(0,0,WW,WH);x.fillStyle=MKT().tl;for(let i=0;i<WW;i+=100)for(let j=0;j<WH;j+=100)if((i+j)/100%2)x.fillRect(i,j,100,100);
  x.fillStyle="#bef264";x.fillRect(0,16,WW,170);x.fillStyle="#65a30d";x.fillRect(0,0,WW,16);x.fillRect(0,184,WW,6);
@@ -199,6 +202,7 @@ for(const guard of GD()){ape(guard.x,guard.y+4,"#6b4423","#1e3a8a",{hat:"cap",ca
  for(const w of workers){ape(w.x,w.y+4,FUR[2],"#16a34a",{hat:"cap",cap:"#15803d"});w.items.forEach((p,i)=>text(INFO[p].e,w.x,w.y-36-i*9,15,"#000"))}
  ape(P.x,P.y+4,"#7a4a1f","#ef4444",{hat:"cap",cap:"#facc15",still:!(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight||P.mt)});
  P.items.forEach((p,i)=>text(INFO[p].e,P.x,P.y-38-i*10,18,"#000"));
+ if(two){ape(P2.x,P2.y+4,"#7a4a1f","#3b82f6",{hat:"cap",cap:"#38bdf8",still:!(keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight)});P2.items.forEach((p,i)=>text(INFO[p].e,P2.x,P2.y-38-i*10,18,"#000"));text("P1",P.x,P.y-24,11,"#7f1d1d");text("P2",P2.x,P2.y-24,11,"#1e3a8a")}
  for(const f of floats){x.globalAlpha=Math.min(1,f.l);text(f.t,f.x,f.y-(1.2-f.l)*40,18,f.c);x.globalAlpha=1}
  x.restore();
  let hint="";if(s.served<1&&!shelf.banana&&!P.items.length)hint="Walk up to the 🍌 grove to grab bananas";else if(s.served<1&&P.items.length)hint="Drop the fruit on the matching shelf";else if(queues[0].length&&!hasC(0)&&dist(P,regPos(0))>=95)hint="Stand at the register to ring up customers";else if(piles.some(v=>v>0))hint="Collect the 💵 cash pile";
@@ -208,14 +212,15 @@ for(const guard of GD()){ape(guard.x,guard.y+4,"#6b4423","#1e3a8a",{hat:"cap",ca
  for(const p of PRODS){x.fillStyle=s.pr[p]?"#166534":"#4d7c0f66";x.fillRect(mx+(INFO[p].x-12)*ms,my+(INFO[p].y-12)*ms,24*ms,24*ms+2)}
  for(const v of vands){x.fillStyle="#dc2626";x.fillRect(mx+v.x*ms-2,my+v.y*ms-2,4,4)}
  for(const c of custs){x.fillStyle="#2563eb";x.fillRect(mx+c.x*ms-1,my+c.y*ms-1,2,2)}
- x.strokeStyle="#fff";x.lineWidth=1;x.strokeRect(mx+cam.x*ms,my+cam.y*ms,VW*ms,VH*ms);x.fillStyle="#facc15";x.fillRect(mx+P.x*ms-2,my+P.y*ms-2,4,4)}
-function ui(){const hk=Math.floor(s.cash)+"|"+s.served+"|"+P.items.length+"|"+CAP()+"|"+workers.length+"|"+NREG();if(hk===hudKey)return;hudKey=hk;
- document.querySelector("#cash").textContent="💰 $"+Math.floor(s.cash);document.querySelector("#served").textContent="🛒 Customers: "+s.served;document.querySelector("#carry").textContent="🎒 "+P.items.length+"/"+CAP();
+ x.strokeStyle="#fff";x.lineWidth=1;x.strokeRect(mx+cam.x*ms,my+cam.y*ms,VW*ms,VH*ms);x.fillStyle="#facc15";x.fillRect(mx+P.x*ms-2,my+P.y*ms-2,4,4);if(two){x.fillStyle="#38bdf8";x.fillRect(mx+P2.x*ms-2,my+P2.y*ms-2,4,4)}}
+function ui(){const hk=Math.floor(s.cash)+"|"+s.served+"|"+P.items.length+"|"+P2.items.length+two+"|"+CAP()+"|"+workers.length+"|"+NREG();if(hk===hudKey)return;hudKey=hk;
+ document.querySelector("#cash").textContent="💰 $"+Math.floor(s.cash);document.querySelector("#served").textContent="🛒 Customers: "+s.served;document.querySelector("#carry").textContent=two?"🎒 P1 "+P.items.length+"/"+CAP()+" · P2 "+P2.items.length+"/"+CAP():"🎒 "+P.items.length+"/"+CAP();
  document.querySelector("#staff").textContent="🧾 Registers: "+NREG()+" · 🐒 Helpers: "+workers.length+" · 🧑‍💼 Cashiers: "+(s.up.c1+s.up.c2+s.up.c3)}
 for(let n=1;n<=10;n++){const b=document.createElement("button");b.textContent=n+"x";b.dataset.n=n;b.onclick=()=>{speed=n;try{localStorage.setItem(SPK,n)}catch(e){}markSpeed()};document.querySelector("#spd").append(b)}
 function markSpeed(){document.querySelectorAll("#spd button").forEach(b=>b.classList.toggle("on",+b.dataset.n===speed))}markSpeed();
 function buildMk(){const b=document.querySelector("#mkt");b.querySelectorAll("button").forEach(e=>e.remove());MK.forEach((m,i)=>{const e=document.createElement("button");e.textContent=i<=meta.u?m.ic+" "+m.n:"🔒 "+m.n;e.disabled=i>meta.u;e.title=i>meta.u?"Serve 50 customers in the previous market":"";e.classList.toggle("on",i===mk);e.onclick=()=>switchMk(i);b.append(e)})}
-function switchMk(i){if(i>meta.u||i===mk)return;save();mk=i;KEY=mk?"ape-market-"+mk:"ape-market";s=loadS();initWorld();P.x=300;P.y=430;applyMarket();saveMeta();hudKey="";buildMk()}
+function switchMk(i){if(i>meta.u||i===mk)return;save();mk=i;KEY=mk?"ape-market-"+mk:"ape-market";s=loadS();initWorld();P.x=300;P.y=430;P2.x=350;P2.y=430;applyMarket();saveMeta();hudKey="";buildMk()}
+document.querySelector("#two").onclick=function(){two=!two;if(two){P2.x=P.x+50;P2.y=P.y;P2.items=[];P.mt=null}this.textContent="👥 2 Players: "+(two?"on (P1 WASD, P2 arrows)":"off");this.classList.toggle("on",two);this.blur();hudKey=""};
 document.querySelector("#reset").onclick=()=>{if(confirm("Reset all progress?")){s=JSON.parse(JSON.stringify(DEF));initWorld();save();hudKey=""}};
 addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(e.code))e.preventDefault();keys[e.code]=true});
 addEventListener("keyup",e=>{keys[e.code]=false});
