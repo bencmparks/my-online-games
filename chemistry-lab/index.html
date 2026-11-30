@@ -16,7 +16,7 @@ h1{margin:.2rem 0;font-size:2.2rem;letter-spacing:.05rem}h1 span{display:inline-
 .shelf h3{display:inline-block;margin:.4rem 0 .3rem;padding:.15rem .7rem;border-radius:1rem;color:#fff;font-size:.8rem;box-shadow:0 .15rem 0 rgba(0,0,0,.2)}
 .shelf .g{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.3rem}
 .chem{display:flex;align-items:center;gap:.35rem;padding:.25rem .5rem .25rem .3rem;border:.15rem solid hsl(var(--h),85%,62%);border-radius:1rem;background:linear-gradient(hsl(var(--h),100%,96%),hsl(var(--h),95%,88%));color:#312e81;font:inherit;font-size:.76rem;font-weight:700;cursor:pointer;text-align:left;box-shadow:0 .2rem 0 hsl(var(--h),80%,60%);transition:transform .12s}
-.chem:hover{transform:translateY(-.2rem) rotate(-2deg);border-color:#ec4899;box-shadow:0 .3rem 0 #ec4899}.chem:active{transform:translateY(.1rem);box-shadow:0 0 0}
+.chem.lock{filter:grayscale(1);opacity:.5;cursor:not-allowed}.chem.lock:hover{transform:none;box-shadow:0 .2rem 0 hsl(var(--h),80%,60%);border-color:hsl(var(--h),85%,62%)}.chem:hover{transform:translateY(-.2rem) rotate(-2deg);border-color:#ec4899;box-shadow:0 .3rem 0 #ec4899}.chem:active{transform:translateY(.1rem);box-shadow:0 0 0}
 .chem small{display:block;color:hsl(var(--h),40%,38%);font-weight:400}.chem svg{flex:none;transition:transform .3s}.chem:hover svg{transform:rotate(-20deg) scale(1.15)}
 .mid{flex:2 1 26rem;max-width:44rem}canvas{width:100%;border-radius:1.2rem;border:.3rem solid #ec4899;box-shadow:0 .35rem 0 #7c3aed;cursor:pointer;background:#c4f1ff}
 .side{flex:1 1 15rem;max-width:19rem;text-align:left;font-size:.8rem}.side h3{margin:.3rem 0;color:#be185d}
@@ -141,8 +141,14 @@ $("mute").onclick=()=>{muted=!muted;localStorage.setItem("chemlab-mute",muted?"1
 // title and hud
 "🧪 Chemistry Lab".split("").forEach((ch,i)=>{const s=document.createElement("span");s.textContent=ch===" "?"\u00a0":ch;s.style.color=["#ef4444","#f97316","#eab308","#22c55e","#06b6d4","#6366f1","#a855f7","#ec4899"][i%8];s.style.animationDelay=i*.1+"s";$("ttl").append(s)});
 const misDone=()=>MIS.filter(m=>found.has(m[2])).length,xp=()=>found.size*10+misDone()*25;
-function hud(){const x=xp(),lv=Math.min(TITLES.length,1+Math.floor(x/60)),pr=lv>=TITLES.length?100:(x-(lv-1)*60)/60*100;
+var shelfBtns=[],lastLv=0;
+const UNL={};[["water","hcl","vinegar","naoh","phenol","limewater","nacl","pbno3","ki","cuso4","fe","soda","caco3","co2"],["mg","zn","h2so4","soap","sugar","cola"],["agno3","na","al","ethanol","cu","mentos","dryice"],["h2o2","mno2","kmno4","o2","h2"],["carbide","ch4","glycerin","dichromate"],["li","k"],["cs"]].forEach((a,i)=>a.forEach(id=>UNL[id]=i+1));
+const curLv=()=>Math.min(TITLES.length,1+Math.floor(xp()/60));
+function hud(){const x=xp(),lv=curLv(),pr=lv>=TITLES.length?100:(x-(lv-1)*60)/60*100;
  $("lv").innerHTML=`<b>Level ${lv}: ${TITLES[lv-1]}</b><div class="bar"><i style="width:${pr}%"></i></div><small>${x} XP · ⭐ ${misDone()}/${MIS.length} missions · ${found.size}/${RX.length} reactions</small>`;
+ shelfBtns.forEach(([b,id])=>{const L=UNL[id]||1,lk=L>lv;b.classList.toggle("lock",lk);b.querySelector("small").textContent=lk?"🔒 Level "+L:SP[id].f});
+ if(lastLv&&lv>lastLv){const nw=Object.keys(UNL).filter(id=>UNL[id]>lastLv&&UNL[id]<=lv).map(id=>SP[id].name).join(", ");setTimeout(()=>{celebrate("🆙 LEVEL UP! "+TITLES[lv-1],true);addLog("<b>🔓 Level "+lv+"!</b> Unlocked: "+nw);sciSay("New chemicals: "+nw,4.5)},2300)}
+ lastLv=lv;
  $("mis").innerHTML=MIS.map(m=>`<li class="${found.has(m[2])?"ok":""}">${found.has(m[2])?"⭐":"⬜"} <b>${m[0]}</b><br><small>${m[1]}</small></li>`).join("")}
 function say(t){$("msg").textContent=t}
 function sciSay(t,d=2.6){sci.say=t;sci.sayT=d}
@@ -195,9 +201,9 @@ function resetBeaker(){C=new Set();temp=20;level=0;fx={};P=[];rings=[];shards=[]
 // shelf
 const bottle=c=>`<svg viewBox="0 0 24 30" width="26" height="32"><path d="M9 3h6v6l5 14a3 3 0 0 1-3 4H7a3 3 0 0 1-3-4l5-14z" fill="${c}" stroke="#4338ca" stroke-width="1.6"/><rect x="8" y="1" width="8" height="3.5" rx="1" fill="#f59e0b" stroke="#b45309" stroke-width=".8"/><circle cx="10" cy="20" r="1.5" fill="#fff9"/></svg>`;
 const groups=[["Solutions","#ec4899",["water","hcl","h2so4","vinegar","naoh","limewater","phenol","h2o2","ethanol","glycerin","cola","soap","cuso4","agno3","nacl","pbno3","ki"]],["Metals","#6366f1",["na","mg","zn","fe","cu","al"]],["Solids","#f97316",["soda","caco3","sugar","mno2","kmno4","mentos","dryice","carbide","dichromate"]],["Explosive metals","#ef4444",["li","k","cs"]],["Gases","#06b6d4",["co2","h2","o2","ch4"]]];
-let hi=0;for(const[t,col,ids]of groups){const h=document.createElement("h3");h.textContent=t;h.style.background=col;$("shelf").append(document.createElement("br"),h);const g=document.createElement("div");g.className="g";ids.forEach(id=>{const s=SP[id],b=document.createElement("button");b.className="chem";const hu=(hi++*37)%360;b.style.setProperty("--h",hu);b.innerHTML=`${bottle(`hsl(${hu},95%,58%)`)}<span>${s.name}<small>${s.f}</small></span>`;b.onclick=()=>add(id);g.append(b)});$("shelf").append(g)}
+let hi=0;for(const[t,col,ids]of groups){const h=document.createElement("h3");h.textContent=t;h.style.background=col;$("shelf").append(document.createElement("br"),h);const g=document.createElement("div");g.className="g";ids.forEach(id=>{const s=SP[id],b=document.createElement("button");b.className="chem";const hu=(hi++*37)%360;b.style.setProperty("--h",hu);b.innerHTML=`${bottle(`hsl(${hu},95%,58%)`)}<span>${s.name}<small>${s.f}</small></span>`;b.onclick=()=>{const L=UNL[id]||1;if(L>curLv()){say("🔒 Reach level "+L+" ("+TITLES[L-1]+") to unlock "+s.name);sciSay("Earn more XP to unlock "+s.name+"!",3);return}add(id)};shelfBtns.push([b,id]);g.append(b)});$("shelf").append(g)}
 $("heat").onclick=heatIt;$("new").onclick=resetBeaker;
-$("hint").onclick=()=>{const left=RX.filter(r=>!found.has(KEY(r)));if(!left.length){say("You found every reaction! 🏆");return}const r=pick(left);const t="Try mixing: "+r[0].map(i=>i==="heat"?"🔥 heat":SP[i].name).join(" + ");say(t);sciSay("Psst! "+t,4.5)};
+$("hint").onclick=()=>{const left=RX.filter(r=>!found.has(KEY(r))&&r[0].every(i=>i==="heat"||(UNL[i]||1)<=curLv()));if(!left.length){say("Nothing new with your unlocked chemicals: level up to unlock more!");return}const r=pick(left);const t="Try mixing: "+r[0].map(i=>i==="heat"?"🔥 heat":SP[i].name).join(" + ");say(t);sciSay("Psst! "+t,4.5)};
 $("save").onclick=()=>{if(!steps.length){say("Do an experiment first!");return}
  const all=JSON.parse(localStorage.getItem("chemlab-notebook")||"[]");
  all.unshift({name:$("nm").value.trim()||"Experiment "+(all.length+1),t:Date.now(),steps:steps.slice(),rx:log.slice(),end:L().map(s=>s.name)});
