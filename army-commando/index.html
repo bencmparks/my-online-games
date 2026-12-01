@@ -44,7 +44,9 @@ let teams=false,twoP=false,hum=[];
 const NK="tile-io-names",saved=(()=>{try{return JSON.parse(localStorage.getItem(NK))||[]}catch(_){return[]}})();
 const n1=document.getElementById("n1"),n2=document.getElementById("n2");n1.value=saved[0]||"";n2.value=saved[1]||"";
 const nameOf=i=>((i?n2:n1).value.trim().slice(0,10))||(i?"Player 2":"Player 1");
-const pickTeam=old=>{let t;do t=1+Math.random()*TEAMS.length|0;while(t===old);return t};
+// pick odds per team (same order as TEAMS): Purple, Pink and Brown are likelier, Silver is rare
+const TW=[1,1,1,1,2.5,1,1,3,.25,3];
+const pickTeam=old=>{let s=0;TW.forEach((w,i)=>{if(i+1!==old)s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if(i+1===old)continue;if((r-=TW[i])<0)return i+1}return old===1?2:1};
 function syncNames(){localStorage.setItem(NK,JSON.stringify([n1.value,n2.value]));hum.forEach((h,i)=>h.name=nameOf(i))}
 n1.oninput=n2.oninput=syncNames;
 // soldiers of one team share one territory id (a.tm) in the Teams modes; owner[] holds a team id, trail[] an agent id
