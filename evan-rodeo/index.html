@@ -15,7 +15,7 @@
 </head>
 <body><main>
   <a href="../">← All games</a><h1>🤠 Evan's Rodeo</h1>
-  <p class="h">Space / tap = act or talk · WASD / arrows = walk, lean or choose · J = journal</p>
+  <p class="h">Space / E / tap = act or talk · WASD / arrows = walk, lean or choose · J = journal</p>
   <canvas id="c" width="320" height="180"></canvas>
   <div class="controls"><button id="bl">◀</button><button id="bu">▲</button><button id="ba" class="mid">ACT</button><button id="bd">▼</button><button id="br">▶</button><button id="bj">📖</button></div>
 </main>
@@ -652,7 +652,7 @@ addEventListener('keydown',e=>{
   }
   const up=k==='ArrowUp'||k==='w'||k==='W',dn=k==='ArrowDown'||k==='s'||k==='S',lf=k==='ArrowLeft'||k==='a'||k==='A',rt=k==='ArrowRight'||k==='d'||k==='D';
   if(k==='j'||k==='J'){if(cur.jkey)cur.jkey();return}
-  if(k===' '||k==='Enter'){e.preventDefault();if(!e.repeat)act()}
+  if(k===' '||k==='Enter'||k==='e'||k==='E'){e.preventDefault();if(!e.repeat)act()}
   else if(up){e.preventDefault();if(cur.walk)hold.u=1;else if(!e.repeat)vert(-1)}
   else if(dn){e.preventDefault();if(cur.walk)hold.d=1;else if(!e.repeat)vert(1)}
   else if(lf){e.preventDefault();if(!hold.l)nav(-1);hold.l=1}
