@@ -85,6 +85,7 @@ Keep a list of my games here.
 - Solitaire (`solitaire/`, Klondike with draw 1 or 3 plus Spider with 1, 2 or 4 suits; click a card then its destination, double-click to send to foundation, undo, Auto, best moves saved)
 - Hearts (`hearts/`, you vs 3 robots; pass 3 cards (left, right, across, none), 2♣ leads, hearts must be broken, Q♠ 13 points, shoot the moon, first to 100 ends the game, lowest wins)
 - Spades (`spades/`, you and North vs West and East; bid 0 (Nil) to 13, spades are trump and must be broken, 10 points a bid trick, bags with 10-bag penalty, Nil ±100, first team to 250)
+- Evan's Rodeo (`evan-rodeo/`, pixel story game: Evan, a boy dressed as a cowboy, watches TV where champion Buck Boomer says nobody can beat him except maybe a little boy, the crowd laughs, Evan packs his bag, writes a note to Mom and Dad and rides off on Dusty; then a 4-event rodeo career: Calf Roping (timing lasso), Fence Dash (jump), Bronc Riding and a Bull Ride final vs Buck (lean A/D to balance), with scores, stars, saved best and an ending letter)
 - Star Invaders (`star-invaders/`)
 - Missile Defense (`missile-defense/`)
 - Robot Soccer (`robot-soccer/`)
