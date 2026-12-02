@@ -107,7 +107,16 @@ function kill(v,by){
   v.trail=[];
   const heir=by&&by!==v?by.tm:0,old=v.tm;
   if(heir&&v.bot&&!by.bot)flash=.25;
-  if(!teams||!ag.some(o=>o!==v&&o.tm===old&&o.alive))for(let i=0;i<owner.length;i++)if(owner[i]===old)owner[i]=teams?0:heir;
+  if(!teams)for(let i=0;i<owner.length;i++){if(owner[i]===old)owner[i]=heir}
+  else if(!ag.some(o=>o!==v&&o.tm===old&&o.alive)){
+    // last of a team: the killer's team takes the nearest 3/4 of its land, the rest becomes no man's land
+    const cells=[];for(let i=0;i<owner.length;i++)if(owner[i]===old){cells.push(i);owner[i]=0}
+    if(heir&&heir!==old){
+      const bx=by.cx,by2=by.cy,dist=k=>{const dx=k%CW-bx,dy=(k/CW|0)-by2;return dx*dx+dy*dy};
+      cells.sort((p,q)=>dist(p)-dist(q));
+      for(let i=0;i<Math.ceil(cells.length*.75);i++)owner[cells[i]]=heir;
+    }
+  }
   if(by&&by!==v)by.kills++;
   v.respawn=v.bot?2:1.4;
   if(!v.bot){
