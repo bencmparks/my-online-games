@@ -298,10 +298,15 @@ function update(dt){
   }
 }
 function drawSmooth(){
-  const g=terr.getContext("2d");if(!drawSmooth.im||drawSmooth.im.width!==CW||drawSmooth.im.height!==CH)drawSmooth.im=g.createImageData(CW,CH);const im=drawSmooth.im,d=im.data;d.fill(0);
-  for(let k=0;k<owner.length;k++){const o=owner[k];if(o){const c3=RGB[o-1];d[k*4]=c3[0];d[k*4+1]=c3[1];d[k*4+2]=c3[2];d[k*4+3]=170}}
-  g.putImageData(im,0,0);
-  x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(terr,0,0,c.width,c.height);
+  const g=terr.getContext("2d");if(!drawSmooth.im||drawSmooth.im.width!==CW||drawSmooth.im.height!==CH)drawSmooth.im=g.createImageData(CW,CH);const im=drawSmooth.im,now=performance.now();
+  // the ground only changes a few times a second, so rebuild it at 20fps and just redraw it in between
+  if(!drawSmooth.t||now-drawSmooth.t>50||drawSmooth.n!==owner.length){
+    drawSmooth.t=now;drawSmooth.n=owner.length;
+    const d=new Uint32Array(im.data.buffer);d.fill(0);
+    for(let k=0;k<owner.length;k++){const o=owner[k];if(o){const c3=RGB[o-1];d[k]=c3[0]|c3[1]<<8|c3[2]<<16|170<<24}}
+    g.putImageData(im,0,0);
+  }
+  x.imageSmoothingEnabled=true;x.imageSmoothingQuality="low";x.drawImage(terr,0,0,c.width,c.height);
   x.lineCap="round";x.lineJoin="round";x.lineWidth=CS*1.6;
   for(const a of ag){
     if(!a.alive||a.trail.length<2)continue;
