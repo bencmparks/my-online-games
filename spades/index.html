@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spades | My Online Games</title><style>
+:root{color-scheme:dark;font-family:Arial,sans-serif;background:#0b1f33;color:#e5e7eb}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:.8rem;background:radial-gradient(circle at 50% 0,#1e5a8a,#0b2a44 70%)}
+main{width:min(100%,44rem);margin:0 auto;text-align:center}
+a{color:#bae6fd}h1{margin:.3rem 0;color:#e0f2fe}p{margin:.3rem 0;color:#dbeafe;font-size:.9rem}
+#score{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center;margin:.5rem 0;font-weight:700;font-size:.9rem}
+#score span{padding:.25rem .6rem;border-radius:.5rem;background:#0b2a44;border:1px solid #38bdf8}#score span.me{border-color:#fde047;color:#fde047}
+#table{display:grid;grid-template-columns:1fr 2fr 1fr;grid-template-areas:". n ." "w t e";gap:.4rem;align-items:center;margin:.5rem 0}
+#s2{grid-area:n}#s1{grid-area:w}#s3{grid-area:e}#trk{grid-area:t}
+.seat{padding:.4rem;border-radius:.6rem;background:#0b2a4488;border:2px solid transparent;font-size:.85rem}.seat.turn{border-color:#fde047}
+.seat b{display:block;color:#fde68a}.seat .bk{font-size:1.4rem}
+#trk{display:grid;grid-template-columns:repeat(3,3.2rem);grid-template-rows:4.5rem 4.5rem 4.5rem;gap:.2rem;justify-content:center;min-height:14rem}
+#trk>div:nth-child(1){grid-area:1/2}#trk>div:nth-child(2){grid-area:2/1}#trk>div:nth-child(3){grid-area:2/3}#trk>div:nth-child(4){grid-area:3/2}
+.cd{display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;width:3.2rem;height:4.5rem;padding:.25rem .3rem;border-radius:.4rem;background:#fff;color:#111;border:1px solid #0007;font-weight:800;font-size:1rem;line-height:1.1;box-shadow:0 1px 3px #0008;user-select:none}
+.cd.red{color:#dc2626}.cd span:last-child{font-size:1.6rem}
+#hand{display:flex;justify-content:center;padding:1.2rem .3rem .4rem;overflow-x:auto}
+#hand .cd{flex:none;margin-left:-1.35rem;cursor:pointer;transition:transform .1s}#hand .cd:first-child{margin-left:0}
+#hand .cd.ok:hover{transform:translateY(-.6rem)}#hand .cd.no{filter:brightness(.6);cursor:not-allowed}
+#msg{min-height:1.5rem;font-weight:800;font-size:1.05rem;color:#fde047;margin:.3rem 0}
+button{padding:.5rem 1rem;border:0;border-radius:.5rem;background:#0284c7;color:#fff;font-weight:700;font-size:1rem;cursor:pointer;margin:.2rem}button.alt{background:#475569}
+#bids button{min-width:2.6rem;padding:.45rem .5rem}#bids .nil{background:#be185d}
+#over{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:50}#over.show{display:grid}
+#over div{background:#0b2a44;border:3px solid #fde047;border-radius:1rem;padding:1.2rem;max-width:24rem}
+#over table{margin:.6rem auto;border-collapse:collapse}#over td,#over th{padding:.2rem .6rem}
+</style></head>
+<body><main><a href="../">← All games</a><h1>♠ Spades</h1>
+<p>You and North are partners against West and East. Bid how many tricks you will take (Nil = 0, worth ±100). Spades are trump and can't be led until one has been played. Make your team's bid for 10 points a trick; extra tricks are bags (10 bags costs 100). First team to 250 wins.</p>
+<div id="score"></div>
+<div id="table"><div class="seat" id="s2"></div><div class="seat" id="s1"></div><div id="trk"><div></div><div></div><div></div><div></div></div><div class="seat" id="s3"></div></div>
+<div id="msg"></div><div id="bids"></div>
+<div id="hand"></div>
+<p><button class="alt" id="newg">New game</button></p>
+<div id="over"><div><h2 id="ot"></h2><table id="otb"></table><button id="onext">Next hand</button></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const SY=["♣","♦","♥","♠"],NAMES=["You","West","North (partner)","East"],SHORT=["You","West","North","East"],RKS={11:"J",12:"Q",13:"K",14:"A"},rk=r=>RKS[r]||r;
+const WIN=250;
+let hands,bids,tricks,trick,turn,broken,trickNo,phase,scores,bags,hand,gen=0,bidTurn;
+const team=p=>p%2,sortH=h=>h.sort((a,b)=>a.s-b.s||a.r-b.r),say=t=>$("msg").textContent=t;
+function newGame(){scores=[0,0];bags=[0,0];hand=0;newHand()}
+function newHand(){
+  gen++;$("over").classList.remove("show");
+  const deck=[];for(let s=0;s<4;s++)for(let r=2;r<=14;r++)deck.push({s,r});
+  for(let i=deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]]}
+  hands=[0,1,2,3].map(p=>sortH(deck.slice(p*13,p*13+13)));
+  bids=[null,null,null,null];tricks=[0,0,0,0];trick=[];broken=false;trickNo=0;
+  phase="bid";bidTurn=(hand+1)%4;nextBid();
+}
+function estBid(h){
+  const by=s=>h.filter(c=>c.s===s),sp=by(3);let e=0;
+  for(const s of [0,1,2]){
+    const L=by(s),n=L.length,has=r=>L.some(c=>c.r===r);
+    if(has(14))e+=1;if(has(13))e+=n>=2?.8:.25;if(has(12)&&n>=3)e+=.35;
+    if(n===0&&sp.length>=2)e+=Math.min(1.2,sp.length*.35);else if(n===1&&sp.length>=3)e+=.5;
+  }
+  const n=sp.length,has=r=>sp.some(c=>c.r===r);
+  if(has(14))e+=1;if(has(13))e+=n>=2?.9:.3;if(has(12))e+=n>=3?.8:.3;if(has(11)&&n>=4)e+=.5;
+  e+=Math.max(0,n-4)*.9;
+  return e;
+}
+function aiBid(p){
+  const h=hands[p],e=estBid(h),sp=h.filter(c=>c.s===3);
+  if(e<.35&&sp.length<=3&&!sp.some(c=>c.r>10))return 0;
+  return Math.min(10,Math.max(1,Math.round(e)));
+}
+function nextBid(){
+  if(bids.every(b=>b!==null)){startPlay();return}
+  phase="bid";turn=bidTurn;render();
+  if(bidTurn===0){say("Your bid?");return}
+  const g=gen;
+  setTimeout(()=>{if(g!==gen)return;bids[bidTurn]=aiBid(bidTurn);say(SHORT[bidTurn]+" bids "+(bids[bidTurn]||"Nil"));bidTurn=(bidTurn+1)%4;nextBid()},700);
+}
+function humanBid(n){if(phase!=="bid"||bidTurn!==0)return;bids[0]=n;bidTurn=1;say("You bid "+(n||"Nil"));nextBid()}
+function startPlay(){phase="play";turn=lead0();say(turn?SHORT[turn]+" leads":"You lead");loop()}
+const lead0=()=>(hand+1)%4;
+function legal(p){
+  const h=hands[p];
+  if(!trick.length){const ns=h.filter(c=>c.s!==3);return broken||!ns.length?h:ns}
+  const f=h.filter(c=>c.s===trick[0].c.s);return f.length?f:h;
+}
+const better=(c,w)=>c.s===w.s?c.r>w.r:c.s===3;
+function curWin(){let w=trick[0];for(const t of trick)if(better(t.c,w.c))w=t;return w}
+function ai(p){
+  const L=legal(p),asc=L.slice().sort((a,b)=>a.r-b.r),mate=(p+2)%4,nil=bids[p]===0;
+  const ns=asc.filter(c=>c.s!==3),lowNS=(ns.length?ns:asc)[0];
+  let tb=0,tt=0;for(const q of [p,mate]){if(bids[q]>0){tb+=bids[q];tt+=tricks[q]}}
+  const hungry=!nil&&tt<tb,mateNil=bids[mate]===0&&!nil;
+  if(!trick.length){
+    if(nil)return lowNS;
+    if(hungry||mateNil){const ace=L.find(c=>c.r===14&&c.s!==3);if(ace)return ace;
+      const sa=L.find(c=>c.s===3&&c.r>=13&&broken);if(sa&&hungry)return sa}
+    return lowNS;
+  }
+  const cur=curWin(),w=cur.c,win=asc.filter(c=>better(c,w));
+  if(nil){
+    const safe=asc.filter(c=>!better(c,w));
+    return safe.length?safe[safe.length-1]:asc[0];
+  }
+  const mateWins=cur.p===mate;
+  if(mateWins&&!mateNil&&(trick.length===3||w.r>=12||w.s===3))return lowNS;
+  if(mateNil||hungry)return win.length?win[0]:lowNS;
+  const safe=asc.filter(c=>!better(c,w));
+  return safe.length?safe[safe.length-1]:asc[0];
+}
+function loop(){
+  if(phase!=="play")return;
+  render();const g=gen;
+  if(trick.length===4){setTimeout(()=>{if(g===gen)resolve()},1000);return}
+  if(turn===0)return;
+  setTimeout(()=>{if(g===gen&&phase==="play"&&turn!==0)play(turn,ai(turn))},650);
+}
+function play(p,c){
+  hands[p]=hands[p].filter(x=>x!==c);trick.push({p,c});
+  if(c.s===3)broken=true;
+  turn=(turn+1)%4;loop();
+}
+function resolve(){
+  const w=curWin();tricks[w.p]++;trick=[];trickNo++;
+  say((w.p?SHORT[w.p]+" takes":"You take")+" the trick");
+  if(trickNo===13){endHand();return}
+  turn=w.p;loop();
+}
+function endHand(){
+  phase="end";
+  const add=[0,0],notes=[];
+  for(let t=0;t<2;t++){
+    const m=[t,t+2],names=t===0?"You & North":"West & East";
+    let contract=0,got=0,nilBags=0;
+    for(const p of m){
+      if(bids[p]===0){
+        if(tricks[p]===0){add[t]+=100;notes.push(SHORT[p]+" made Nil +100")}
+        else{add[t]-=100;nilBags+=tricks[p];notes.push(SHORT[p]+" failed Nil −100")}
+      }else{contract+=bids[p];got+=tricks[p]}
+    }
+    let bg=nilBags;
+    if(contract>0){
+      if(got>=contract){add[t]+=10*contract+(got-contract);bg+=got-contract}
+      else{add[t]-=10*contract;notes.push(names+" set: −"+10*contract)}
+    }else bg+=got;
+    bags[t]+=bg;
+    if(bags[t]>=10){bags[t]-=10;add[t]-=100;notes.push(names+" 10 bags −100")}
+    scores[t]+=add[t];
+  }
+  let t="Hand "+(hand+1)+" over",over=false;
+  if(Math.max(...scores)>=WIN&&scores[0]!==scores[1]){over=true;t=scores[0]>scores[1]?"You & North win! 🎉":"West & East win"}
+  const rows="<tr><th></th><th>Bid</th><th>Won</th></tr>"+[0,1,2,3].map(p=>`<tr><td>${SHORT[p]}</td><td>${bids[p]||"Nil"}</td><td>${tricks[p]}</td></tr>`).join("")+
+   `<tr><td>You & North</td><td colspan=2>${add[0]>=0?"+":""}${add[0]} → ${scores[0]}</td></tr><tr><td>West & East</td><td colspan=2>${add[1]>=0?"+":""}${add[1]} → ${scores[1]}</td></tr>`;
+  $("ot").textContent=t;$("otb").innerHTML=rows+(notes.length?`<tr><td colspan=3><small>${notes.join("<br>")}</small></td></tr>`:"");
+  $("onext").textContent=over?"New game":"Next hand";
+  $("onext").onclick=()=>{if(over)newGame();else{hand++;newHand()}};
+  $("over").classList.add("show");render();
+}
+function cardEl(c,cls,fn){
+  const d=document.createElement("div");d.className="cd "+(c.s===1||c.s===2?"red ":"")+(cls||"");
+  d.innerHTML=`<span>${rk(c.r)}</span><span>${SY[c.s]}</span>`;if(fn)d.onclick=fn;return d;
+}
+function whyNot(){
+  if(!trick.length)return "Spades haven't been played yet";
+  return "Follow suit "+SY[trick[0].c.s];
+}
+function render(){
+  $("score").innerHTML=`<span class="me">You & North ${scores[0]} (bags ${bags[0]})</span><span>West & East ${scores[1]} (bags ${bags[1]})</span><span>Hand ${hand+1}${broken?" · ♠ broken":""}</span>`;
+  for(let p=1;p<4;p++){
+    $("s"+p).className="seat"+((phase==="play"&&turn===p&&trick.length<4)||(phase==="bid"&&bidTurn===p)?" turn":"");
+    $("s"+p).innerHTML=`<b>${NAMES[p]}</b><span class="bk">🂠</span> ${hands[p].length}<br><small>bid ${bids[p]===null?"…":bids[p]||"Nil"} · won ${tricks[p]}</small>`;
+  }
+  const cells=$("trk").children;for(const c of cells)c.innerHTML="";
+  trick.forEach(t=>cells[[3,1,0,2][t.p]].appendChild(cardEl(t.c)));
+  const hd=$("hand");hd.innerHTML="";
+  const myTurn=phase==="play"&&turn===0&&trick.length<4,L=myTurn?legal(0):[];
+  hands[0].forEach(c=>hd.appendChild(cardEl(c,myTurn?(L.includes(c)?"ok":"no"):"",()=>{
+    if(!myTurn)return;if(!L.includes(c)){say(whyNot());return}say("");play(0,c)})));
+  const b=$("bids");b.innerHTML="";
+  if(phase==="bid"&&bidTurn===0){
+    for(let n=0;n<=13;n++){const x=document.createElement("button");x.textContent=n?n:"Nil";if(!n)x.className="nil";x.onclick=()=>humanBid(n);b.appendChild(x)}
+  }else if(phase!=="bid"&&bids[0]!==null)b.innerHTML=`<small>Your bid: ${bids[0]||"Nil"} · team bid ${(bids[0]||0)+(bids[2]||0)}, won ${tricks[0]+tricks[2]}</small>`;
+}
+$("newg").onclick=newGame;
+newGame();
+</script>
+<script src="../ads.js"></script></body></html>
