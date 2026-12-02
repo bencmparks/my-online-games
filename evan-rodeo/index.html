@@ -15,28 +15,38 @@
 </head>
 <body><main>
   <a href="../">← All games</a><h1>🤠 Evan's Rodeo</h1>
-  <p class="h">Space / tap = act · A / D or ← / → = lean or choose</p>
+  <p class="h">Space / tap = act or talk · WASD / arrows = walk, lean or choose · J = journal</p>
   <canvas id="c" width="320" height="180"></canvas>
-  <div class="controls"><button id="bl">◀</button><button id="ba" class="mid">ACT</button><button id="br">▶</button></div>
+  <div class="controls"><button id="bl">◀</button><button id="bu">▲</button><button id="ba" class="mid">ACT</button><button id="bd">▼</button><button id="br">▶</button><button id="bj">📖</button></div>
 </main>
 <script>
 (()=>{
 const cv=document.getElementById('c'),X=cv.getContext('2d');X.imageSmoothingEnabled=false;
 const W=320,H=180;
-let f=0,cur=null,P={},scores=[0,0,0,0],evi=0,hold={l:0,r:0},best=+localStorage.getItem('evan-rodeo-best')||0;
+let f=0,cur=null,P={},scores=[0,0,0,0],evi=0,hold={l:0,r:0,u:0,d:0},best=+localStorage.getItem('evan-rodeo-best')||0;
+const HS=['Short','Long','Curly','Spiky','Ponytail'],HC=['#5a3a1a','#1a1a1a','#e8c75a','#b5451b','#8e44ad','#2980b9'],SKN=['#f2c9a0','#e0ac69','#c68642','#8d5524'],SHT=['#d9443a','#2980b9','#27ae60','#f39c12','#8e44ad','#e84393'],HAT=['#7a4a1e','#222','#e8e0d0','#a33','#2a5a9a',null];
+let NAME='Evan',ci=[0,0,0,0,0],ch={},SKL={lasso:0,jump:0,ride:0},rep=0,ns={},dv={},perks={},inv={},loot=[],day=1,mot=100,dt=0,loc={g:0,r:1,x:60,y:112,home:0},watched=0,mode='main',pv=null,bn='',intro=0,seen={};
+const N=s=>String(s).replace(/Evan/g,NAME);
+function applyCh(){ch={hs:ci[0],hc:HC[ci[1]],skin:SKN[ci[2]],shirt:SHT[ci[3]],hat:HAT[ci[4]]}}
+applyCh();
+const SV='evan-rodeo-save';
+function save(){try{localStorage.setItem(SV,JSON.stringify({NAME,ci,SKL,rep,ns,dv,perks,inv,loot,day,mot,dt,loc,watched,intro,evi,scores,seen}))}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem(SV));if(!s)return;NAME=s.NAME;ci=s.ci;SKL=s.SKL;rep=s.rep;ns=s.ns;dv=s.dv;perks=s.perks;inv=s.inv;loot=s.loot;day=s.day;mot=s.mot;dt=s.dt;loc=s.loc;watched=s.watched;intro=s.intro;evi=s.evi;scores=s.scores;seen=s.seen||{};mode='main';applyCh()}catch(e){}}
+function newGame(){NAME='Evan';ci=[0,0,0,0,0];SKL={lasso:0,jump:0,ride:0};rep=0;ns={};dv={};perks={};inv={};loot=[];day=1;mot=100;dt=0;loc={g:0,r:1,x:60,y:112,home:0};watched=0;intro=0;evi=0;scores=[0,0,0,0];seen={};mode='main';applyCh()}
 const R=(x,y,w,h,c)=>{X.fillStyle=c;X.fillRect(Math.round(x),Math.round(y),w,h)};
-function T(s,x,y,c,al,sz){X.font='bold '+(sz||8)+'px monospace';X.fillStyle=c||'#fff';X.textAlign=al||'left';X.textBaseline='top';X.fillText(s,Math.round(x),Math.round(y))}
+function T(s,x,y,c,al,sz){X.font='bold '+(sz||8)+'px monospace';X.fillStyle=c||'#fff';X.textAlign=al||'left';X.textBaseline='top';X.fillText(N(s),Math.round(x),Math.round(y))}
 let AC;function beep(fr,d,tp){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.type=tp||'square';o.frequency.value=fr;g.gain.value=.04;o.connect(g);g.connect(AC.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.stop(AC.currentTime+d)}catch(e){}}
 function wrap(s,w){X.font='bold 8px monospace';const out=[];let l='';for(const wd of s.split(' ')){const t=l?l+' '+wd:wd;if(X.measureText(t).width>w&&l){out.push(l);l=wd}else l=t}out.push(l);return out}
 class Dlg{
   constructor(l){this.l=l;this.i=0;this.n=0;this.w=null}
   get cu(){return this.l[this.i]}
-  done(){return this.n>=this.cu.t.length}
-  act(){if(!this.done()){this.n=this.cu.t.length;return false}this.i++;this.n=0;this.w=null;return this.i>=this.l.length}
+  get tx(){return N(this.cu.t)}
+  done(){return this.n>=this.tx.length}
+  act(){if(!this.done()){this.n=this.tx.length;return false}this.i++;this.n=0;this.w=null;return this.i>=this.l.length}
   draw(){
     if(this.i>=this.l.length)return;const c=this.cu;
-    if(!this.w||this.w.c!==c){this.w=wrap(c.t,292);this.w.c=c}
-    this.n=Math.min(this.n+.8,c.t.length);
+    if(!this.w||this.w.c!==c){this.w=wrap(this.tx,292);this.w.c=c}
+    this.n=Math.min(this.n+.8,this.tx.length);
     R(4,124,312,52,'#fff');R(5,125,310,50,'#1b1b2f');
     if(c.w)T(c.w,10,128,c.c||'#ffd24a');
     let k=this.n;this.w.forEach((ln,j)=>{T(ln.slice(0,Math.max(0,k)),10,(c.w?139:132)+j*10,'#fff');k-=ln.length+1});
@@ -45,22 +55,31 @@ class Dlg{
 }
 function band(a,b,y0,y1,n){for(let i=0;i<n;i++){const t=i/(n-1),m=k=>Math.round(a[k]+(b[k]-a[k])*t);R(0,y0+(y1-y0)*i/n,W,Math.ceil((y1-y0)/n)+1,`rgb(${m(0)},${m(1)},${m(2)})`)}}
 function evan(x,y,d,wk,o){
-  o=o||{};const lo=wk&&Math.floor(f/6)%2?1:0,sk=o.skin||'#f2c9a0';
+  o=o||ch;const lo=wk&&Math.floor(f/6)%2?1:0,skn=o.skin||'#f2c9a0',hat=('hat' in o)?o.hat:'#7a4a1e',hc=o.hc||'#5a3a1a',hs=o.hs||0;
   R(x-4,y-7,3,5,'#2f5fa7');R(x+1,y-7,3,5,'#2f5fa7');
   R(x-4,y-2-lo,3,2,'#4a2c12');R(x+1,y-2-(1-lo)*wk,3,2,'#4a2c12');
   R(x-4,y-14,8,7,o.shirt||'#d9443a');R(x-4,y-14,2,7,o.vest||'#7a4a1e');R(x+2,y-14,2,7,o.vest||'#7a4a1e');
   R(x-4,y-8,8,1,'#222');R(x-1,y-8,2,1,'#ffd24a');
-  R(x-6,y-13,2,6,sk);R(x+4,y-13,2,6,sk);
-  R(x-3,y-19,6,5,sk);R(x-2,y-17,1,1,'#111');R(x+1,y-17,1,1,'#111');R(x+d*3,y-16,1,1,'#d99');
+  R(x-6,y-13,2,6,skn);R(x+4,y-13,2,6,skn);
+  if(hs===4)R(d>0?x-6:x+4,y-17,2,8,hc);
+  R(x-3,y-19,6,5,skn);R(x-2,y-17,1,1,'#111');R(x+1,y-17,1,1,'#111');R(x+d*3,y-16,1,1,'#d99');
   R(x-3,y-15,6,1,'#dd3333');
-  R(x-6,y-20,12,2,o.hat||'#7a4a1e');R(x-3,y-24,6,4,o.crown||'#8b5a2b');R(x-3,y-21,6,1,'#b91c1c');
+  if(hs===1){R(x-5,y-19,2,8,hc);R(x+3,y-19,2,8,hc)}
+  else if(hs===2){R(x-5,y-21,2,7,hc);R(x+3,y-21,2,7,hc)}
+  else{R(x-4,y-19,1,4,hc);R(x+3,y-19,1,4,hc)}
+  if(hat){R(x-6,y-20,12,2,hat);R(x-3,y-24,6,4,o.crown||hat);R(x-3,y-21,6,1,'#b91c1c')}
+  else{
+    if(hs===2)R(x-5,y-23,10,5,hc);else R(x-4,y-22,8,3,hc);
+    if(hs===3){R(x-3,y-24,1,2,hc);R(x-1,y-25,1,3,hc);R(x+1,y-25,1,3,hc);R(x+2,y-24,1,2,hc)}
+  }
 }
 function big(x,y,s,fn){X.save();X.translate(x,y);X.scale(s,s);fn();X.restore()}
 function sit(x,y){
   R(x-3,y-3,10,3,'#2f5fa7');R(x+7,y-4,3,4,'#4a2c12');
-  R(x-4,y-11,7,8,'#d9443a');R(x-4,y-11,2,8,'#7a4a1e');R(x+1,y-11,2,8,'#7a4a1e');R(x+3,y-9,3,2,'#f2c9a0');
-  R(x-3,y-16,6,5,'#f2c9a0');R(x,y-14,1,1,'#111');R(x+2,y-13,1,1,'#d99');
-  R(x-5,y-17,10,2,'#7a4a1e');R(x-3,y-21,6,4,'#8b5a2b');R(x-3,y-18,6,1,'#b91c1c');
+  R(x-4,y-11,7,8,ch.shirt);R(x-4,y-11,2,8,'#7a4a1e');R(x+1,y-11,2,8,'#7a4a1e');R(x+3,y-9,3,2,ch.skin);
+  R(x-3,y-16,6,5,ch.skin);R(x,y-14,1,1,'#111');R(x+2,y-13,1,1,'#d99');
+  R(x-4,y-16,1,3,ch.hc);R(x+3,y-16,1,3,ch.hc);
+  if(ch.hat){R(x-5,y-17,10,2,ch.hat);R(x-3,y-21,6,4,ch.hat);R(x-3,y-18,6,1,'#b91c1c')}else R(x-3,y-19,6,3,ch.hc);
 }
 function horse(x,y,ph,col,bull){
   col=col||'#8b5a2b';const dk=bull?'#1a1a1a':'#4a2c12',a=Math.sin(ph)*4,b=-a;
@@ -74,12 +93,15 @@ function horse(x,y,ph,col,bull){
 function rider(x,y,ph,col,bull){horse(x,y,ph,col,bull);evan(x-1,y-11,1,0)}
 const SK=['#f2c9a0','#c68642','#8d5524','#e0ac69'],SH=['#c0392b','#2980b9','#27ae60','#f39c12','#8e44ad','#16a085','#d35400'];
 function crowd(y,n,fl,x0,x1){const w=(x1-x0)/n;for(let i=0;i<n;i++){const x=x0+i*w,bob=Math.sin(f/(fl?3:9)+i*1.7)*(fl?2:.7)-(fl?1:0);R(x,y+bob+3,w-1,6,SH[i%7]);R(x+1,y+bob-2,w-3,5,SK[i%4])}}
-const BUCK={shirt:'#2255cc',vest:'#fff',hat:'#eee',crown:'#ddd',skin:'#e0ac69'};
+const BUCK={shirt:'#2255cc',vest:'#fff',hat:'#eee',crown:'#ddd',skin:'#e0ac69',hc:'#aaa'};
 
 const sc={};
 function go(n,a){cur=sc[n];P={};cur.init&&cur.init(a)}
 
 sc.title={
+  init(){P={c:0,sv:!!localStorage.getItem(SV)}},
+  nav(){if(P.sv)P.c^=1},
+  navy(){if(P.sv)P.c^=1},
   draw(){
     band([255,190,120],[255,230,170],0,110,10);R(0,110,W,70,'#c98f4f');R(0,108,W,3,'#a8703a');
     for(let i=0;i<8;i++)R(i*46+6,100-(i%2)*4,36,2,'#8a5a2a');
@@ -87,10 +109,11 @@ sc.title={
     horse(200,150,Math.sin(f/20)*.1,'#8b5a2b');evan(188,138,1,0);
     T("EVAN'S RODEO",160,28,'#4a2c12','center',22);T("EVAN'S RODEO",159,26,'#ffd24a','center',22);
     T('A little boy. A big dream.',160,58,'#4a2c12','center',9);
-    if(f%50<32)T('Press SPACE or tap to start',160,150,'#fff','center',9);
-    if(best)T('Best rodeo score: '+best+' / 400',160,164,'#fff3d6','center');
+    if(P.sv){T((P.c===0?'▶ ':'  ')+'Continue',160,136,'#fff','center',9);T((P.c===1?'▶ ':'  ')+'New game',160,148,'#fff','center',9)}
+    else if(f%50<32)T('Press SPACE or tap to start',160,150,'#fff','center',9);
+    if(best)T('Best rodeo score: '+best+' / 400',160,166,'#fff3d6','center');
   },
-  act(){go('tv')}
+  act(){if(P.sv&&P.c===0){load();go('world')}else{newGame();go('create')}}
 };
 
 sc.tv={
@@ -148,7 +171,7 @@ sc.pack={
 };
 
 sc.note={
-  init(){P={n:0,txt:["Dear Mom and Dad,","","I am going to be a rodeo champion.","I packed a sandwich and my lasso.","Dusty is coming with me. Do not worry!","I will write to you every week.","","Love, Evan"]}},
+  init(){P={n:0,txt:["Dear Mom and Dad,","","I am going to be a rodeo champion.","I packed a sandwich and my lasso.","Dusty is coming with me. Do not worry!","I will write to you every week.","","Love, Evan"].map(N)}},
   draw(){
     R(0,0,W,H,'#3a2a1a');R(0,130,W,50,'#5a3a22');
     R(50,8,220,128,'#d9c58f');R(46,12,220,128,'#f6e7b5');
@@ -175,9 +198,9 @@ sc.leave={
     else if(t<200){horse(240,146,0);evan(240,127,1,0);msg='Dusty is waiting at the fence. Evan climbs on!'}
     else{const x=240+Math.pow((t-200)/10,2)*2.2;rider(x,146,t/4,'#8b5a2b');msg=t>300?"EVAN'S RODEO CAREER BEGINS!":'Yee-haw!';if(x>360)P.over=1}
     R(4,150,312,26,'#1b1b2f');T(msg,160,160,t>300?'#ffd24a':'#fff','center',9);
-    if(P.over||t>520)go('card');
+    if(P.over||t>520)go('world');
   },
-  act(){go('card')}
+  act(){go('world')}
 };
 
 const EV=[
@@ -201,7 +224,8 @@ sc.card={
 };
 
 function stars(s){return s>=85?3:s>=60?2:s>0?1:0}
-function finish(i,s,msg,retry){P={s,msg,retry,i};cur=sc.result;if(!retry)scores[i]=s}
+const TH={lasso:20,jump:60,ride:70};
+function finish(i,s,msg,retry){if(mode==='main'&&!retry&&perks.luck)s=Math.min(100,s+5);P={s,msg,retry,i};cur=sc.result;if(!retry&&mode==='main')scores[i]=s}
 sc.result={
   draw(){
     band([20,20,40],[60,40,70],0,180,12);
@@ -209,16 +233,27 @@ sc.result={
     T(q.msg,160,50,'#fff','center',9);
     if(!q.retry){T('Score: '+q.s+' / 100',160,72,'#fff','center',12);for(let k=0;k<3;k++)T(k<stars(q.s)?'★':'☆',120+k*40,96,'#ffd24a','center',22)}
     else T('Buck Boomer smirks. Get back on that bull!',160,80,'#fff','center');
+    if(mode==='prac'&&!q.retry){const ok=q.s>=TH[pv.k];T(ok?'LESSON PASSED!':'Not yet - ask your teacher to try again!',160,128,ok?'#9fe39f':'#ff8a8a','center',9)}
     if(f%50<32)T(q.retry?'Press SPACE to try again':'Press SPACE to continue',160,150,'#fff','center');
   },
-  act(){if(P.retry){go('card');return}evi++;if(evi>=4)go('end');else go('card')}
+  act(){
+    if(mode==='prac'){
+      const q=pv,ok=P.s>=TH[q.k]&&!P.retry;
+      if(ok){if(ns[q.id]!==3){SKL[q.k]=Math.max(SKL[q.k],q.l);ns[q.id]=3;mot=Math.min(100,mot+20);bn='Lesson passed! '+KN[q.k]+' level '+SKL[q.k]}else{mot=Math.min(100,mot+5);bn='Nice practice!'}}
+      else{mot=Math.max(0,mot-5);bn='Not yet. Talk to your teacher to try again.'}
+      mode='main';save();go('world');return
+    }
+    if(P.retry){go('world');return}
+    evi++;mot=Math.min(100,mot+(perks.pass?25:10));save();
+    if(evi>=4)go('end');else{bn='Event cleared! Next: '+EV[evi].n;go('world')}
+  }
 };
 
 sc.lasso={
   init(){P={r:0,res:[],th:null,wait:0,msg:'',cx:-20,hit:0}},
   update(){
     if(!P.hit)P.cx+=1.2+P.r*.4;
-    if(P.th&&P.th.t<90){P.th.t++;if(P.th.t===16){const d=Math.abs(P.cx-150);if(d<=36){P.hit=1;P.msg='CAUGHT!';P.res.push(Math.round(65+35*(1-d/36)));beep(700,.2)}else{P.msg='Missed!';P.res.push(0);beep(150,.25,'sawtooth')}P.wait=70}}
+    if(P.th&&P.th.t<90){P.th.t++;if(P.th.t===16){const d=Math.abs(P.cx-150);if(d<=34+2*SKL.lasso){P.hit=1;P.msg='CAUGHT!';P.res.push(Math.round(65+35*(1-d/(34+2*SKL.lasso))));beep(700,.2)}else{P.msg='Missed!';P.res.push(0);beep(150,.25,'sawtooth')}P.wait=70}}
     if(!P.th&&P.cx>345){P.res.push(0);P.msg='Too slow!';P.wait=50;P.th={t:99}}
     if(P.wait&&--P.wait===0){
       if(P.res.length>=3){const s=Math.round(P.res.reduce((a,b)=>a+b,0)/3);finish(0,s,s>0?'The judges love that rope work!':'No calves caught. Keep practicing!');return}
@@ -229,7 +264,7 @@ sc.lasso={
     band([120,200,255],[220,240,255],0,100,8);R(0,100,W,80,'#d9a85a');R(0,98,W,3,'#b88540');
     for(let k=0;k<7;k++)R(k*52+8,70,4,32,'#8a5a2a');R(0,76,W,3,'#8a5a2a');R(0,88,W,3,'#8a5a2a');
     crowd(54,20,P.hit,0,W);
-    X.strokeStyle='rgba(255,255,255,.7)';X.lineWidth=1;X.setLineDash([3,3]);X.beginPath();X.ellipse(150,141,38,8,0,0,7);X.stroke();X.setLineDash([]);
+    X.strokeStyle='rgba(255,255,255,.7)';X.lineWidth=1;X.setLineDash([3,3]);X.beginPath();X.ellipse(150,141,36+2*SKL.lasso,8,0,0,7);X.stroke();X.setLineDash([]);
     T('ROPE HERE',150,150,'rgba(255,255,255,.8)','center',7);
     big(P.cx,136,.55,()=>{horse(0,0,P.cx*.4,'#e8e0d0');R(-4,-17,5,5,'#6b4a2b');R(6,-14,4,4,'#6b4a2b')});
     evan(272,148,-1,0);
@@ -243,7 +278,7 @@ sc.lasso={
 };
 
 sc.jump={
-  init(){P={y:0,vy:0,dist:0,sp:3,obs:[],nx:260,lives:5,inv:0,slow:0,hits:0,end:0}},
+  init(){P={y:0,vy:0,dist:0,sp:3,obs:[],nx:260,lives:5+SKL.jump,inv:0,slow:0,hits:0,end:0}},
   act(){if(P.end)return;if(P.y<=0){P.vy=6.8;beep(600,.1)}},
   draw(){
     if(!P.end){
@@ -279,7 +314,7 @@ sc.ride={
     P.t+=1/60;const d=(hold.r?1:0)-(hold.l?1:0);
     const push=(Math.sin(P.t*1.7+P.ph[0])*.6+Math.sin(P.t*3.1+P.ph[1])*.4)*P.force;
     if(--P.jolt<=0){P.v+=(Math.random()-.5)*.03*P.force;P.jolt=60+Math.random()*50}
-    P.v=(P.v+push*.0042+d*.005)*.95;P.p+=P.v;P.sum+=Math.abs(P.p);
+    P.v=(P.v+push*.0042+d*(.005+.0004*SKL.ride))*.95;P.p+=P.v;P.sum+=Math.abs(P.p);
     if(Math.abs(P.p)>1.25){P.fall={x:160+P.p*14,y:120,vx:P.p>0?2.5:-2.5,vy:-5};beep(120,.4,'sawtooth')}
     else if(P.t>=P.dur){const s=Math.round(70+30*(1-Math.min(1,P.sum/(P.dur*60)/.9)));finish(P.i,s,P.fin?'You beat the bull!':'You rode that bronc like a pro!')}
   },
@@ -328,23 +363,309 @@ sc.end={
       if(f%50<32)T('Press SPACE to play again',160,160,'#fff','center');
     }
   },
-  act(){if(P.ph===0){if(P.d.act()){P.ph=1;beep(600,.2)}}else if(P.ph===1)P.ph=2;else{evi=0;scores=[0,0,0,0];go('title')}}
+  act(){if(P.ph===0){if(P.d.act()){P.ph=1;beep(600,.2)}}else if(P.ph===1)P.ph=2;else{save();go('title')}}
 };
 
+const KN={lasso:'Lassoing',jump:'Jumping',ride:'Riding'},EVI={lasso:0,jump:1,ride:2};
+const DAY=9000;let bnT=0;
+const say=s=>{bn=s;bnT=220};
+const LK=(s,k,h,hs,hc)=>({shirt:s,skin:k,hat:h,hs,hc,vest:s});
+const LN={horseshoe:'lucky horseshoe',boot:'lost boot',coal:'lump of coal',egg:'egg',ore:'ore chunk',flower:'flower',cat:'lost kitten',lantern:'lost lantern',apple:'apple',nail:'nail',ticket:'ticket stub',tray:'pie tray',tonic:'tonic bottle',letter:'letter'};
+const LC={horseshoe:'#ddd',boot:'#7a4a1e',coal:'#222',egg:'#fff',ore:'#e0a030',flower:'#ff6ab0',cat:'#f39c12',lantern:'#ffd24a',apple:'#d33',nail:'#999',ticket:'#6cf'};
+const NP=[
+{id:'slim',nm:'Slim',g:1,r:2,x:150,y:138,col:'#f4a259',look:LK('#b0703a',SKN[1],'#222',0,'#222'),ask:"Rope work, huh? Fetch me a lucky horseshoe from the Red Quarry and I'll teach you to throw a loop.",thx:"Lucky as ever! Now watch close and catch yourself a calf. Lasso lesson one!",hi:"Keep that wrist loose, partner.",cr:{k:'horseshoe',n:1,g:3,r:0},tc:{k:'lasso',l:1}},
+{id:'pete',nm:'Pete',g:1,r:0,x:80,y:106,col:'#9fd',look:LK('#2a7a5a',SKN[0],'#e8e0d0',3,'#b5451b'),ask:"I lost my boot in Whispering Pines chasing a squirrel. Find it and I'll teach you a bigger loop!",thx:"My boot! Ha! Now, a wider loop for you. Lasso lesson two!",hi:"Squirrels. Always squirrels.",cr:{k:'boot',n:1,g:0,r:0},tc:{k:'lasso',l:2}},
+{id:'lou',nm:'Lou',g:3,r:2,x:110,y:128,col:'#ccc',look:LK('#555',SKN[2],'#222',0,'#1a1a1a'),ask:"Coal for the depot stove! Bring me 3 lumps from the Red Quarry and I'll show you a master's rope trick.",thx:"Warm at last! Time for lasso lesson three!",hi:"All aboard! ...for roping, that is.",cr:{k:'coal',n:3,g:3,r:0},tc:{k:'lasso',l:3}},
+{id:'gus',nm:'Gus',g:2,r:0,x:150,y:128,col:'#e8c75a',look:LK('#e8c75a',SKN[0],'#a33',1,'#e8c75a'),ask:"Hens at the Barn & Corral laid eggs everywhere! Bring me 3 and I'll teach you to jump like a jackrabbit.",thx:"Fresh eggs! Now hop to it. Jumping lesson one!",hi:"Mind the fences, youngster.",cr:{k:'egg',n:3,g:1,r:2},tc:{k:'jump',l:1}},
+{id:'jack',nm:'Jack',g:2,r:2,x:130,y:130,col:'#8cf',look:LK('#2980b9',SKN[3],'#222',3,'#1a1a1a'),ask:"Take this pie tray to Mabel at Market Row, would you? Then I'll teach you to hop higher.",thx:"Thank you kindly! Now, jumping lesson two!",hi:"Up and over!",dl:{k:'tray',to:'mabel',t:"Jack's pie tray! Bless him. Tell him thanks from me."},tc:{k:'jump',l:2}},
+{id:'mo',nm:'Mo',g:3,r:0,x:120,y:128,col:'#fa8',look:LK('#8a8a8a',SKN[2],'#e8e0d0',0,'#5a3a1a'),ask:"My pockets are empty. Dig up 2 ore chunks at the Train Depot and I'll teach you the highest jump.",thx:"Shiny! Jumping lesson three coming up!",hi:"Dust gets in everything out here.",cr:{k:'ore',n:2,g:3,r:2},tc:{k:'jump',l:3}},
+{id:'rosa',nm:'Rosa',g:0,r:2,x:150,y:126,col:'#f9a',look:LK('#e84393',SKN[1],null,1,'#1a1a1a'),ask:"Pick me 4 flowers by the Creek Bridge and I'll teach you to stay on a bucking horse!",thx:"Lovely! Now hold on tight. Riding lesson one!",hi:"Lean into the buck, never against it.",cr:{k:'flower',n:4,g:1,r:0},tc:{k:'ride',l:1}},
+{id:'ruth',nm:'Ruth',g:0,r:1,x:262,y:128,col:'#c9f',look:LK('#8e44ad',SKN[0],'#e8e0d0',4,'#e8c75a'),ask:"My kitten ran off into Whispering Pines! Bring her home and I'll teach you to ride harder broncs.",thx:"Whiskers! You're a hero. Riding lesson two!",hi:"Whiskers says hi.",cr:{k:'cat',n:1,g:0,r:0},tc:{k:'ride',l:2}},
+{id:'hattie',nm:'Hattie',g:0,r:0,x:150,y:130,col:'#ffd24a',look:LK('#f39c12',SKN[3],'#a33',2,'#1a1a1a'),ask:"I dropped my lantern in Sunny Meadow. Find it and I'll teach you to tame the wildest bull.",thx:"My lantern! Now for the hardest lesson: riding lesson three!",hi:"Bulls respect the brave.",cr:{k:'lantern',n:1,g:0,r:2},tc:{k:'ride',l:3}},
+{id:'mabel',nm:'Mabel',g:2,r:1,x:150,y:124,col:'#fd9',look:LK('#fff',SKN[0],null,4,'#b5451b'),ask:"My apple pie needs apples! Pick 3 at Windmill Farm and there's a slice in it for you.",thx:"Sweet as can be! Here, have a slice of pie.",hi:"Pie's still warm, dear!",cr:{k:'apple',n:3,g:2,r:0},pf:'pie',pt:"Pie perk: your motivation drains slower!"},
+{id:'doc',nm:'Doc',g:2,r:2,x:215,y:130,col:'#fff',look:LK('#fff',SKN[1],null,0,'#aaa'),ask:"Take this tonic to Gus at Windmill Farm. His back is aching again.",thx:"Thank you! Here, a lucky charm for you.",hi:"Stay lucky, kid.",dl:{k:'tonic',to:'gus',t:"Doc's tonic! Ahh. Tell him I said thanks."},pf:'luck',pt:"Luck perk: +5 to every rodeo event score!"},
+{id:'dot',nm:'Dot',g:1,r:1,x:110,y:112,col:'#aef',look:LK('#2ac',SKN[2],null,1,'#1a1a1a'),ask:"Could you deliver this letter to Bea at the Rodeo Arena for me?",thx:"You're a star! Here, a map of the whole town.",hi:"Lost again? Check your map.",dl:{k:'letter',to:'bea',t:"A letter from Dot! Tell her thanks."},pf:'map',pt:"Map perk: a minimap shows where you are!"},
+{id:'tom',nm:'Tom',g:0,r:1,x:170,y:126,col:'#f88',look:LK('#555',SKN[3],'#222',3,'#1a1a1a'),ask:"I need 3 nails from the Red Quarry for my horseshoes. Help me and I'll make you boots.",thx:"Perfect! Here are fast boots for the road.",hi:"Clang clang clang!",cr:{k:'nail',n:3,g:3,r:0},pf:'boots',pt:"Boots perk: you walk faster!"},
+{id:'bea',nm:'Bea',g:3,r:1,x:190,y:128,col:'#fc6',look:LK('#c0392b',SKN[0],null,4,'#5a3a1a'),ask:"I lost 2 ticket stubs at the Train Depot. Find them and you get a rodeo pass.",thx:"Here's your VIP pass!",hi:"Enjoy the show!",cr:{k:'ticket',n:2,g:3,r:2},pf:'pass',pt:"Pass perk: finishing an event gives +25 motivation!"}
+];
+const npc=id=>NP.find(n=>n.id===id);
+const GRP={lasso:['slim','pete','lou'].map(npc),jump:['gus','jack','mo'].map(npc),ride:['rosa','ruth','hattie'].map(npc)};
+const REQ=[{lasso:1},{jump:1},{ride:1},{lasso:2,jump:2,ride:2}];
+const SC=[
+{nm:'Whispering Pines',sky:[[120,170,150],[190,220,180]],gr:'#3e7d3a',pr:[['tree',14,96],['tree',44,90],['tree',84,98],['tree',126,92],['tree',176,96],['tree',214,90],['tree',250,98],['tree',292,92],['tree',20,150],['tree',60,164],['tree',100,158],['tree',210,160],['tree',250,150],['tree',296,160],['tree',180,166],['flowers',60,116,40,16]]},
+{nm:'Creek Bridge',sky:[[130,190,230],[220,240,255]],gr:'#5a9e45',pr:[['water',130,62,40,118],['bridge',124,116,52,24],['flowers',190,120,60,30],['flowers',30,130,50,24],['tree',30,96],['tree',60,150],['tree',240,98],['tree',280,150],['tree',300,110]]},
+{nm:'Windmill Farm',sky:[[140,200,240],[250,240,200]],gr:'#9db84a',pr:[['path',0,136,320,10,'#c8a864'],['mill',210,112],['fence',20,152,100],['fence',210,164,90],['box',250,136,16,12,'#e0c050','#f2da70'],['box',30,118,16,12,'#e0c050','#f2da70'],['tree',24,96],['tree',60,92],['tree',292,96]]},
+{nm:'Red Quarry',sky:[[200,150,120],[240,200,150]],gr:'#b0714a',pr:[['box',20,106,22,14,'#8a8a8a','#b0b0b0'],['box',60,100,28,18,'#8a8a8a','#b0b0b0'],['box',200,102,26,16,'#8a8a8a','#b0b0b0'],['box',250,114,22,14,'#8a8a8a','#b0b0b0'],['box',276,160,24,14,'#8a8a8a','#b0b0b0'],['box',30,164,26,12,'#8a8a8a','#b0b0b0'],['box',215,168,20,10,'#8a8a8a','#b0b0b0']]},
+{nm:'Home Street',sky:[[130,190,240],[220,235,255]],gr:'#7fb257',pr:[['path',0,118,320,16,'#d8b878'],['house',30,108,60,36,'#c98f4f','#7a2e1e','Home'],['house',230,104,60,36,'#cfd8e0','#3a5a7a','Ruth'],['box',150,106,44,18,'#555','#777','Smithy'],['fence',96,168,50],['tree',305,96]]},
+{nm:'Town Square',sky:[[130,190,240],[220,235,255]],gr:'#c9b58a',pr:[['path',0,126,320,12,'#b8a47a'],['path',140,62,40,118,'#b8a47a'],['house',20,106,70,34,'#e0c9a0','#a33','Post Office'],['house',236,106,70,34,'#d8c0e0','#5a3a7a','Library'],['box',148,116,24,16,'#777','#aaa','Well'],['box',190,152,28,8,'#7a4a1e','#a67c3a'],['tree',60,164],['tree',270,164]]},
+{nm:'Market Row',sky:[[250,200,150],[255,235,190]],gr:'#b8a070',pr:[['path',0,134,320,14,'#d8c898'],['box',20,112,40,20,'#d9443a','#fff','Fruit'],['box',80,112,40,20,'#2980b9','#fff','Fish'],['box',140,112,40,20,'#27ae60','#fff','Pies'],['box',200,112,40,20,'#f39c12','#fff','Hats'],['box',260,112,40,20,'#8e44ad','#fff','Toys'],['box',30,152,12,14,'#8b5a2b','#a67c3a'],['box',280,152,12,14,'#8b5a2b','#a67c3a']]},
+{nm:'Rodeo Arena',sky:[[255,190,120],[255,230,170]],gr:'#c9a066',pr:[['box',20,102,280,24,'#7a4a1e','#a67c3a','Stands'],['box',150,112,40,16,'#c0392b','#e74c3c','Tickets'],['gate',262,142],['fence',20,166,170]]},
+{nm:'Sunny Meadow',sky:[[120,190,250],[210,240,255]],gr:'#6cc04a',pr:[['flowers',30,110,60,30],['flowers',200,120,70,40],['flowers',100,150,60,20],['tree',20,96],['tree',292,100],['tree',40,164],['tree',280,160]]},
+{nm:'Barn & Corral',sky:[[140,190,230],[230,240,250]],gr:'#8cae5a',pr:[['house',30,112,80,50,'#b03a2e','#7a1e1e','Barn'],['fence',190,100,100],['fence',190,152,100],['box',140,166,18,12,'#e0c050','#f2da70'],['box',120,104,16,12,'#e0c050','#f2da70']]},
+{nm:'Saloon Street',sky:[[240,180,120],[255,225,170]],gr:'#c9a066',pr:[['house',20,112,90,50,'#8b5a2b','#4a2c12','Saloon'],['house',196,108,84,40,'#e8e8e8','#c0392b','Doctor'],['box',250,152,30,8,'#6b4a2a','#3a8fd9'],['box',120,160,12,14,'#8b5a2b','#a67c3a']]},
+{nm:'Train Depot',sky:[[170,190,210],[230,230,220]],gr:'#a09070',pr:[['tracks',0,138,320,12],['box',20,146,110,28,'#2c3e50','#e74c3c','Train'],['house',200,112,90,44,'#d9c9a0','#5a3a1a','Depot']]}
+];
+const HOME_SOL=[[24,106,64,24],[222,98,52,10]];
+function psol(p){switch(p[0]){case'tree':return[p[1]-4,p[2]-5,8,5];case'house':return[p[1],p[2]-8,p[3],8];case'box':{const h=Math.min(p[4],8);return[p[1],p[2]-h,p[3],h]}case'fence':return[p[1],p[2]-3,p[3],3];case'mill':return[p[1]-8,p[2]-8,16,8];case'water':return[p[1],p[2],p[3],p[4]]}return null}
+const ov=(x,y,s)=>x-4<s[0]+s[2]&&x+4>s[0]&&y-3<s[1]+s[3]&&y>s[1];
+function free(x,y,g,r,pl){
+  if(g==null){g=loc.g;r=loc.r}
+  if(loc.home&&pl)return x>=18&&x<=302&&y>=98&&y<=172&&!HOME_SOL.some(s=>ov(x,y,s));
+  const S=SC[r*4+g];
+  for(const p of S.pr)if(p[0]==='bridge'&&x>=p[1]&&x<=p[1]+p[3]&&y>=p[2]&&y<=p[2]+p[4])return true;
+  for(const p of S.pr){const s=psol(p);if(s&&ov(x,y,s))return false}
+  if(pl)for(const n of NP)if(n.g===g&&n.r===r&&Math.abs(x-n.x)<7&&Math.abs(y-n.y)<4)return false;
+  return true;
+}
+function fix(){
+  if(free(loc.x,loc.y,loc.g,loc.r,1))return;
+  for(let rad=2;rad<160;rad+=2)for(let a=0;a<20;a++){const x=loc.x+Math.cos(a*.314)*rad,y=loc.y+Math.sin(a*.314)*rad;if(x>6&&x<314&&y>84&&y<172&&free(x,y,loc.g,loc.r,1)){loc.x=x;loc.y=y;return}}
+}
+function spawnLoot(id,k,n,g,r){
+  for(let i=0;i<n;i++)for(let t=0;t<300;t++){
+    const x=14+Math.random()*292,y=90+Math.random()*78;
+    if(free(x,y,g,r,1)&&!NP.some(o=>o.g===g&&o.r===r&&Math.hypot(o.x-x,o.y-y)<18)&&!loot.some(l=>l.g===g&&l.r===r&&Math.hypot(l.x-x,l.y-y)<14)){loot.push({g,r,x,y,k,id});break}
+  }
+}
+function say2(l,af){P.d=new Dlg(l);P.af=af||null}
+const sp=(n,t)=>({w:n.nm,c:n.col,t});
+const LAUGH=["Ha! A rodeo champion? You're about knee high to a calf!","Haha! Sure, kid. And I'm the Queen of Sheba.","Ha ha! Little cowboy, go play in the sandbox!","Bwahaha! You couldn't rope a rocking horse!","Ha ha ha! Nobody beats Buck Boomer, kid!"];
+function startChore(n){
+  if(n.cr){const c=n.cr;spawnLoot(n.id,c.k,c.n-(inv[c.k]||0),c.g,c.r);say('New job: find '+c.n+' '+LN[c.k]+' at '+SC[c.r*4+c.g].nm)}
+  else{inv[n.dl.k]=1;say('Got '+LN[n.dl.k]+'. Take it to '+npc(n.dl.to).nm)}
+}
+function startLesson(n){mode='prac';pv={k:n.tc.k,l:n.tc.l,id:n.id};go(n.tc.k,EVI[n.tc.k])}
+function doneChore(n){
+  rep++;mot=Math.min(100,mot+15);const L=[sp(n,n.thx)];
+  if(n.pf){perks[n.pf]=1;ns[n.id]=3;L.push({t:n.pt,c:'#9fe39f'});say2(L,()=>{say(n.pt);save()})}
+  else{ns[n.id]=2;say2(L,()=>startLesson(n))}
+}
+function talk(n){
+  const s=ns[n.id]||0;
+  const dn=NP.find(o=>o.dl&&o.dl.to===n.id&&ns[o.id]===1&&inv[o.dl.k]>0);
+  if(dn){inv[dn.dl.k]=0;dv[dn.id]=1;say2([sp(n,dn.dl.t)],()=>say('Delivered! Go back to '+dn.nm));return}
+  if(s===0){
+    const t=n.tc;
+    if(t&&t.l>1&&SKL[t.k]<t.l-1){say2([sp(n,"I only teach folks who know the basics. Go see "+GRP[t.k][t.l-2].nm+" first.")]);return}
+    const L=[];
+    if(rep<3){L.push(sp(n,LAUGH[(n.nm.length+day+rep)%5]));L.push({t:"Everyone laughs at you, but you stay brave.",c:'#aaa'})}
+    else L.push(sp(n,"Heard you've been helping folks around town. Maybe you can help me too."));
+    L.push(sp(n,n.ask));
+    const lf=rep<3;
+    say2(L,()=>{if(lf)mot=Math.max(0,mot-6);ns[n.id]=1;startChore(n);save()});
+  }else if(s===1){
+    if(n.cr){
+      const c=n.cr,have=inv[c.k]||0;
+      if(have>=c.n){inv[c.k]-=c.n;doneChore(n)}
+      else{
+        const need=c.n-have-loot.filter(l=>l.id===n.id).length;if(need>0)spawnLoot(n.id,c.k,need,c.g,c.r);
+        say2([sp(n,"Still need "+(c.n-have)+" "+LN[c.k]+". Try "+SC[c.r*4+c.g].nm+".")]);
+      }
+    }else if(dv[n.id])doneChore(n);
+    else say2([sp(n,"Take that "+LN[n.dl.k]+" to "+npc(n.dl.to).nm+" for me, please.")]);
+  }else if(s===2)say2([sp(n,"Ready to try again? Show me what you've got!")],()=>startLesson(n));
+  else say2([sp(n,n.hi)]);
+}
+function enterGate(){
+  if(evi>=4){say2([{w:'Gatekeeper',c:'#f4a259',t:"You're already the champion! Go celebrate."}]);return}
+  const q=REQ[evi],miss=Object.keys(q).filter(k=>SKL[k]<q[k]);
+  if(!miss.length)say2([{w:'Announcer',c:'#f4a259',t:"Next up: "+EV[evi].n+"! Good luck, "+NAME+"!"}],()=>{mode='main';go('card')});
+  else say2([{w:'Gatekeeper',c:'#f4a259',t:"You're not ready for "+EV[evi].n+". Learn "+miss.map(k=>KN[k]+' level '+q[k]).join(' and ')+" from the townsfolk first."}]);
+}
+function nearest(){
+  let b=null,bd=26;
+  const c=(x,y,lbl,fn)=>{const d=Math.hypot(x-loc.x,(y-loc.y)*1.4);if(d<bd){bd=d;b={lbl,fn}}};
+  if(loc.home){
+    c(56,134,'Sleep in bed',()=>go('sleep',0));
+    c(248,118,'Watch rodeo on TV',()=>go('tvagain',{}));
+    c(160,170,'Go outside',()=>{loc.home=0;loc.x=60;loc.y=112})
+  }else{
+    for(const n of NP)if(n.g===loc.g&&n.r===loc.r)c(n.x,n.y,'Talk to '+n.nm,()=>talk(n));
+    if(loc.g===0&&loc.r===1){c(60,112,'Enter home',()=>{loc.home=1;loc.x=160;loc.y=150});c(122,152,'Pet Dusty',()=>{if(!seen['p'+day]){seen['p'+day]=1;mot=Math.min(100,mot+5);say2([{t:"Dusty nuzzles you. +5 motivation."}])}else say2([{t:"Dusty nickers happily."}])})}
+    if(loc.g===3&&loc.r===1)c(262,142,'Enter the rodeo',enterGate);
+  }
+  return b;
+}
+function drawHome(){
+  R(0,0,W,96,'#8a6a45');for(let k=0;k<W;k+=16)R(k,0,1,96,'#7a5a38');
+  R(0,96,W,84,'#a67c3a');for(let k=100;k<W*2;k+=14)R(0,k,W,1,'#8a6428');
+  R(118,26,52,40,'#5a3a22');R(121,29,46,34,'#9fd0ff');R(143,29,2,34,'#5a3a22');R(121,45,46,2,'#5a3a22');
+  R(24,106,64,24,'#e8e0d0');R(24,106,64,10,'#d9443a');R(24,106,16,24,'#fff');R(24,126,64,4,'#7a4a1e');
+  R(222,98,52,10,'#222');R(225,86,46,22,'#222');R(228,89,40,16,f%30<15?'#6ec6ff':'#8fd6ff');R(222,108,52,3,'#5a3a22');
+  R(100,134,110,30,'#a33');R(104,138,102,22,'#c55');
+  R(140,168,40,12,'#4a2c12');T('Door',160,170,'#ffd9a0','center',7);
+}
+function drawEnt(list){list.sort((a,b)=>a.y-b.y).forEach(e=>e.fn())}
+function drawOut(){
+  const S=SC[loc.r*4+loc.g];
+  band(S.sky[0],S.sky[1],0,62,8);
+  for(let i=0;i<5;i++)R(i*70-(f>>3)%70+30,14+i%2*8,28,6,'rgba(255,255,255,.7)');
+  for(let i=0;i<8;i++)R(i*44-10,50,50,14,'rgba(50,80,50,.45)');
+  R(0,62,W,118,S.gr);R(0,62,W,3,'rgba(0,0,0,.15)');
+  S.pr.forEach(p=>{const[t,x,y,w,h,c]=p;
+    if(t==='water'){R(x,y,w,h,'#3a8fd9');for(let k=0;k<h;k+=10)R(x+4+(k+(f>>3))%20,y+k,10,1,'#9fd0ff')}
+    else if(t==='bridge'){R(x,y,w,h,'#a0702f');for(let k=0;k<w;k+=6)R(x+k,y,1,h,'#7a4a1e')}
+    else if(t==='path')R(x,y,w,h,c);
+    else if(t==='flowers'){R(x,y,w,h,'rgba(30,120,30,.35)');for(let k=0;k<w*h/40;k++){const fx=x+(k*37)%w,fy=y+(k*53)%h;R(fx,fy,2,2,['#ff6ab0','#ffd24a','#fff','#c9f'][k%4])}}
+    else if(t==='tracks'){R(x,y,w,h,'#6b5a4a');for(let k=0;k<w;k+=8)R(x+k,y,3,h,'#4a3a2a');R(x,y+2,w,1,'#bbb');R(x,y+h-3,w,1,'#bbb')}});
+  const E=[];
+  S.pr.forEach(p=>{const[t,x,y,w,h,c1,c2,lb]=p;
+    if(t==='tree')E.push({y,fn:()=>{R(x-1,y-6,3,6,'#5a3a1a');R(x-6,y-17,12,8,'#2e7d32');R(x-4,y-21,8,5,'#388e3c')}});
+    else if(t==='house')E.push({y,fn:()=>{R(x,y-h,w,h,c1);R(x-3,y-h-8,w+6,8,c2);R(x+w/2-4,y-12,8,12,'#4a2c12');R(x+5,y-h+8,8,8,'#cfe8ff');R(x+w-13,y-h+8,8,8,'#cfe8ff');if(lb)T(lb,x+w/2,y-h-18,'#fff','center',7)}});
+    else if(t==='box')E.push({y,fn:()=>{R(x,y-h,w,h,c1);R(x,y-h,w,2,c2);if(p[7])T(p[7],x+w/2,y-h-9,'#fff','center',7)}});
+    else if(t==='fence')E.push({y,fn:()=>{R(x,y-6,w,2,'#a67c3a');for(let k=0;k<=w;k+=10)R(x+k,y-8,2,8,'#a67c3a')}});
+    else if(t==='mill')E.push({y,fn:()=>{R(x-8,y-30,16,30,'#e8e0d0');R(x-10,y-36,20,7,'#a33');const a=f/30;X.strokeStyle='#7a4a1e';X.lineWidth=2;for(let k=0;k<4;k++){X.beginPath();X.moveTo(x,y-30);X.lineTo(x+Math.cos(a+k*1.57)*22,y-30+Math.sin(a+k*1.57)*22);X.stroke()}}});
+    else if(t==='gate')E.push({y,fn:()=>{R(x-22,y-40,4,40,'#7a4a1e');R(x+18,y-40,4,40,'#7a4a1e');R(x-26,y-46,52,8,'#a33');T('RODEO',x,y-45,'#ffd24a','center',7)}})});
+  NP.filter(n=>n.g===loc.g&&n.r===loc.r).forEach(n=>E.push({y:n.y,fn:()=>{evan(n.x,n.y,loc.x<n.x?-1:1,0,n.look);const s=ns[n.id]||0;T(n.nm,n.x,n.y-36,n.col,'center',7);if(s===0||(s===1&&((n.cr&&(inv[n.cr.k]||0)>=n.cr.n)||dv[n.id])))if(f%40<28)T('!',n.x,n.y-46,'#ffd24a','center',10)}}));
+  loot.filter(l=>l.g===loc.g&&l.r===loc.r).forEach(l=>E.push({y:l.y,fn:()=>{const c=LC[l.k]||'#fff';R(l.x-3,l.y-5,6,5,c);R(l.x-1,l.y-3,2,2,'#000');if(f%30<15)R(l.x-6,l.y-9,2,2,'#fff'),R(l.x+4,l.y-8,2,2,'#fff')}}));
+  if(loc.g===0&&loc.r===1)E.push({y:152,fn:()=>horse(122,152,Math.sin(f/40)*.05,'#8b5a2b')});
+  E.push({y:loc.y,fn:()=>evan(loc.x,loc.y,P.face||1,P.mv,ch)});
+  drawEnt(E);
+  const k=dt/DAY;if(k>.6){X.globalAlpha=Math.min(.55,(k-.6)*1.4);R(0,0,W,H,'#0a0a40');X.globalAlpha=1}
+}
+function drawJournal(){
+  R(8,16,304,152,'rgba(0,0,0,.88)');
+  T('JOURNAL - '+NAME+', Day '+day,160,20,'#ffd24a','center',9);
+  T('Lasso '+SKL.lasso+'/3   Jump '+SKL.jump+'/3   Ride '+SKL.ride+'/3',160,34,'#fff','center');
+  T('Helped: '+rep+' people   Events cleared: '+evi+'/4',160,45,'#9fe39f','center');
+  const pk=Object.keys(perks).filter(k=>perks[k]);T('Perks: '+(pk.length?pk.join(', '):'none yet'),160,56,'#fff3d6','center');
+  if(evi<4){const q=REQ[evi];T('Next event: '+EV[evi].n+' (needs '+Object.keys(q).map(k=>KN[k]+' '+q[k]).join(', ')+')',160,67,'#f4a259','center',7)}
+  T('Jobs:',16,80,'#ffd24a');let y=91;
+  NP.filter(n=>ns[n.id]===1).slice(0,7).forEach(n=>{T(n.nm+': '+(n.cr?'find '+n.cr.n+' '+LN[n.cr.k]+' ('+SC[n.cr.r*4+n.cr.g].nm+')':'deliver '+LN[n.dl.k]+' to '+npc(n.dl.to).nm),16,y,'#fff',null,7);y+=10});
+  if(y===91)T('None. Talk to the townsfolk!',16,y,'#aaa');
+  T('Press J to close',160,157,'#aaa','center',7);
+}
+sc.world={
+  walk:true,
+  init(){bnT=bn?220:0;P={face:1,mv:0};if(!intro)say2([{t:"Evan rides into Maple Hollow, a sleepy town with a big rodeo arena."},{t:"Grandpa's old cabin on Home Street is yours now. Dusty can sleep outside."},{t:"Walk with WASD or arrows. Press SPACE near a person or door. Help folks and they will teach you! J = journal."},{t:"Careful: your motivation drains as you walk. At zero you go home to watch more rodeo on TV. Sleep in your bed for a new day."}],()=>{intro=1;save()});fix()},
+  jkey(){if(!P.d)P.jr=!P.jr},
+  act(){
+    if(P.jr){P.jr=0;return}
+    if(P.d){if(P.d.act()){const a=P.af;P.d=null;P.af=null;beep(300,.1);a&&a()}else beep(520,.04);return}
+    const n=nearest();if(n)n.fn()
+  },
+  draw(){
+    if(!P.d&&!P.jr)this.update();
+    if(cur!==this)return;
+    if(loc.home)drawHome();else drawOut();
+    if(loc.home){evan(loc.x,loc.y,P.face||1,P.mv,ch);const k=dt/DAY;if(k>.6){X.globalAlpha=.3;R(0,0,W,H,'#0a0a40');X.globalAlpha=1}}
+    R(0,0,W,14,'rgba(0,0,0,.5)');
+    T('Day '+day,4,3,'#ffd24a');R(44,4,60,6,'#333');R(44,4,60*Math.max(0,mot)/100,6,mot<25?'#e74c3c':'#4caf50');
+    T(loc.home?'Home (Grandpa\'s cabin)':SC[loc.r*4+loc.g].nm,160,3,'#fff','center');
+    T('Helped '+rep,316,3,'#9fe39f','right');
+    if(perks.map&&!loc.home)for(let r=0;r<3;r++)for(let g=0;g<4;g++)R(276+g*10,17+r*7,9,6,g===loc.g&&r===loc.r?'#ffd24a':'rgba(255,255,255,.35)');
+    if(bn&&bnT>0&&!P.d){bnT--;R(20,150,280,14,'rgba(0,0,0,.7)');T(bn,160,153,'#fff','center')}
+    if(!P.d&&!P.jr){const n=nearest();if(n){R(70,166,180,12,'rgba(0,0,0,.6)');T('SPACE: '+n.lbl,160,168,'#ffd24a','center')}}
+    if(P.d)P.d.draw();
+    if(P.jr)drawJournal();
+  },
+  update(){
+    dt++;mot-=perks.pie?.011:.016;
+    if(!seen['n'+day]&&dt>=DAY*.75){seen['n'+day]=1;say('It is getting late. Head home to sleep!')}
+    if(f%300===0)save();
+    if(mot<=0){mot=0;save();go('tvagain',{col:1});return}
+    if(dt>=DAY){go('sleep',1);return}
+    for(let i=loot.length-1;i>=0;i--){const l=loot[i];if(!loc.home&&l.g===loc.g&&l.r===loc.r&&Math.hypot(l.x-loc.x,l.y-loc.y)<10){loot.splice(i,1);inv[l.k]=(inv[l.k]||0)+1;beep(880,.1);const n=npc(l.id),c=n.cr;say('Found '+LN[l.k]+' ('+Math.min(inv[l.k],c.n)+'/'+c.n+')')}}
+    const dx=hold.r-hold.l,dy=hold.d-hold.u,spd=perks.boots?1.7:1.2;P.mv=dx||dy?1:0;
+    if(dx)P.face=dx;
+    if(!P.mv)return;
+    const nx=loc.x+dx*spd,ny=loc.y+dy*spd;
+    if(loc.home){if(free(nx,loc.y,0,0,1))loc.x=nx;if(free(loc.x,ny,0,0,1))loc.y=ny;return}
+    if(nx<3){if(loc.g>0){loc.g--;loc.x=312;fix()}}
+    else if(nx>317){if(loc.g<3){loc.g++;loc.x=8;fix()}}
+    else if(free(nx,loc.y,loc.g,loc.r,1))loc.x=nx;
+    if(ny<80){if(loc.r>0){loc.r--;loc.y=170;fix()}}
+    else if(ny>174){if(loc.r<2){loc.r++;loc.y=84;fix()}}
+    else if(free(loc.x,ny,loc.g,loc.r,1))loc.y=ny;
+  }
+};
+sc.create={
+  typing(){return P.r===0},
+  key(k){if(k==='Backspace')NAME=NAME.slice(0,-1);else if(NAME.length<10)NAME+=k},
+  navy(d){P.r=(P.r+d+7)%7},
+  nav(d){const r=P.r;if(r<1||r>5)return;const L=[HS.length,HC.length,SKN.length,SHT.length,HAT.length][r-1];ci[r-1]=(ci[r-1]+d+L)%L;applyCh()},
+  init(){P={r:0}},
+  draw(){
+    band([255,200,130],[255,235,180],0,180,12);
+    R(0,120,W,60,'#c98f4f');
+    T('CREATE YOUR COWBOY',160,6,'#4a2c12','center',12);
+    big(66,128,4,()=>evan(0,0,1,0,ch));
+    const rows=['Name','Hair','Hair colour','Skin','Shirt','Hat','START!'];
+    const val=[NAME+(f%40<20?'_':''),HS[ci[0]],0,0,0,0,''];
+    rows.forEach((n,k)=>{
+      const y=26+k*20;if(P.r===k)R(124,y-3,190,16,'#4a2c12');
+      T(n,132,y,P.r===k?'#ffd24a':'#4a2c12');
+      const sw=[null,null,HC[ci[1]],SKN[ci[2]],SHT[ci[3]],HAT[ci[4]]||'#999'][k];
+      if(k===6)T('Press SPACE to begin',210,y,'#fff');
+      else if(sw)R(214,y,24,10,sw),k===5&&!HAT[ci[4]]&&T('None',226,y+1,'#222','center',7);
+      else T(val[k],214,y,'#fff');
+      if(k>0&&k<6&&P.r===k)T('◀  ▶',290,y,'#ffd24a','center');
+    });
+    T('Type your name, then use UP/DOWN and LEFT/RIGHT',160,166,'#4a2c12','center');
+  },
+  act(){
+    if(P.r===0){if(!NAME.trim())NAME='Evan';if(P.tap){const s=prompt('What is your name?',NAME);if(s&&s.trim())NAME=s.trim().slice(0,10)}P.r=1}
+    else if(P.r<6)P.r++;
+    else{if(!NAME.trim())NAME='Evan';go('tv')}
+  }
+};
+function homeSpawn(){loc={g:0,r:1,x:120,y:150,home:1}}
+sc.sleep={
+  init(a){P={t:0,f:0,d:new Dlg(a?[{t:"It is getting dark. Dusty trots over and carries you home."},{t:"You tumble into bed. Zzz..."}]:[{t:"You crawl into bed. Zzz..."}])}},
+  draw(){
+    drawHome();R(30,108,52,14,'#d9443a');evan(70,118,1,0,ch);
+    if(P.f){P.t++;X.globalAlpha=Math.min(1,P.t/60);R(0,0,W,H,'#000');X.globalAlpha=1;T('Zzz...',160,80,'#9cf','center',14);
+      if(P.t>110){day++;dt=0;mot=100;homeSpawn();bn='Good morning! Day '+day+' begins. Motivation restored.';save();go('world');return}}
+    else{R(0,0,W,H,'rgba(0,0,40,.35)');P.d.draw()}
+  },
+  act(){if(!P.f&&P.d.act())P.f=1}
+};
+function tvRoom(lf){
+  R(0,0,W,98,'#8a6a45');for(let k=0;k<W;k+=16)R(k,0,1,98,'#7a5a38');
+  R(0,96,W,30,'#5a3a22');R(40,106,130,16,'#a33');R(44,109,122,10,'#c55');
+  R(6,28,26,70,'#3b2a18');R(8,30,22,66,'#4b3620');
+  R(196,22,106,70,'#222');R(200,26,98,58,'#6ec6ff');R(206,86,86,6,'#333');R(215,92,68,3,'#333');R(200,60,98,24,'#c9a066');
+  crowd(66,12,lf,200,298);big(249,76,1.6,()=>evan(0,0,1,0,BUCK));R(226,56,3,4,'#ffd24a');R(224,52,7,4,'#ffd24a');
+  if(lf&&f%20<12)T('HA HA HA!',250,28,'#fff','center',9);
+}
+sc.tvagain={
+  init(a){
+    const g=SKL.lasso+SKL.jump+SKL.ride+evi,B=t=>({w:'TV: Buck Boomer',t}),C=t=>({w:'The Crowd',c:'#9f9',t});
+    let L,mood;
+    if(g<2){mood=1;L=[B("Nobody can beat me! Especially not a little boy named Evan! Ha ha!"),C("HA HA HA HA HA!"),{t:"That stings. But it also lights a fire in you. You jump up, ready to try again!"}]}
+    else if(g<5){mood=0;L=[B("I hear a little cowboy has been practicing around Maple Hollow. Cute."),C("Heh heh heh..."),{t:"They are laughing less than before. You grin and head out to practice."}]}
+    else if(g<9){mood=0;L=[B("A kid named Evan is the talk of the town. I might have to respect that."),C("Ooooh!"),{t:"Respect from Buck Boomer! You feel brave again."}]}
+    else{mood=2;L=[B("Little Evan is the talk of the whole West. Folks say he can beat me!"),C("EVAN! EVAN! EVAN!"),{t:"The whole crowd is cheering for you. You feel unstoppable!"}]}
+    P={d:new Dlg(L),col:a&&a.col,mood,x:100}
+  },
+  draw(){tvRoom((P.mood===1||P.mood===2)&&P.d.i>=1);sit(P.x,118);P.d.draw()},
+  act(){if(P.d.act()){mot=100;watched++;if(P.col)homeSpawn();else{loc.home=1;loc.x=160;loc.y=150}bn='You feel motivated again!';save();go('world')}else beep(520,.04)}
+};
 function act(){cur.act&&cur.act()}
 function nav(d){cur.nav&&cur.nav(d)}
+function vert(d){if(cur.walk){if(d<0)hold.u=1;else hold.d=1}else if(cur.navy)cur.navy(d);else if(d<0)act()}
 addEventListener('keydown',e=>{
   const k=e.key;
-  if(k===' '||k==='Enter'||k==='ArrowUp'||k==='w'||k==='W'){e.preventDefault();if(!e.repeat)act()}
-  else if(k==='ArrowLeft'||k==='a'||k==='A'){e.preventDefault();if(!hold.l)nav(-1);hold.l=1}
-  else if(k==='ArrowRight'||k==='d'||k==='D'){e.preventDefault();if(!hold.r)nav(1);hold.r=1}
+  if(cur.typing&&cur.typing()){
+    if(k==='Backspace'||(k.length===1&&/[A-Za-z0-9 ]/.test(k))){e.preventDefault();cur.key(k);return}
+    if(k==='Enter'){e.preventDefault();cur.act();return}
+  }
+  const up=k==='ArrowUp'||k==='w'||k==='W',dn=k==='ArrowDown'||k==='s'||k==='S',lf=k==='ArrowLeft'||k==='a'||k==='A',rt=k==='ArrowRight'||k==='d'||k==='D';
+  if(k==='j'||k==='J'){if(cur.jkey)cur.jkey();return}
+  if(k===' '||k==='Enter'){e.preventDefault();if(!e.repeat)act()}
+  else if(up){e.preventDefault();if(cur.walk)hold.u=1;else if(!e.repeat)vert(-1)}
+  else if(dn){e.preventDefault();if(cur.walk)hold.d=1;else if(!e.repeat)vert(1)}
+  else if(lf){e.preventDefault();if(!hold.l)nav(-1);hold.l=1}
+  else if(rt){e.preventDefault();if(!hold.r)nav(1);hold.r=1}
 });
-addEventListener('keyup',e=>{const k=e.key;if(k==='ArrowLeft'||k==='a'||k==='A')hold.l=0;if(k==='ArrowRight'||k==='d'||k==='D')hold.r=0});
-cv.addEventListener('pointerdown',e=>{e.preventDefault();act()});
+addEventListener('keyup',e=>{const k=e.key;
+  if(k==='ArrowLeft'||k==='a'||k==='A')hold.l=0;if(k==='ArrowRight'||k==='d'||k==='D')hold.r=0;
+  if(k==='ArrowUp'||k==='w'||k==='W')hold.u=0;if(k==='ArrowDown'||k==='s'||k==='S')hold.d=0});
+cv.addEventListener('pointerdown',e=>{e.preventDefault();if(cur===sc.create)P.tap=1;act()});
 const bind=(id,fn,up)=>{const b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();fn()});['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t,up||(()=>{})))};
 bind('ba',act);bind('bl',()=>{hold.l=1;nav(-1)},()=>hold.l=0);bind('br',()=>{hold.r=1;nav(1)},()=>hold.r=0);
-window.__evan={go,hold,act,get P(){return P},get cur(){return cur},get scores(){return scores}};
-function loop(){f++;cur.draw();requestAnimationFrame(loop)}
+bind('bu',()=>vert(-1),()=>hold.u=0);bind('bd',()=>vert(1),()=>hold.d=0);bind('bj',()=>{if(cur.jkey)cur.jkey()});
+window.__evan={go,hold,act,ev:c=>eval(c),get P(){return P},get cur(){return cur},get scores(){return scores}};function loop(){f++;cur.draw();requestAnimationFrame(loop)}
 go('title');loop();
 })();
 </script>
