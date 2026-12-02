@@ -182,9 +182,9 @@ sc.leave={
 
 const EV=[
   {n:'Calf Roping',w:'Dusty Gulch Rodeo',d:'Throw your lasso so the loop lands on the calf. Lead the calf!',k:'SPACE = throw'},
-  {n:'Fence Dash',w:'Sagebrush Speedway',d:'Gallop Dusty over fences, barrels and hay. Three bumps and you are out.',k:'SPACE = jump'},
-  {n:'Bronc Riding',w:'Cactus Creek Roundup',d:'Stay on the bucking bronc for 10 seconds. Lean against the bucking.',k:'A / D = lean'},
-  {n:'THE BIG FINAL: Bull Ride',w:'Big Sky Rodeo vs Buck Boomer',d:'Ride Thunder the bull for 14 seconds. Show Buck what a little boy can do!',k:'A / D = lean'}
+  {n:'Fence Dash',w:'Sagebrush Speedway',d:'Gallop Dusty over fences, barrels and hay. Five bumps and you are out.',k:'SPACE = jump'},
+  {n:'Bronc Riding',w:'Cactus Creek Roundup',d:'Stay on the bucking bronc for 8 seconds. Lean against the bucking.',k:'A / D = lean'},
+  {n:'THE BIG FINAL: Bull Ride',w:'Big Sky Rodeo vs Buck Boomer',d:'Ride Thunder the bull for 12 seconds. Show Buck what a little boy can do!',k:'A / D = lean'}
 ];
 sc.card={
   draw(){
@@ -217,8 +217,8 @@ sc.result={
 sc.lasso={
   init(){P={r:0,res:[],th:null,wait:0,msg:'',cx:-20,hit:0}},
   update(){
-    if(!P.hit)P.cx+=1.7+P.r*.7;
-    if(P.th&&P.th.t<90){P.th.t++;if(P.th.t===16){const d=Math.abs(P.cx-150);if(d<=22){P.hit=1;P.msg='CAUGHT!';P.res.push(Math.round(60+40*(1-d/22)));beep(700,.2)}else{P.msg='Missed!';P.res.push(0);beep(150,.25,'sawtooth')}P.wait=70}}
+    if(!P.hit)P.cx+=1.2+P.r*.4;
+    if(P.th&&P.th.t<90){P.th.t++;if(P.th.t===16){const d=Math.abs(P.cx-150);if(d<=36){P.hit=1;P.msg='CAUGHT!';P.res.push(Math.round(65+35*(1-d/36)));beep(700,.2)}else{P.msg='Missed!';P.res.push(0);beep(150,.25,'sawtooth')}P.wait=70}}
     if(!P.th&&P.cx>345){P.res.push(0);P.msg='Too slow!';P.wait=50;P.th={t:99}}
     if(P.wait&&--P.wait===0){
       if(P.res.length>=3){const s=Math.round(P.res.reduce((a,b)=>a+b,0)/3);finish(0,s,s>0?'The judges love that rope work!':'No calves caught. Keep practicing!');return}
@@ -229,7 +229,7 @@ sc.lasso={
     band([120,200,255],[220,240,255],0,100,8);R(0,100,W,80,'#d9a85a');R(0,98,W,3,'#b88540');
     for(let k=0;k<7;k++)R(k*52+8,70,4,32,'#8a5a2a');R(0,76,W,3,'#8a5a2a');R(0,88,W,3,'#8a5a2a');
     crowd(54,20,P.hit,0,W);
-    X.strokeStyle='rgba(255,255,255,.7)';X.lineWidth=1;X.setLineDash([3,3]);X.beginPath();X.ellipse(150,141,24,6,0,0,7);X.stroke();X.setLineDash([]);
+    X.strokeStyle='rgba(255,255,255,.7)';X.lineWidth=1;X.setLineDash([3,3]);X.beginPath();X.ellipse(150,141,38,8,0,0,7);X.stroke();X.setLineDash([]);
     T('ROPE HERE',150,150,'rgba(255,255,255,.8)','center',7);
     big(P.cx,136,.55,()=>{horse(0,0,P.cx*.4,'#e8e0d0');R(-4,-17,5,5,'#6b4a2b');R(6,-14,4,4,'#6b4a2b')});
     evan(272,148,-1,0);
@@ -243,16 +243,16 @@ sc.lasso={
 };
 
 sc.jump={
-  init(){P={y:0,vy:0,dist:0,sp:3,obs:[],nx:260,lives:3,inv:0,slow:0,hits:0,end:0}},
-  act(){if(P.end)return;if(P.y<=0){P.vy=6.3;beep(600,.1)}},
+  init(){P={y:0,vy:0,dist:0,sp:3,obs:[],nx:260,lives:5,inv:0,slow:0,hits:0,end:0}},
+  act(){if(P.end)return;if(P.y<=0){P.vy=6.8;beep(600,.1)}},
   draw(){
     if(!P.end){
-      P.sp=Math.min(4.6,3+P.dist/1400)*(P.slow>0?.5:1);P.dist+=P.sp;if(P.slow>0)P.slow--;if(P.inv>0)P.inv--;
+      P.sp=Math.min(3.4,2.4+P.dist/2400)*(P.slow>0?.5:1);P.dist+=P.sp;if(P.slow>0)P.slow--;if(P.inv>0)P.inv--;
       P.vy-=.36;P.y=Math.max(0,P.y+P.vy);if(P.y===0)P.vy=0;
-      while(P.nx<P.dist+420&&P.nx<2900){const k=Math.floor(Math.random()*3);P.obs.push({x:P.nx,k,w:[8,12,18][k],h:[14,16,12][k]});P.nx+=140+Math.random()*90}
-      for(const o of P.obs){if(!o.hit&&P.inv<=0&&P.dist+58<o.x+o.w&&P.dist+86>o.x&&P.y<o.h-2){o.hit=1;P.lives--;P.hits++;P.inv=70;P.slow=40;beep(120,.3,'sawtooth')}}
+      while(P.nx<P.dist+420&&P.nx<2900){const k=Math.floor(Math.random()*3);P.obs.push({x:P.nx,k,w:[8,12,18][k],h:[14,16,12][k]});P.nx+=200+Math.random()*110}
+      for(const o of P.obs){if(!o.hit&&P.inv<=0&&P.dist+62<o.x+o.w&&P.dist+82>o.x&&P.y<o.h-4){o.hit=1;P.lives--;P.hits++;P.inv=70;P.slow=40;beep(120,.3,'sawtooth')}}
       if(P.lives<=0){P.end=1;P.msg='Dusty is out of breath!';P.s=Math.round(Math.min(P.dist/3000,1)*55)}
-      else if(P.dist>=3000){P.end=1;P.s=Math.max(40,100-15*P.hits);P.msg='Across the finish line!';beep(800,.3)}
+      else if(P.dist>=3000){P.end=1;P.s=Math.max(40,100-8*P.hits);P.msg='Across the finish line!';beep(800,.3)}
       if(P.end)P.t=0;
     }else if(++P.t>80){finish(1,P.s,P.msg);return}
     band([130,200,255],[255,230,190],0,110,8);
@@ -273,15 +273,15 @@ sc.jump={
 };
 
 sc.ride={
-  init(i){const fin=i===3;P={i,fin,dur:fin?14:10,force:fin?1.3:1,p:0,v:0,t:0,ph:[Math.random()*6,Math.random()*6],sum:0,over:0,fall:null,jolt:0}},
+  init(i){const fin=i===3;P={i,fin,dur:fin?12:8,force:fin?.7:.5,p:0,v:0,t:0,ph:[Math.random()*6,Math.random()*6],sum:0,over:0,fall:null,jolt:0}},
   update(){
     if(P.fall){const q=P.fall;q.x+=q.vx;q.y+=q.vy;q.vy+=.35;if(q.y>142){q.y=142;q.vx=0;if(++P.over>60){const s=Math.round(40*P.t/P.dur*.9);if(P.fin)finish(P.i,0,'',true);else finish(P.i,s,'You were thrown after '+P.t.toFixed(1)+' seconds.')}}return}
     P.t+=1/60;const d=(hold.r?1:0)-(hold.l?1:0);
     const push=(Math.sin(P.t*1.7+P.ph[0])*.6+Math.sin(P.t*3.1+P.ph[1])*.4)*P.force;
     if(--P.jolt<=0){P.v+=(Math.random()-.5)*.03*P.force;P.jolt=60+Math.random()*50}
-    P.v=(P.v+push*.0042+d*.0065)*.985;P.p+=P.v;P.sum+=Math.abs(P.p);
-    if(Math.abs(P.p)>1){P.fall={x:160+P.p*16,y:120,vx:P.p>0?2.5:-2.5,vy:-5};beep(120,.4,'sawtooth')}
-    else if(P.t>=P.dur){const s=Math.round(70+30*(1-Math.min(1,P.sum/(P.dur*60)/.6)));finish(P.i,s,P.fin?'You beat the bull!':'You rode that bronc like a pro!')}
+    P.v=(P.v+push*.0042+d*.005)*.95;P.p+=P.v;P.sum+=Math.abs(P.p);
+    if(Math.abs(P.p)>1.25){P.fall={x:160+P.p*14,y:120,vx:P.p>0?2.5:-2.5,vy:-5};beep(120,.4,'sawtooth')}
+    else if(P.t>=P.dur){const s=Math.round(70+30*(1-Math.min(1,P.sum/(P.dur*60)/.9)));finish(P.i,s,P.fin?'You beat the bull!':'You rode that bronc like a pro!')}
   },
   draw(){
     this.update();if(cur!==this)return;
@@ -293,7 +293,7 @@ sc.ride={
     horse(160,142-bump,f*.3,P.fin?'#3a3a3a':'#a0522d',P.fin);
     if(!P.fall)evan(159+P.p*14,142-bump-11,1,0);else evan(P.fall.x,P.fall.y,1,0);
     if(!P.fall){
-      R(60,10,200,8,'#222');R(110,11,100,6,'#2e7d32');R(60+Math.round(P.p*100+100)-3,8,6,12,'#ffd24a');
+      R(60,10,200,8,'#222');R(100,11,120,6,'#2e7d32');R(60+Math.round(P.p*80+100)-3,8,6,12,'#ffd24a');
       T('◀ lean ▶',160,22,'#fff','center');
       R(60,34,200,5,'#222');R(61,35,Math.round(198*Math.min(1,P.t/P.dur)),3,'#4caf50');T(Math.max(0,P.dur-P.t).toFixed(1)+'s',270,33,'#fff');
     }else T('WHOA!',160,40,'#ff6','center',16);
