@@ -83,7 +83,7 @@ function spawn(a){
   }
   if(!found){a.alive=false;a.trail=[];a.respawn=1;return false}
   const d=DIRS[Math.random()*4|0];
-  Object.assign(a,{dx:d[0],dy:d[1],nd:d,prog:0,trail:[],out:false,alive:true,steps:0,limit:rnd(6,16)*SC,hx:a.cx,hy:a.cy,fx:a.cx+.5,fy:a.cy+.5,ang:Math.atan2(d[1],d[0]),tang:Math.atan2(d[1],d[0])});
+  Object.assign(a,{dx:d[0],dy:d[1],nd:d,prog:0,trail:[],out:false,alive:true,steps:0,limit:rnd(6,16)*SC,hx:a.cx,hy:a.cy,fx:a.cx+.5,fy:a.cy+.5,pfx:a.cx+.5,pfy:a.cy+.5,ang:Math.atan2(d[1],d[0]),tang:Math.atan2(d[1],d[0])});
   return true;
 }
 function newGame(){
@@ -254,7 +254,7 @@ function stepFree(a){
   a.dx=Math.cos(a.ang);a.dy=Math.sin(a.ang);
   const ox=a.cx,oy=a.cy,fx=a.fx+a.dx,fy=a.fy+a.dy,nx=Math.floor(fx),ny=Math.floor(fy);
   if(nx<0||ny<0||nx>=CW||ny>=CH)return false;
-  a.fx=fx;a.fy=fy;
+  a.pfx=a.fx;a.pfy=a.fy;a.fx=fx;a.fy=fy;
   // a corner crossing is two linked steps so the trail has no gaps
   if(nx!==ox&&ny!==oy){if(!moveTo(a,nx,oy))return false;return !a.alive||moveTo(a,nx,ny)}
   if(nx!==ox||ny!==oy)return moveTo(a,nx,ny);
@@ -289,7 +289,7 @@ function update(dt){
   }
 }
 function drawSmooth(){
-  const g=terr.getContext("2d"),im=g.createImageData(CW,CH),d=im.data;
+  const g=terr.getContext("2d");if(!drawSmooth.im||drawSmooth.im.width!==CW||drawSmooth.im.height!==CH)drawSmooth.im=g.createImageData(CW,CH);const im=drawSmooth.im,d=im.data;d.fill(0);
   for(let k=0;k<owner.length;k++){const o=owner[k];if(o){const c3=RGB[o-1];d[k*4]=c3[0];d[k*4+1]=c3[1];d[k*4+2]=c3[2];d[k*4+3]=170}}
   g.putImageData(im,0,0);
   x.imageSmoothingEnabled=true;x.imageSmoothingQuality="high";x.drawImage(terr,0,0,c.width,c.height);
@@ -302,9 +302,15 @@ function drawSmooth(){
     x.lineTo(pts[pts.length-1][0],pts[pts.length-1][1]);x.stroke();
   }
 }
+function cpos(a){
+  // circle-mode humans blend from the previous to the current step position so fast speeds do not judder
+  if(circle&&!a.bot&&a.pfx!==undefined&&Math.abs(a.fx-a.pfx)<3&&Math.abs(a.fy-a.pfy)<3)return [(a.pfx+(a.fx-a.pfx)*a.prog)*CS,(a.pfy+(a.fy-a.pfy)*a.prog)*CS];
+  if(circle&&!a.bot)return [a.fx*CS,a.fy*CS];
+  return [(a.cx+.5-a.dx*(1-a.prog))*CS,(a.cy+.5-a.dy*(1-a.prog))*CS];
+}
 function drawWorld(vx,vw,p,ci){
   const zm=won?Math.min(c.width/(CW*CS),c.height/(CH*CS)):ZOOM,cam=cams[ci];
-  if(!won&&p&&p.alive){cam.x=(circle?p.fx-p.dx*(1-p.prog):p.cx+.5-p.dx*(1-p.prog))*CS;cam.y=(circle?p.fy-p.dy*(1-p.prog):p.cy+.5-p.dy*(1-p.prog))*CS}
+  if(!won&&p&&p.alive){const q=cpos(p);cam.x=q[0];cam.y=q[1]}
   x.save();x.beginPath();x.rect(vx,0,vw,c.height);x.clip();
   x.translate(vx+vw/2,c.height/2);x.scale(zm,zm);if(won)x.translate(-CW*CS/2,-CH*CS/2);else x.translate(-cam.x,-cam.y);
   x.fillStyle="#0b130d";x.fillRect(0,0,CW*CS,CH*CS);
@@ -331,7 +337,7 @@ function drawWorld(vx,vw,p,ci){
   x.strokeStyle="#3f5b3a";x.lineWidth=2;x.strokeRect(1,1,CW*CS-2,CH*CS-2);
   for(const a of ag){
     if(!a.alive)continue;
-    const X=circle&&!a.bot?(a.fx-a.dx*(1-a.prog))*CS:(a.cx+.5-a.dx*(1-a.prog))*CS,Y=circle&&!a.bot?(a.fy-a.dy*(1-a.prog))*CS:(a.cy+.5-a.dy*(1-a.prog))*CS;
+    const q=cpos(a),X=q[0],Y=q[1];
     x.fillStyle="#0006";x.beginPath();x.arc(X,Y+3,8,0,7);x.fill();
     x.fillStyle=a.col;x.beginPath();x.arc(X,Y,8,0,7);x.fill();
     if(!circle){x.fillStyle="#2f4f2f";x.beginPath();x.arc(X,Y-1,8,Math.PI,0);x.fill();
