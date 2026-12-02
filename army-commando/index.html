@@ -44,9 +44,9 @@ let teams=false,twoP=false,hum=[];
 const NK="tile-io-names",saved=(()=>{try{return JSON.parse(localStorage.getItem(NK))||[]}catch(_){return[]}})();
 const n1=document.getElementById("n1"),n2=document.getElementById("n2");n1.value=saved[0]||"";n2.value=saved[1]||"";
 const nameOf=i=>((i?n2:n1).value.trim().slice(0,10))||(i?"Player 2":"Player 1");
-// pick odds per team (same order as TEAMS): Purple, Pink and Brown are likelier, Silver is rare
+// pick odds per team (same order as TEAMS): Purple is a flat 30% chance, Pink and Brown are likelier, Silver is rare
 const TW=[1,1,1,1,2.5,1,1,3,.25,3];
-const pickTeam=old=>{let s=0;TW.forEach((w,i)=>{if(i+1!==old)s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if(i+1===old)continue;if((r-=TW[i])<0)return i+1}return old===1?2:1};
+const pickTeam=old=>{if(old!==5&&Math.random()<.3)return 5;let s=0;TW.forEach((w,i)=>{if(i+1!==old&&i!==4)s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if(i+1===old||i===4)continue;if((r-=TW[i])<0)return i+1}return old===1?2:1};
 function syncNames(){localStorage.setItem(NK,JSON.stringify([n1.value,n2.value]));hum.forEach((h,i)=>h.name=nameOf(i))}
 n1.oninput=n2.oninput=syncNames;
 // soldiers of one team share one territory id (a.tm) in the Teams modes; owner[] holds a team id, trail[] an agent id
@@ -93,7 +93,7 @@ function newGame(){
     if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1),hp:1});
     for(let t=1;t<=TEAMS.length;t++)for(let j=1;j<=PERTEAM;j++)defs.push({name:TEAMS[t-1][0]+" "+j,tm:t,bot:true});
   }else for(let i=0;i<COLS.length;i++)defs.push(i?{name:NAMES_SOLO[i],tm:i+1,bot:true}:{name:nameOf(0),tm:1,hp:0});
-  for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC;a.alive=false;a.trail=[];ag.push(a);spawn(a)}
+  for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC*1.4;a.alive=false;a.trail=[];ag.push(a);spawn(a)}
   hum=ag.filter(a=>!a.bot);
   msg="Go!";msgT=1.5;
 }
@@ -107,7 +107,7 @@ function kill(v,by){
   if(heir&&v.bot&&!by.bot)flash=.25;
   if(!teams||!ag.some(o=>o!==v&&o.tm===old&&o.alive))for(let i=0;i<owner.length;i++)if(owner[i]===old)owner[i]=teams?0:heir;
   if(by&&by!==v)by.kills++;
-  v.respawn=v.bot?3:2;
+  v.respawn=v.bot?2:1.4;
   if(!v.bot){
     // you come back in unless the others already own half of the map (in Teams: one other team owns half)
     let others=0;
