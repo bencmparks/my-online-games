@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Darts | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+<style>
+:root{color-scheme:dark;font-family:Arial,sans-serif;background:#14110f;color:#f8fafc}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem;background:linear-gradient(135deg,#14110f,#2b1d14)}
+main{width:min(100%,40rem);text-align:center}
+a{color:#fde68a}
+h1{margin:.3rem 0;color:#fbbf24}
+p{margin:.35rem 0;color:#fde7c0}
+.score{display:flex;gap:.6rem;justify-content:center;margin:.5rem 0}
+.score div{flex:1;border:2px solid #444;border-radius:.6rem;padding:.4rem;background:#1c1713}
+.score div.on{border-color:#facc15;box-shadow:0 0 .8rem #facc1580}
+.score b{display:block;font-size:2rem}
+.wrap{position:relative}
+canvas{display:block;width:100%;height:auto;border-radius:.75rem;background:#1a1a1a;touch-action:manipulation;cursor:crosshair}
+button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-radius:.5rem;background:#fbbf24;color:#241a06;font:inherit;font-weight:bold;cursor:pointer}
+button.on{background:#fff7ae;outline:2px solid #fff}
+#msg{min-height:1.5rem;font-weight:bold;color:#fef3c7;margin:.4rem 0}
+#end{position:absolute;inset:0;display:grid;place-content:center;gap:.5rem;background:#000a;border-radius:.75rem}
+#end h2{margin:0;font-size:2rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<a href="../">← All games</a>
+<h1>🎯 Darts</h1>
+<p>Race from 301 down to exactly 0 with three darts a turn. A dot sweeps side to side (2 seconds across): click to lock where it is, then it moves up and down: click again and the dart lands exactly there. Then it is the other colour's turn. Go over and you bust.</p>
+<div class="score"><div id="s0"><span>🔴 Red</span><b>301</b></div><div id="s1"><span>🔵 Blue</span><b>301</b></div></div>
+<div id="msg"></div>
+<div class="wrap">
+  <canvas id="c" width="600" height="600"></canvas>
+  <div id="end" hidden><h2 id="endT"></h2><button id="again">Play again</button></div>
+</div>
+<div>
+  <button id="m2">2 Players</button><button id="m1">vs Robot</button>
+  <span id="dRow"><button id="d0">Easy</button><button id="d1">Normal</button><button id="d2">Hard</button></span>
+  <button id="reset">New game</button>
+</div>
+<p style="font-size:.85rem">Click, tap, Space or Enter to lock the dot.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const c=$("c"),x=c.getContext("2d"),CX=300,CY=300,R=240,MIN=15,MAX=585,START=301;
+const ORDER=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+const PL=[{n:"Red",col:"#ef4444"},{n:"Blue",col:"#3b82f6"}];
+const SIG=[38,22,11],K=[.037,.094,.582,.629,.953];
+let robot=true,diff=1,score,cur,left,turnStart,darts,phase,t0,lockX,over,busy,plan;
+
+const board=document.createElement("canvas");board.width=board.height=600;
+(function(){
+  const g=board.getContext("2d");
+  g.fillStyle="#1a1a1a";g.beginPath();g.arc(CX,CY,290,0,7);g.fill();
+  g.strokeStyle="#555";g.lineWidth=3;g.beginPath();g.arc(CX,CY,R+2,0,7);g.stroke();
+  const ring=(a0,a1,r0,r1,col)=>{g.fillStyle=col;g.beginPath();g.arc(CX,CY,r1*R,a0,a1);g.arc(CX,CY,r0*R,a1,a0,true);g.closePath();g.fill()};
+  for(let i=0;i<20;i++){
+    const a0=(i*18-9-90)*Math.PI/180,a1=a0+18*Math.PI/180,even=i%2===0;
+    const sc=even?"#111":"#eadfc2",rc=even?"#c62828":"#168a3a";
+    ring(a0,a1,K[1],K[2],sc);ring(a0,a1,K[2],K[3],rc);ring(a0,a1,K[3],K[4],sc);ring(a0,a1,K[4],1,rc);
+    const m=(a0+a1)/2;g.fillStyle="#f8fafc";g.font="bold 26px Arial";g.textAlign="center";g.textBaseline="middle";
+    g.fillText(ORDER[i],CX+Math.cos(m)*R*1.1,CY+Math.sin(m)*R*1.1);
+  }
+  g.fillStyle="#168a3a";g.beginPath();g.arc(CX,CY,K[1]*R,0,7);g.fill();
+  g.fillStyle="#c62828";g.beginPath();g.arc(CX,CY,K[0]*R,0,7);g.fill();
+})();
+
+function hit(px,py){
+  const dx=px-CX,dy=py-CY,r=Math.hypot(dx,dy)/R;
+  if(r>1)return {pts:0,label:"Missed the board"};
+  if(r<K[0])return {pts:50,label:"Bullseye"};
+  if(r<K[1])return {pts:25,label:"Outer bull"};
+  const deg=(Math.atan2(dx,-dy)*180/Math.PI+360)%360,n=ORDER[Math.floor(((deg+9)%360)/18)];
+  if(r>=K[2]&&r<K[3])return {pts:n*3,label:"Triple "+n};
+  if(r>=K[4])return {pts:n*2,label:"Double "+n};
+  return {pts:n,label:"Single "+n};
+}
+// the dot crosses in 2 seconds, so a full there-and-back takes 4
+const tri=e=>{const u=(e%4)/4;return u<.5?u*2:2-u*2};
+const pos=e=>MIN+tri(e)*(MAX-MIN);
+const el=()=>(performance.now()-t0)/1000;
+
+function newGame(){
+  score=[START,START];cur=0;left=3;turnStart=START;darts=[];over=false;busy=false;
+  $("end").hidden=true;msg("Red's turn");ui();startTurn();
+}
+function msg(s){$("msg").textContent=s}
+function ui(){
+  for(let i=0;i<2;i++){$("s"+i).querySelector("b").textContent=score[i];$("s"+i).classList.toggle("on",!over&&cur===i)}
+  $("m2").classList.toggle("on",!robot);$("m1").classList.toggle("on",robot);
+  $("dRow").hidden=!robot;for(let i=0;i<3;i++)$("d"+i).classList.toggle("on",diff===i);
+}
+function tp(num,m){
+  const i=ORDER.indexOf(num),a=i*18*Math.PI/180,rho=m===3?.6055:m===2?.9765:.79;
+  return {x:CX+Math.sin(a)*rho*R,y:CY-Math.cos(a)*rho*R};
+}
+function target(r){
+  if(r>60)return tp(20,3);
+  if(r===50)return {x:CX,y:CY};
+  if(r>40)return r%3===0?tp(r/3,3):tp(20,1);
+  if(r<=20)return tp(r,1);
+  return r%2===0?tp(r/2,2):tp(20,1);
+}
+const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.2832*Math.random());
+// the robot picks a target, adds some aiming error, and clicks when the dot reaches it
+function aim(){
+  const t=target(score[1]),s=SIG[diff],cl=v=>Math.max(MIN,Math.min(MAX,v));
+  plan={x:cl(t.x+gauss()*s),y:cl(t.y+gauss()*s)};
+}
+function startTurn(){
+  phase="x";t0=performance.now();plan=null;
+  if(robot&&cur===1&&!over)aim();
+}
+function lock(){
+  if(over||busy)return;
+  if(phase==="x"){lockX=pos(el());phase="y";t0=performance.now();return}
+  throwDart(lockX,pos(el()));
+}
+function throwDart(px,py){
+  busy=true;
+  darts.push({x:px,y:py,col:PL[cur].col});
+  const h=hit(px,py),ns=score[cur]-h.pts;left--;
+  let text=PL[cur].n+": "+h.label+(h.pts?" = "+h.pts:"");
+  if(ns<0){score[cur]=turnStart;text+=" · BUST! Back to "+turnStart;ui();msg(text);setTimeout(endTurn,1500);return}
+  score[cur]=ns;ui();msg(text);
+  if(ns===0){over=true;ui();$("endT").textContent=PL[cur].n+" wins! 🎯";$("endT").style.color=PL[cur].col;setTimeout(()=>$("end").hidden=false,900);return}
+  if(left===0)setTimeout(endTurn,1300);
+  else setTimeout(()=>{phase="x";t0=performance.now();busy=false;plan=null;if(robot&&cur===1)aim()},700);
+}
+function endTurn(){
+  cur^=1;left=3;turnStart=score[cur];darts=[];busy=false;ui();msg(PL[cur].n+"'s turn");startTurn();
+}
+function draw(){
+  x.fillStyle="#1a1a1a";x.fillRect(0,0,600,600);x.drawImage(board,0,0);
+  for(const d of darts){
+    x.strokeStyle="#ddd";x.lineWidth=3;x.beginPath();x.moveTo(d.x,d.y);x.lineTo(d.x+22,d.y+22);x.stroke();
+    x.fillStyle=d.col;x.beginPath();x.moveTo(d.x+16,d.y+26);x.lineTo(d.x+30,d.y+30);x.lineTo(d.x+26,d.y+16);x.fill();
+    x.fillStyle="#fff";x.beginPath();x.arc(d.x,d.y,3,0,7);x.fill();
+  }
+  if(over)return;
+  if(robot&&cur===1&&!busy&&plan){
+    const e=el();
+    if(phase==="x"&&e>=2*(plan.x-MIN)/(MAX-MIN))lock();
+    else if(phase==="y"&&e>=2*(plan.y-MIN)/(MAX-MIN))lock();
+  }
+  if(busy)return;
+  const col=PL[cur].col,e=el();
+  let dx,dy;
+  x.setLineDash([6,6]);
+  if(phase==="x"){dx=pos(e);dy=CY;x.strokeStyle="#fff5";x.lineWidth=1;x.beginPath();x.moveTo(dx,0);x.lineTo(dx,600);x.stroke()}
+  else{dx=lockX;dy=pos(e);x.strokeStyle="#fff8";x.lineWidth=2;x.beginPath();x.moveTo(dx,0);x.lineTo(dx,600);x.moveTo(0,dy);x.lineTo(600,dy);x.stroke()}
+  x.setLineDash([]);
+  x.fillStyle=col;x.strokeStyle="#fff";x.lineWidth=3;x.beginPath();x.arc(dx,dy,9,0,7);x.fill();x.stroke();
+  x.beginPath();x.arc(dx,dy,16,0,7);x.strokeStyle=col;x.lineWidth=2;x.stroke();
+}
+function loop(){draw();requestAnimationFrame(loop)}
+c.addEventListener("pointerdown",e=>{e.preventDefault();if(!(robot&&cur===1))lock()});
+addEventListener("keydown",e=>{if(e.code==="Space"||e.code==="Enter"){e.preventDefault();if(!(robot&&cur===1))lock()}});
+$("m2").onclick=()=>{robot=false;newGame()};$("m1").onclick=()=>{robot=true;newGame()};
+for(let i=0;i<3;i++)$("d"+i).onclick=()=>{diff=i;newGame()};
+$("reset").onclick=$("again").onclick=newGame;
+newGame();requestAnimationFrame(loop);
+</script>
+<script src="../ads.js"></script></body>
+</html>
