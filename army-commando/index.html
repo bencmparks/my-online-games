@@ -48,7 +48,8 @@ const n1=document.getElementById("n1"),n2=document.getElementById("n2");n1.value
 const nameOf=i=>((i?n2:n1).value.trim().slice(0,10))||(i?"Player 2":"Player 1");
 // pick odds per team (same order as TEAMS): Purple is a flat 30% chance, Pink and Brown are likelier, Silver is rare
 const TW=[1,1,1,1,2.5,1,1,3,.25,3];
-const pickTeam=old=>{if(old!==5&&Math.random()<.3)return 5;let s=0;TW.forEach((w,i)=>{if(i+1!==old&&i!==4)s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if(i+1===old||i===4)continue;if((r-=TW[i])<0)return i+1}return old===1?2:1};
+// only teams that still have a living soldier (other than the one being moved) can be joined
+const pickTeam=old=>{const live=new Set(ag.filter(o=>o.alive&&o.tm!==old).map(o=>o.tm)),ok=i=>i!==old&&(!ag.length||live.has(i));if(ok(5)&&Math.random()<.3)return 5;let s=0;TW.forEach((w,i)=>{if(i!==4&&ok(i+1))s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if(i===4||!ok(i+1))continue;if((r-=TW[i])<0)return i+1}return ok(5)?5:old};
 function syncNames(){localStorage.setItem(NK,JSON.stringify([n1.value,n2.value]));hum.forEach((h,i)=>h.name=nameOf(i))}
 n1.oninput=n2.oninput=syncNames;
 // soldiers of one team share one territory id (a.tm) in the Teams modes; owner[] holds a team id, trail[] an agent id
