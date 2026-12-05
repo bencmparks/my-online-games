@@ -195,7 +195,11 @@ function botPick(a){
   };
   const opts=DIRS.filter(ok);
   if(!opts.length)return [a.dx,a.dy];
-  const goHome=a.out&&a.steps>a.limit;
+  // Purple robots are smarter: always hunt, see trails from further away and run home when an enemy closes in
+  const sm=a.bot&&a.tm===5;
+  let threat=false;
+  if(sm&&a.out)for(const v of ag)if(v!==a&&v.alive&&!ally(v.id,a.id)&&Math.abs(v.cx-a.cx)+Math.abs(v.cy-a.cy)<9*SC&&owner[idx(a.cx,a.cy)]!==a.tm){threat=true;break}
+  const goHome=a.out&&(a.steps>a.limit||threat);
   let pick=opts[0],bs=-1e9;
   for(const d of opts){
     let s=Math.random()*.8;
@@ -203,10 +207,10 @@ function botPick(a){
     if(goHome){
       const before=Math.abs(a.hx-a.cx)+Math.abs(a.hy-a.cy),after=Math.abs(a.hx-(a.cx+d[0]))+Math.abs(a.hy-(a.cy+d[1]));
       s+=(before-after)*3;
-    }else if(a.out&&a.aggr){
+    }else if(a.out&&(a.aggr||sm)){
       let nd=1e9;
       for(const v of ag)if(v!==a&&v.alive&&!ally(v.id,a.id))for(const t of v.trail){const d2=Math.abs((t%CW)-(a.cx+d[0]))+Math.abs(((t/CW)|0)-(a.cy+d[1]));if(d2<nd)nd=d2}
-      if(nd<14*SC)s+=(14*SC-nd)*.25/SC;
+      const R=(sm?24:14)*SC;if(nd<R)s+=(R-nd)*.25/SC;
     }
     if(s>bs){bs=s;pick=d}
   }
@@ -288,7 +292,7 @@ function update(dt){
       continue;
     }
     if(over)continue;
-    a.prog+=a.speed*dt;
+    a.prog+=a.speed*(a.bot&&a.tm===5?1.2:1)*dt;
     while(a.prog>=1&&a.alive){a.prog-=1;if(!step(a)){a.prog=0;break}}
   }
   cntT-=dt;
