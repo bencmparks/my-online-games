@@ -49,7 +49,8 @@ const nameOf=i=>((i?n2:n1).value.trim().slice(0,10))||(i?"Player 2":"Player 1");
 // pick odds per team (same order as TEAMS): Purple is a flat 30% chance, Pink and Brown are likelier, Silver is rare
 const TW=[1,1,1,1,2.5,1,1,3,.25,3];
 // only teams that still have a living soldier (other than the one being moved) can be joined
-const pickTeam=old=>{const live=new Set(ag.filter(o=>o.alive&&o.tm!==old).map(o=>o.tm)),ok=i=>i!==old&&(!ag.length||live.has(i));if(ok(5)&&Math.random()<.3)return 5;let s=0;TW.forEach((w,i)=>{if(i!==4&&ok(i+1))s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if(i===4||!ok(i+1))continue;if((r-=TW[i])<0)return i+1}return ok(5)?5:old};
+// a name containing a p gives a flat 40% chance of Purple; other names just use the normal weights
+const pickTeam=(old,nm)=>{const live=new Set(ag.filter(o=>o.alive&&o.tm!==old).map(o=>o.tm)),ok=i=>i!==old&&(!ag.length||live.has(i)),pOk=!ag.length||ag.some(o=>o.alive&&o.tm===5);const pn=/p/i.test(nm||"");if(pn&&pOk&&Math.random()<.4)return 5;let s=0;TW.forEach((w,i)=>{if((pn?i!==4:true)&&ok(i+1))s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if((pn&&i===4)||!ok(i+1))continue;if((r-=TW[i])<0)return i+1}return old===1?2:1};
 function syncNames(){localStorage.setItem(NK,JSON.stringify([n1.value,n2.value]));hum.forEach((h,i)=>h.name=nameOf(i))}
 n1.oninput=n2.oninput=syncNames;
 // soldiers of one team share one territory id (a.tm) in the Teams modes; owner[] holds a team id, trail[] an agent id
@@ -92,8 +93,8 @@ function newGame(){
   COLS=teams?COLS_TEAM:COLS_SOLO;RGB=toRGB(COLS);
   const defs=[];
   if(teams){
-    const t1=pickTeam(0);defs.push({name:nameOf(0),tm:t1,hp:0});
-    if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1),hp:1});
+    const t1=pickTeam(0,nameOf(0));defs.push({name:nameOf(0),tm:t1,hp:0});
+    if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1,nameOf(1)),hp:1});
     for(let t=1;t<=TEAMS.length;t++)for(let j=1;j<=PERTEAM;j++)defs.push({name:TEAMS[t-1][0]+" "+j,tm:t,bot:true});
   }else for(let i=0;i<COLS.length;i++)defs.push(i?{name:NAMES_SOLO[i],tm:i+1,bot:true}:{name:nameOf(0),tm:1,hp:0});
   for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC*1.4*SPD;a.alive=false;a.trail=[];ag.push(a);spawn(a)}
@@ -127,7 +128,7 @@ function kill(v,by){
     else for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==old)others++;
     cntT=0;
     if(others/owner.length>=.5){over=true;if(lastPct>best){best=lastPct;localStorage.setItem(BK,best)}}
-    else if(teams){v.tm=pickTeam(old);msg=v.name+" caught! Joining the "+TEAMS[v.tm-1][0]+" team...";msgT=2}
+    else if(teams){v.tm=pickTeam(old,v.name);msg=v.name+" caught! Joining the "+TEAMS[v.tm-1][0]+" team...";msgT=2}
     else{msg="Caught! Coming back in...";msgT=2}
   }
   else if(by&&!by.bot){msg="Eliminated "+v.name+"!";msgT=1.5}
@@ -195,11 +196,12 @@ function botPick(a){
   };
   const opts=DIRS.filter(ok);
   if(!opts.length)return [a.dx,a.dy];
-  // Purple robots are smarter: always hunt, see trails from further away and run home when an enemy closes in
+  // Purple robots always hunt: they chase the nearest enemy head for a head-on (which they always win), never retreat, and see trails from further away
   const sm=a.bot&&a.tm===5;
-  let threat=false;
-  if(sm&&a.out)for(const v of ag)if(v!==a&&v.alive&&!ally(v.id,a.id)&&Math.abs(v.cx-a.cx)+Math.abs(v.cy-a.cy)<9*SC&&owner[idx(a.cx,a.cy)]!==a.tm){threat=true;break}
-  const goHome=a.out&&(a.steps>a.limit||threat);
+  let tgt=null,td=1e9;
+  if(sm)for(const v of ag)if(v!==a&&v.alive&&!ally(v.id,a.id)){const dd=Math.abs(v.cx-a.cx)+Math.abs(v.cy-a.cy);if(dd<td){td=dd;tgt=v}}
+  const chase=tgt&&td<40*SC;
+  const goHome=a.out&&a.steps>a.limit&&!chase;
   let pick=opts[0],bs=-1e9;
   for(const d of opts){
     let s=Math.random()*.8;
@@ -207,6 +209,8 @@ function botPick(a){
     if(goHome){
       const before=Math.abs(a.hx-a.cx)+Math.abs(a.hy-a.cy),after=Math.abs(a.hx-(a.cx+d[0]))+Math.abs(a.hy-(a.cy+d[1]));
       s+=(before-after)*3;
+    }else if(chase){
+      s+=(td-(Math.abs(tgt.cx-(a.cx+d[0]))+Math.abs(tgt.cy-(a.cy+d[1]))))*3;
     }else if(a.out&&(a.aggr||sm)){
       let nd=1e9;
       for(const v of ag)if(v!==a&&v.alive&&!ally(v.id,a.id))for(const t of v.trail){const d2=Math.abs((t%CW)-(a.cx+d[0]))+Math.abs(((t/CW)|0)-(a.cy+d[1]));if(d2<nd)nd=d2}
@@ -279,8 +283,10 @@ function moveTo(a,nx,ny){
   const w=ag.find(o=>o!==a&&o.alive&&!ally(o.id,a.id)&&Math.max(Math.abs(o.cx-nx),Math.abs(o.cy-ny))<SC);
   if(w){
     // head-on: the player wins; between robots the one who moved in loses
-    if(a.bot&&!w.bot){kill(a,w);return false}
-    kill(w,a);
+    // Purple robots always win head-on collisions
+    if(w.bot&&w.tm===5&&!(a.bot&&a.tm===5)){kill(a,w);return false}
+    if(a.bot&&a.tm===5){kill(w,a)}
+    else{if(a.bot&&!w.bot){kill(a,w);return false}kill(w,a)}
   }
   a.cx=nx;a.cy=ny;enter(a);return true;
 }
