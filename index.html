@@ -53,6 +53,7 @@
     }
 
     .sortbar { margin: .6rem 0; } .sortbar button { min-height: 0; padding: .35rem .7rem; border-radius: .4rem; border: 1px solid #94a3b8; background: #fef08a; color: #172554; font: inherit; font-weight: bold; cursor: pointer; } .arranging .game-card { cursor: grab; outline: 2px dashed #6366f1; position: relative; } .game-card.dragging { opacity: .4; } .mv { position: absolute; top: .4rem; display: flex; gap: .3rem; right: .4rem; } .mv button { min-height: 0; width: 2rem; height: 2rem; padding: 0; background: #fff; border: 1px solid #6366f1; border-radius: .4rem; cursor: pointer; font-size: 1rem; } .sortbar select { padding: .4rem; border-radius: .4rem; border: 1px solid #94a3b8; font: inherit; } html.dark .sortbar { color: #e2e8f0; } html.dark .sortbar select { background: #0f172a; color: #e2e8f0; border-color: #475569; }
+    #only2p.on { background: #22c55e; border-color: #fff; color: #052e16; font-weight: bold; }
     #search { width: 100%; padding: .7rem 1rem; border-radius: 999px; border: .15rem solid rgb(255 255 255 / 70%); background: rgb(255 255 255 / 92%); color: #172554; font: inherit; font-size: 1.05rem; }
     html.dark #search { background: #0f172a; color: #e2e8f0; border-color: #475569; }
     #noMatch { color: #fef3c7; font-weight: bold; }
@@ -191,10 +192,11 @@
     <h1 id="greeting">Hi!</h1>
     <p class="intro">Pick a game and start playing.</p>
     <a class="game-card" href="profile/">Create or unlock a local profile to save progress in this browser.</a>
-    <p class="sortbar"><input id="search" type="search" placeholder="🔍 Search games..." aria-label="Search games" autocomplete="off"> <span id="noMatch" hidden>No games match your search.</span></p>
+    <p class="sortbar"><button id="only2p" type="button" aria-pressed="false">👥 2 player games</button></p>
+    <p class="sortbar"><input id="search" type="search" placeholder="🔍 Search games..." aria-label="Search games" autocomplete="off"> <span id="noMatch" hidden>No games match.</span></p>
     <p class="sortbar"><label>Sort games: <select id="sort"><option value="default">Original order</option><option value="newest">Newest first</option><option value="az">A to Z</option><option value="za">Z to A</option><option value="most">Most played</option><option value="recent">Recently played</option><option value="custom">My own order</option></select></label> <button id="arrange" type="button" hidden>Arrange: off</button> <span id="arrangeHint" hidden>Drag cards, or use the arrows, to put them where you want.</span></p>
     <section class="games" aria-label="Games">
-      <a class="game-card" href="connect-4/">
+      <a class="game-card" data-2p href="connect-4/">
         <h2>Connect 4</h2>
         <p>Take turns dropping pieces and be the first to make four in a row.</p>
       </a>
@@ -253,7 +255,7 @@
       <a class="game-card" href="meteor-dodge/"><h2>Meteor Dodge</h2><p>Steer a starship through an accelerating meteor shower.</p></a>
       <a class="game-card" href="quick-calc/"><h2>Quick Calc</h2><p>Solve speedy arithmetic puzzles against the clock.</p></a>
       <a class="game-card" href="frog-leap/"><h2>Frog Leap</h2><p>Hop between lily pads, gather fireflies, and reach the shore.</p></a>
-      <a class="game-card" href="sky-ace/"><h2>Sky Ace</h2><p>Fly warplanes, shoot down enemies, bomb ships and upgrade your fleet.</p></a>
+      <a class="game-card" data-2p href="sky-ace/"><h2>Sky Ace</h2><p>Fly warplanes, shoot down enemies, bomb ships and upgrade your fleet.</p></a>
       <a class="game-card" href="foxfireeventing/"><h2>Foxfire Eventing</h2><p>The redesigned website for Foxfire Eventing, a youth-run horse organization.</p></a>
       <a class="game-card" href="breakout/">
         <h2>Brick Breaker</h2>
@@ -261,10 +263,10 @@
       </a>
       <a class="game-card" href="mole-smash/"><h2>Mole Smash</h2><p>Whack popping moles, but watch out for bombs.</p></a>
       <a class="game-card" href="color-echo/"><h2>Color Echo</h2><p>Watch the glowing pattern and repeat it as it grows.</p></a>
-      <a class="game-card" href="flappy-parrot/"><h2>Flappy Parrot</h2><p>Flap through the gaps between the pipes without crashing.</p></a>
-      <a class="game-card" href="chess/"><h2>Chess</h2><p>Classic chess, Harry Potter-style wizard chess with spell duels, or the shuffled "chess hack".</p></a>
-      <a class="game-card" href="light-cycles/"><h2>Light Cycles</h2><p>2 players: trap your rival with your glowing trail, Tron style.</p></a>
-      <a class="game-card" href="tank-duel/"><h2>Tank Duel</h2><p>2 players: bouncing-bullet tank battle inspired by Combat.</p></a>
+      <a class="game-card" data-2p href="flappy-parrot/"><h2>Flappy Parrot</h2><p>Flap through the gaps between the pipes without crashing.</p></a>
+      <a class="game-card" data-2p href="chess/"><h2>Chess</h2><p>Classic chess, Harry Potter-style wizard chess with spell duels, or the shuffled "chess hack".</p></a>
+      <a class="game-card" data-2p href="light-cycles/"><h2>Light Cycles</h2><p>2 players: trap your rival with your glowing trail, Tron style.</p></a>
+      <a class="game-card" data-2p href="tank-duel/"><h2>Tank Duel</h2><p>2 players: bouncing-bullet tank battle inspired by Combat.</p></a>
       <a class="game-card" href="jedi-knight/"><h2>Scar Wars</h2><p>Star Wars-style first-person lightsaber action with 100 levels: desert droid duels, X-wing missions, Scar from The Lion King (level 6🦙), the Death Star run (level 99) and Darth Vader (level 100). Customize your saber and lasers.</p></a>
       <a class="game-card" href="kart-rush/"><h2>Kart Rush</h2><p>A first-person kart racer: race 5 rivals over 3 laps on 6 tracks (or build your own), grab item boxes, hit boost pads, launch off ramps and glide, and buy cars and upgrades.</p></a>
       <a class="game-card" href="block-drop/"><h2>Block Drop</h2><p>Stack falling blocks into full rows, clear lines for points, and survive as the speed ramps up.</p></a>
@@ -286,7 +288,7 @@
       <a class="game-card" href="checkers/"><h2>Checkers</h2><p>Classic draughts with forced jumps and kings against a computer opponent.</p></a>
       <a class="game-card" href="ski-rush/"><h2>Ski Rush</h2><p>Race down the mountain, dodge trees, grab coins and ski through the gates.</p></a>
       <a class="game-card" href="tag/"><h2>Tag</h2><p>Chase and flee in a 60-second game of tag against 3 rivals on 3 maps. Dash, dodge and don't be IT when time runs out.</p></a>
-      <a class="game-card" href="bomb-arena/"><h2>Bomb Arena</h2><p>2 players: blast bricks and your rival, Bomberman style.</p></a>
+      <a class="game-card" data-2p href="bomb-arena/"><h2>Bomb Arena</h2><p>2 players: blast bricks and your rival, Bomberman style.</p></a>
       <a class="game-card" href="maze-muncher/"><h2>Maze Muncher</h2><p>Eat every dot, grab power pellets and chase the ghosts through the maze.</p></a>
       <a class="game-card" href="mini-golf/"><h2>Mini Golf</h2><p>Nine holes with sand, water, bumpers and a windmill. Drag back and putt.</p></a>
       <a class="game-card" href="cannon-blast/"><h2>Cannon Blast</h2><p>Aim your cannon and topple the towers to pop every monster in 10 levels.</p></a>
@@ -318,34 +320,34 @@
       <a class="game-card" href="evan-rodeo/"><h2>Evan's Rodeo</h2><p>A pixel story: design your cowboy, watch a champion say nobody can beat him, then explore Maple Hollow: help townsfolk, learn rope, jump and ride skills, sleep at home, and win the rodeo.</p></a>
       <a class="game-card" href="star-invaders/"><h2>Star Invaders</h2><p>Blast waves of alien invaders, hide behind shields and shoot the bonus UFO.</p></a>
       <a class="game-card" href="missile-defense/"><h2>Missile Defense</h2><p>Launch interceptors to shoot down incoming missiles and save your cities.</p></a>
-      <a class="game-card" href="robot-soccer/"><h2>Robot Soccer</h2><p>Play a quick game of robot soccer and out-score the other bot.</p></a>
-      <a class="game-card" href="frizby-flick/"><h2>Frizby Flick</h2><p>Flick your Frisbee at colorful targets.</p></a>
-      <a class="game-card" href="target-toss/"><h2>Target Toss</h2><p>Charge up your throw and hit the targets.</p></a>
+      <a class="game-card" data-2p href="robot-soccer/"><h2>Robot Soccer</h2><p>Play a quick game of robot soccer and out-score the other bot.</p></a>
+      <a class="game-card" data-2p href="frizby-flick/"><h2>Frizby Flick</h2><p>Flick your Frisbee at colorful targets.</p></a>
+      <a class="game-card" data-2p href="target-toss/"><h2>Target Toss</h2><p>Charge up your throw and hit the targets.</p></a>
       <a class="game-card" href="star-catch/"><h2>Star Catch</h2><p>Catch falling neon stars as fast as you can.</p></a>
-      <a class="game-card" href="neon-tag/"><h2>graviTAGs</h2><p>A local one to four player platform tag game. Play solo against 1 to 5 robots, or add them to a friends match.</p></a>
+      <a class="game-card" data-2p href="neon-tag/"><h2>graviTAGs</h2><p>A local one to four player platform tag game. Play solo against 1 to 5 robots, or add them to a friends match.</p></a>
       <a class="game-card" href="alien-atack/"><h2>Alien Atack</h2><p>Blast neon alien spaceships in this space shooter.</p></a>
       <a class="game-card" href="waveway-surfers/"><h2>Waveway Surfers</h2><p>Surf an endless ocean and dodge the obstacles.</p></a>
-      <a class="game-card" href="ping-pong-pop/"><h2>Ping Pong Pop</h2><p>A colorful two-player ping pong game.</p></a>
+      <a class="game-card" data-2p href="ping-pong-pop/"><h2>Ping Pong Pop</h2><p>A colorful two-player ping pong game.</p></a>
       <a class="game-card" href="bubble-pop-shooter/"><h2>Bubble Pop Shooter</h2><p>Shoot and match colored bubbles to clear the board.</p></a>
       <a class="game-card" href="brick-breaker-blast/"><h2>Brick Breaker Blast</h2><p>A colorful brick breaker with a bouncing ball.</p></a>
       <a class="game-card" href="hide-and-seek/"><h2>Hide and Seek</h2><p>Find the hiders, or sneak into a hiding spot and outsmart the seeker.</p></a>
       <a class="game-card" href="life-of-a-thief/"><h2>Life of a Thief</h2><p>A rage-bait platformer with 1000 levels, moving platforms, buttons and powerups. Trust nothing.</p></a>
-      <a class="game-card" href="freeze-tag/"><h2>Freeze Tag 3D</h2><p>A huge first-person 3D freeze tag with 20 runners and 10 freezers (15 runners in Freezer mode) on 5 maps: arena, maze, castle, city and forest. Earn coins to buy any of 66 kits, like thaw bombs, barriers and ropes, then use them free every round. Play as a runner or a freezer, solo or online with a friend on their own device.</p></a>
+      <a class="game-card" data-2p href="freeze-tag/"><h2>Freeze Tag 3D</h2><p>A huge first-person 3D freeze tag with 20 runners and 10 freezers (15 runners in Freezer mode) on 5 maps: arena, maze, castle, city and forest. Earn coins to buy any of 66 kits, like thaw bombs, barriers and ropes, then use them free every round. Play as a runner or a freezer, solo or online with a friend on their own device.</p></a>
       <a class="game-card" href="cup-shuffle/"><h2>Cup Shuffle</h2><p>Follow the ball under the cups as they swap faster and faster.</p></a>
       <a class="game-card" href="fighter-merge/"><h2>Fighter Merge</h2><p>Recruit fighters and projectile-throwing helpers, merge matching ones into stronger warriors and watch them battle wave after wave.</p></a>
       <a class="game-card" href="balloon-pop/"><h2>Balloon Pop</h2><p>Pop rising balloons, grab gold ones and avoid the bombs.</p></a>
       <a class="game-card" href="type-rush/"><h2>Type Rush</h2><p>Type each word before the clock runs out. Faster every word.</p></a>
       <a class="game-card" href="dots-and-boxes/"><h2>Dots and Boxes</h2><p>Draw lines, close boxes and out-claim the CPU on a 5x5 grid.</p></a>
-      <a class="game-card" href="cafe-tycoon/"><h2>Ape Market</h2><p>A big scrolling Monkey Mart-style supermarket with 9 markets to unlock (Ape, Fish, Bakery, Candy, Toy, Pet, Pizza, Tech, Space): 8 goods, farms and machines, shelves, 3 registers, cashiers, helpers, rich apes, graffiti vandals, up to 3 buyable security guards (caught vandals vanish in multicolored smoke that can stun them; sometimes 3 vandals come at once), buyable shelves and 14 kinds of upgrade pads.</p></a>
+      <a class="game-card" data-2p href="cafe-tycoon/"><h2>Ape Market</h2><p>A big scrolling Monkey Mart-style supermarket with 9 markets to unlock (Ape, Fish, Bakery, Candy, Toy, Pet, Pizza, Tech, Space): 8 goods, farms and machines, shelves, 3 registers, cashiers, helpers, rich apes, graffiti vandals, up to 3 buyable security guards (caught vandals vanish in multicolored smoke that can stun them; sometimes 3 vandals come at once), buyable shelves and 14 kinds of upgrade pads.</p></a>
       <a class="game-card" href="fredrick-patterson/"><h2>Fredrick Patterson</h2><p>Walk around as Fredrick Patterson (born 1871 in Washington, DC) and catch falling years, chase cities, find his family and match memory cards to learn his life. Meet his wife Bettie and become the first Black man to own an auto business. Hunt for the lost Patterson-Greenfield ghost car, then drive it past obstacles and red lights. Pivot to school buses and drive a bus route to school (The Yellow Bus Legacy). Play as Charles escaping slavery on foot in 1861. Hearts, 13 levels and a final exam.</p></a>
       <a class="game-card" href="i-have-a-dream/"><h2>I Have a Dream</h2><p>A memory game about Martin Luther King Jr.'s 1963 speech: match facts and famous lines, then complete the line.</p></a>
-      <a class="game-card" href="army-clash/"><h2>Army Clash</h2><p>Spawn soldiers, archers, tanks and rockets and destroy the enemy base. Play 2 players or against a robot army.</p></a>
-      <a class="game-card" href="trench-wars/"><h2>Trench Wars</h2><p>Top-down army shooter: lead your squad, dodge behind cover and drain the enemy's tickets or play Capture the Commander (grab the enemy commander and carry him home). 3 maps, grenades, dash, power-up crates and sound. 2 players or vs a robot commander.</p></a>
+      <a class="game-card" data-2p href="army-clash/"><h2>Army Clash</h2><p>Spawn soldiers, archers, tanks and rockets and destroy the enemy base. Play 2 players or against a robot army.</p></a>
+      <a class="game-card" data-2p href="trench-wars/"><h2>Trench Wars</h2><p>Top-down army shooter: lead your squad, dodge behind cover and drain the enemy's tickets or play Capture the Commander (grab the enemy commander and carry him home). 3 maps, grenades, dash, power-up crates and sound. 2 players or vs a robot commander.</p></a>
       <a class="game-card" href="rage-button/"><h2>Rage Button</h2><p>100 levels of pure rage bait: dodging buttons, fake progress and loading bars, popup ads, a lying captcha, an inverted slider, password rules, a bouncing target and endless "are you sure?" prompts.</p></a>
-      <a class="game-card" href="party/"><h2>Game Party</h2><p>Host or join a party with a 4-letter code: the host picks games, friends send requests, play head-to-head (or a score battle in any game on the site) and everyone else watches live.</p></a>
+      <a class="game-card" data-2p href="party/"><h2>Game Party</h2><p>Host or join a party with a 4-letter code: the host picks games, friends send requests, play head-to-head (or a score battle in any game on the site) and everyone else watches live.</p></a>
       <a class="game-card" href="rebellion-riot/"><h2>Rebellion Riot</h2><p>A run-and-gun shooter: aim with the mouse (or tap on a phone), shoot robot grunts, runners and snipers, throw grenades, buy upgrades and helpers, and take down a giant robot boss at the end of every endless mission.</p></a>
-      <a class="game-card" href="army-commando/"><h2>Tile IO</h2><p>A hex.io-style territory battle: lead your commando out of camp, claim ground, march back to lock it in and cut enemy trails to eliminate rival armies. Try Circle mode: a round player that steers diagonally with the mouse. If you are caught you come back in unless the others own half the map. Try Teams and Teams circle: you and two soldier robots form one army (start together, share all ground) against a red army of three robots. Works with keys or touch.</p></a>
-      <a class="game-card" href="capture-the-flag/"><h2>Capture the Flag</h2><p>3 vs 3 capture the flag in a big mirrored maze: steal the flag, tag enemies in your own half, grab power-ups and carry it home. 1 or 2 players, 2D or first-person 3D with split screen and minimap.</p></a>
+      <a class="game-card" data-2p href="army-commando/"><h2>Tile IO</h2><p>A hex.io-style territory battle: lead your commando out of camp, claim ground, march back to lock it in and cut enemy trails to eliminate rival armies. Try Circle mode: a round player that steers diagonally with the mouse. If you are caught you come back in unless the others own half the map. Try Teams and Teams circle: you and two soldier robots form one army (start together, share all ground) against a red army of three robots. Works with keys or touch.</p></a>
+      <a class="game-card" data-2p href="capture-the-flag/"><h2>Capture the Flag</h2><p>3 vs 3 capture the flag in a big mirrored maze: steal the flag, tag enemies in your own half, grab power-ups and carry it home. 1 or 2 players, 2D or first-person 3D with split screen and minimap.</p></a>
       <a class="game-card" href="dodgeball/"><h2>Dodgeball</h2><p>4 vs 4 dodgeball or snowball fight: throw balls, go down when hit and get back up when your team hits someone.</p></a>
       <a class="game-card" href="alien-king/"><h2>Alien King</h2><p>A planets.io-style space game: rule a tiny alien planet, gobble space dust and asteroids, swallow smaller rival planets and dodge the big ones. Mouse steer, boost, minimap and leaderboard.</p></a>
       <a class="game-card" href="commando/"><h2>Army Commando</h2><p>Top-down commando missions: sneak past patrolling soldiers, blow up the radio towers with your rifle and grenades, then reach the extraction zone. Endless missions that get harder.</p></a>
@@ -369,7 +371,7 @@
       <a class="game-card" href="pipe-panic/"><h2>Pipe Panic</h2><p>Rotate the pipes to connect the water source to every tile in as few moves as you can.</p></a>
       <a class="game-card" href="code-breaker/"><h2>Code Breaker</h2><p>Crack the secret 4-color code in 10 tries using the white and red hint dots.</p></a>
       <a class="game-card" href="pig-escape/"><h2>Pig Escape</h2><p>A funny real-time pixel farm escape: translators for every animal, bribe toll-gate guards, learn jokes (one horse needs a really funny one), lever puzzles, tunnels, Lila and a rescued piglet.</p></a>
-      <a class="game-card" href="darts/"><h2>Darts</h2><p>Race from 301 to exactly 0 on a real dartboard. A dot sweeps side to side (2 seconds across): click to lock it, then it moves up and down: click again and the dart lands exactly there. Red and Blue take turns, or play a robot on Easy, Normal or Hard.</p></a>
+      <a class="game-card" data-2p href="darts/"><h2>Darts</h2><p>Race from 301 to exactly 0 on a real dartboard. A dot sweeps side to side (2 seconds across): click to lock it, then it moves up and down: click again and the dart lands exactly there. Red and Blue take turns, or play a robot on Easy, Normal or Hard.</p></a>
     </section>
   </main>
   <script>
@@ -424,15 +426,20 @@
     })();
   </script>  <script>
     (function () {
+      var two = document.getElementById("only2p"), only2 = false;
+      try { only2 = localStorage.getItem("only2p") === "1"; } catch (e) {}
       var q = document.getElementById("search"), none = document.getElementById("noMatch"), box = document.querySelector(".games");
       function filter() {
         var s = q.value.trim().toLowerCase(), words = s.split(/\s+/).filter(Boolean), shown = 0;
         Array.prototype.forEach.call(box.querySelectorAll(".game-card"), function (a) {
-          var txt = a.textContent.toLowerCase(), ok = words.every(function (w) { return txt.indexOf(w) >= 0; });
+          var txt = a.textContent.toLowerCase(), ok = words.every(function (w) { return txt.indexOf(w) >= 0; }) && (!only2 || a.hasAttribute("data-2p"));
           a.style.display = ok ? "" : "none"; if (ok) shown++;
         });
         none.hidden = shown > 0;
       }
+      function paint() { two.setAttribute("aria-pressed", only2); two.classList.toggle("on", only2); two.textContent = only2 ? "👥 2 player games: showing only these (tap for all)" : "👥 2 player games"; }
+      two.onclick = function () { only2 = !only2; try { localStorage.setItem("only2p", only2 ? "1" : "0"); } catch (e) {} paint(); filter(); };
+      paint(); filter();
       q.addEventListener("input", filter);
     })();
   </script>
