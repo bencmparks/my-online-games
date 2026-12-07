@@ -396,6 +396,29 @@ function hud(vx,p){
   x.fillText((teams?TEAMS[p.tm-1][0]+" team ":"Territory ")+(100*mine/tot).toFixed(1)+"%",vx+10,22);
   x.font="13px Arial";x.fillStyle="#bbf7d0";x.fillText(p.name+"  Kills "+p.kills+"  Best "+best+"%",vx+10,44);
 }
+const mini=document.createElement("canvas");
+function drawMini(){
+  const w=Math.min(170,c.width*.24),h=w*CH/CW,mx=8,my=c.height-h-8,g=mini.getContext("2d");
+  if(!drawMini.im||drawMini.im.width!==CW||drawMini.im.height!==CH){mini.width=CW;mini.height=CH;drawMini.im=g.createImageData(CW,CH);drawMini.t=0}
+  const now=performance.now();
+  if(now-drawMini.t>150){
+    drawMini.t=now;const d=new Uint32Array(drawMini.im.data.buffer);
+    for(let k=0;k<owner.length;k++){const o=owner[k];if(o){const q=RGB[o-1];d[k]=q[0]|q[1]<<8|q[2]<<16|255<<24}else d[k]=0xff130d0b}
+    g.putImageData(drawMini.im,0,0);
+  }
+  x.fillStyle="#000a";x.fillRect(mx-3,my-3,w+6,h+6);
+  x.imageSmoothingEnabled=false;x.globalAlpha=.9;x.drawImage(mini,mx,my,w,h);x.globalAlpha=1;
+  x.strokeStyle="#3f5b3a";x.lineWidth=1;x.strokeRect(mx-.5,my-.5,w+1,h+1);
+  const sx=w/(CW*CS),sy=h/(CH*CS);
+  for(const a of ag){
+    if(!a.alive)continue;const q=cpos(a),me=a.id===(V0&&V0.id)||(!a.bot);
+    x.fillStyle=a.col;x.beginPath();x.arc(mx+q[0]*sx,my+q[1]*sy,me?3:1.6,0,7);x.fill();
+    if(me){x.strokeStyle="#fff";x.lineWidth=1;x.stroke()}
+  }
+  const v=V0&&V0.alive?cpos(V0):null;
+  if(v){const vw=c.width/ZOOM*sx,vh=c.height/ZOOM*sy;x.strokeStyle="#fff";x.strokeRect(mx+v[0]*sx-vw/2,my+v[1]*sy-vh/2,vw,vh)}
+}
+let V0=null;
 function draw(){
   const V=isGuest?ag[meId-1]:ag[0];
   x.fillStyle="#040704";x.fillRect(0,0,c.width,c.height);
@@ -403,6 +426,7 @@ function draw(){
   else if(hum.length>1&&!onl){drawWorld(0,c.width/2,hum[0],0);drawWorld(c.width/2,c.width/2,hum[1],1);x.fillStyle="#3f5b3a";x.fillRect(c.width/2-2,0,4,c.height)}
   else drawWorld(0,c.width,V,0);
   if(flash>0){x.fillStyle="rgba(255,255,255,"+flash*.5+")";x.fillRect(0,0,c.width,c.height)}
+  V0=V;if(!won)drawMini();
   const tot=owner.length;
   if(!won&&V){hud(0,V);if(hum.length>1&&!onl)hud(c.width/2,hum[1])}
   const rows=teams?TEAMS.map((t,i)=>({col:t[1],name:t[0]+hum.filter(h=>h.tm===i+1).map(h=>" ("+h.name+")").join(""),n:cnt[i]||0,tm:i+1})):ag.map(a=>({col:a.col,name:a.name,n:cnt[a.tm-1]||0,tm:a.tm}));
