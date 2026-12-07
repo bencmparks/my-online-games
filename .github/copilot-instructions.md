@@ -50,7 +50,7 @@ Keep a list of my games here.
 - Hangman (`hangman/`)
 - Slide Puzzle (`slide-puzzle/`)
 - Archery (`archery/`)
-- Tower Defense (`tower-defense/`)
+- Tower Defense (`tower-defense/`, 12 levels with different paths (10-15 waves each, tougher enemies and more bosses as you go; winning unlocks the next level, progress saved in localStorage towerDefenseLevel))
 - Hoops (`hoops/`)
 - Mini Sudoku (`mini-sudoku/`)
 - Mancala (`mancala/`)

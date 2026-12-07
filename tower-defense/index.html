@@ -4,35 +4,74 @@
 main{width:min(100%,44rem);padding:1.5rem;border:.2rem solid #f87171;border-radius:1.25rem;background:rgb(8 12 30 / 94%);text-align:center}a{color:#7dd3fc}h1{margin:.6rem 0;color:#f87171;letter-spacing:.05em;font-size:1.6rem}
 canvas{display:block;width:100%;height:auto;margin:1rem 0;border:.2rem solid #475569;border-radius:.4rem;background:#166534;touch-action:none}
 .pad{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.6rem;margin-top:.5rem;user-select:none;-webkit-user-select:none}
-button{border:.2rem solid transparent;border-radius:.5rem;background:#f87171;color:#1e293b;cursor:pointer;font:inherit;font-weight:bold;touch-action:none;min-width:6.5rem;height:3.4rem;font-size:1rem}button.on{border-color:#fde047;box-shadow:0 0 .6rem #fde047}
+button{border:.2rem solid transparent;border-radius:.5rem;background:#f87171;color:#1e293b;cursor:pointer;font:inherit;font-weight:bold;touch-action:none;min-width:6.5rem;height:3.4rem;font-size:1rem}#lv button{min-width:2.6rem;height:2.4rem;font-size:.95rem}#lv button:disabled{opacity:.4;cursor:not-allowed}button.on{border-color:#fde047;box-shadow:0 0 .6rem #fde047}
 </style></head>
 <body><main><a href="../">← All games</a><h1>🏰 Tower Defense</h1>
-<p>Stop 10 waves of invaders before they cross the path. You have 20 lives, and the last wave brings a boss!</p>
+<p>Stop every wave of invaders before they cross the path. You have 20 lives, and the last wave of each level brings a boss! There are 12 levels with different paths: beat a level to unlock the next one, and the invaders get tougher as you go.</p>
 <p><strong>Pick a tower</strong> (buttons or keys <strong>1 / 2 / 3</strong>), then <strong>click or tap a build spot</strong>. <strong>Click a tower</strong> to upgrade it (up to level 3). <strong>E</strong> or the button starts the next wave.</p>
 <canvas id="g" width="640" height="480" aria-label="Tower Defense game"></canvas>
+<div class="pad" id="lv" aria-label="Levels"></div>
 <div class="pad"><button data-t="0" type="button">🏹 Archer 50</button><button data-t="1" type="button">💣 Cannon 90</button><button data-t="2" type="button">❄️ Frost 70</button><button data-k="wave" type="button">▶ START WAVE</button></div>
 </main>
 <script>
-const C=document.querySelector("#g"),x=C.getContext("2d"),W=640,H=480,MAXW=10;
-const PATH=[[-20,80],[540,80],[540,200],[100,200],[100,320],[540,320],[540,420],[660,420]];
-const SPOTS=[[170,140],[270,140],[370,140],[470,140],[600,140],[170,260],[270,260],[370,260],[470,260],[600,260],[170,380],[300,380],[430,380],[40,260],[40,140]].map(p=>({x:p[0],y:p[1],t:null}));
+const C=document.querySelector("#g"),x=C.getContext("2d"),W=640,H=480;
+let MAXW=10,LM=1,lv=1,unlocked=1,PATH=[],SPOTS=[];
+const LV=[
+ {n:"Green Meadow",p:[[-20,80],[540,80],[540,200],[100,200],[100,320],[540,320],[540,420],[660,420]],s:[[170,140],[270,140],[370,140],[470,140],[600,140],[170,260],[270,260],[370,260],[470,260],[600,260],[170,380],[300,380],[430,380],[40,260],[40,140]]},
+ {n:"Serpent",p:[[-20,70],[300,70],[300,170],[100,170],[100,270],[540,270],[540,380],[200,380],[200,440],[660,440]]},
+ {n:"Canyon Run",p:[[80,-20],[80,400],[200,400],[200,80],[320,80],[320,400],[440,400],[440,80],[560,80],[560,500]]},
+ {n:"The Spiral",p:[[-20,70],[600,70],[600,430],[40,430],[40,150],[500,150],[500,350],[140,350],[140,250],[360,250]]},
+ {n:"Twin Peaks",p:[[-20,440],[120,440],[120,100],[260,100],[260,440],[400,440],[400,100],[540,100],[540,440],[660,440]]},
+ {n:"Long Snake",p:[[-20,60],[600,60],[600,130],[40,130],[40,200],[600,200],[600,270],[40,270],[40,340],[600,340],[600,410],[660,410]]},
+ {n:"Stairway",p:[[-20,440],[200,440],[200,300],[420,300],[420,160],[620,160],[620,80],[300,80],[300,200]]},
+ {n:"Crossroads",p:[[-20,240],[280,240],[280,70],[360,70],[360,400],[200,400],[200,150],[500,150],[500,440],[660,440]]},
+ {n:"The Ring",p:[[-20,250],[100,250],[100,90],[540,90],[540,400],[100,400],[100,300],[440,300],[440,190],[200,190]]},
+ {n:"Fortress",p:[[320,-20],[320,100],[80,100],[80,380],[560,380],[560,100],[440,100],[440,280],[200,280],[200,200]]},
+ {n:"Wild Maze",p:[[-20,90],[220,90],[220,400],[320,400],[320,90],[420,90],[420,400],[520,400],[520,200],[660,200]]},
+ {n:"Gauntlet",p:[[-20,440],[60,440],[60,60],[160,60],[160,440],[260,440],[260,60],[360,60],[360,440],[460,440],[460,60],[560,60],[560,440],[660,440]]}
+];
+try{unlocked=Math.min(LV.length,+localStorage.getItem("towerDefenseLevel")||1);lv=unlocked}catch(e){}
+let segs=[],plen=0;
+function dseg(px,py,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy,u=Math.max(0,Math.min(1,((px-a[0])*dx+(py-a[1])*dy)/l2));return Math.hypot(px-a[0]-u*dx,py-a[1]-u*dy)}
+function genSpots(p){
+ const out=[];let side=1;
+ for(let i=1;i<p.length;i+=1){
+  const a=p[i-1],b=p[i],l=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=-(b[1]-a[1])/l,ny=(b[0]-a[0])/l;
+  for(let d=55;d<l-25;d+=100){
+   for(const sd of [side,-side]){
+    const px=a[0]+(b[0]-a[0])*d/l+nx*44*sd,py=a[1]+(b[1]-a[1])*d/l+ny*44*sd;
+    if(px<22||px>618||py<50||py>462)continue;
+    if(p.slice(1).some((q,j)=>dseg(px,py,p[j],q)<32))continue;
+    if(out.some(o=>Math.hypot(o.x-px,o.y-py)<44))continue;
+    out.push({x:Math.round(px),y:Math.round(py),t:null})}
+   side=-side}}
+ return out.slice(0,26)
+}
+function load(n){
+ lv=n;const L=LV[n-1];PATH=L.p;MAXW=10+Math.floor((n-1)/2);LM=1+.1*(n-1);
+ SPOTS=L.s?L.s.map(q=>({x:q[0],y:q[1],t:null})):genSpots(L.p);
+ segs=[];plen=0;PATH.slice(1).forEach((p,i)=>{const a=PATH[i],l=Math.hypot(p[0]-a[0],p[1]-a[1]);segs.push({a,p,l,s:plen});plen+=l});
+ mode="title";wave=0;queue=[];en=[];pj=[];fx=[];active=false;syncLv()
+}
 const TT=[{n:"Archer",cost:50,range:110,rate:28,dmg:12,color:"#22c55e"},{n:"Cannon",cost:90,range:95,rate:80,dmg:28,splash:45,color:"#78716c"},{n:"Frost",cost:70,range:90,rate:50,dmg:3,splash:38,slow:.5,color:"#67e8f9"}];
 const ET={grunt:{hp:1,sp:1,r:9,c:"#a3e635",rw:6,l:1},fast:{hp:.6,sp:1.9,r:7,c:"#fbbf24",rw:7,l:1},tank:{hp:3.2,sp:.65,r:12,c:"#a855f7",rw:16,l:2},boss:{hp:1,sp:.5,r:20,c:"#dc2626",rw:150,l:5}};
-let segs=[],plen=0;PATH.slice(1).forEach((p,i)=>{const a=PATH[i],l=Math.hypot(p[0]-a[0],p[1]-a[1]);segs.push({a,p,l,s:plen});plen+=l});
 function at(d){for(const s of segs)if(d<=s.s+s.l){const f=(d-s.s)/s.l;return[s.a[0]+(s.p[0]-s.a[0])*f,s.a[1]+(s.p[1]-s.a[1])*f]}return PATH[PATH.length-1]}
 let mode="title",sel=0,coins=150,lives=20,wave=0,queue=[],spawnT=0,en=[],pj=[],fx=[],best=0,t=0,mouse=[0,0],msg="",msgT=0,active=false;
 try{best=+localStorage.getItem("towerDefenseBest")||0}catch(e){}
-function reset(){SPOTS.forEach(s=>s.t=null);coins=150;lives=20;wave=0;queue=[];en=[];pj=[];fx=[];active=false;mode="play";say("Place towers, then press E to start wave 1")}
+load(lv);
+function reset(){SPOTS.forEach(s=>s.t=null);coins=150+40*(lv-1);lives=20;wave=0;queue=[];en=[];pj=[];fx=[];active=false;mode="play";say(`Level ${lv}: ${LV[lv-1].n}. Place towers, then press E to start wave 1`)}
+function syncLv(){document.querySelectorAll("#lv button").forEach(b=>{const n=+b.dataset.l;b.classList.toggle("on",n===lv);b.disabled=n>unlocked})}
+const lvBox=document.querySelector("#lv");LV.forEach((L,i)=>{const b=document.createElement("button");b.type="button";b.dataset.l=i+1;b.textContent=i+1;b.title=L.n;b.addEventListener("click",()=>{load(i+1);reset()});lvBox.append(b)});syncLv();
 function say(m){msg=m;msgT=180}
 function makeWave(n){
  const q=[],hp=1+n*.45+n*n*.12;
  for(let i=0;i<5+n*2;i+=1)q.push("grunt");
  if(n>=2)for(let i=0;i<n*2;i+=1)q.push("fast");
  if(n>=4)for(let i=0;i<Math.floor(n/2);i+=1)q.push("tank");
- if(n===MAXW)q.push("boss");
+ const nb=n===MAXW?1+Math.floor((lv-1)/3):0;
  for(let i=q.length-1;i>0;i-=1){const j=Math.floor(Math.random()*(i+1));[q[i],q[j]]=[q[j],q[i]]}
- if(n===MAXW){q.splice(q.indexOf("boss"),1);q.splice(Math.floor(q.length*.6),0,"boss")}
- return q.map(k=>({k,hp:hp}))
+ for(let b=0;b<nb;b+=1)q.splice(Math.floor(q.length*(.55+.4*b/nb)),0,"boss");
+ return q.map(k=>({k,hp:hp*LM}))
 }
 function startWave(){
  if(mode!=="play"||queue.length||wave>=MAXW)return;
@@ -40,11 +79,12 @@ function startWave(){
  if(wave>best){best=wave;try{localStorage.setItem("towerDefenseBest",best)}catch(e){}}
  say(wave===MAXW?"FINAL WAVE - boss incoming!":`Wave ${wave}`)
 }
-function spawn(q){const d=ET[q.k],base=q.k==="boss"?1600:30*q.hp;en.push({k:q.k,d:0,hp:base*d.hp,max:base*d.hp,slow:0})}
+function spawn(q){const d=ET[q.k],base=q.k==="boss"?1600*LM:30*q.hp;en.push({k:q.k,d:0,hp:base*d.hp,max:base*d.hp,slow:0})}
 function upCost(s){return Math.round(TT[s.t.k].cost*.8*s.t.l)}
 function stat(s){const b=TT[s.t.k],m=1+(s.t.l-1)*.45;return{range:b.range*(1+(s.t.l-1)*.12),rate:b.rate/(1+(s.t.l-1)*.2),dmg:b.dmg*m,splash:b.splash?b.splash*(1+(s.t.l-1)*.1):0,slow:b.slow}}
 function click(px,py){
- if(mode==="title"||mode==="over"||mode==="won"){reset();return}
+ if(mode==="won"){load(lv<LV.length?lv+1:1);reset();return}
+ if(mode==="title"||mode==="over"){reset();return}
  const s=SPOTS.find(s=>Math.hypot(s.x-px,s.y-py)<20);if(!s)return;
  if(!s.t){const c=TT[sel].cost;if(coins<c){say("Not enough coins");return}coins-=c;s.t={k:sel,l:1,cd:0}}
  else if(s.t.l>=3)say("Tower is at max level");
@@ -55,7 +95,7 @@ function update(){
  t+=1;if(msgT>0)msgT-=1;if(mode!=="play")return;
  if(queue.length){spawnT-=1;if(spawnT<=0){spawn(queue.shift());spawnT=wave>=6?28:40}}
  for(const e of en){const d=ET[e.k];if(e.slow>0)e.slow-=1;e.d+=d.sp*(e.slow>0?.5:1)*1.0}
- for(const e of en)if(e.d>=plen&&e.hp>0){lives-=ET[e.k].l;e.hp=-1;e.esc=true;fx.push({x:620,y:420,r:5,c:"#ef4444"})}
+ for(const e of en)if(e.d>=plen&&e.hp>0){lives-=ET[e.k].l;e.hp=-1;e.esc=true;const ep=at(plen-12);fx.push({x:ep[0],y:ep[1],r:5,c:"#ef4444"})}
  for(const s of SPOTS){if(!s.t)continue;const st=stat(s);s.t.cd-=1;if(s.t.cd>0)continue;
   let tg=null;for(const e of en){if(e.hp<=0)continue;const p=at(e.d);if(Math.hypot(p[0]-s.x,p[1]-s.y)<=st.range&&(!tg||e.d>tg.d))tg=e}
   if(tg){s.t.cd=st.rate;pj.push({x:s.x,y:s.y,tg,k:s.t.k,dmg:st.dmg,sp:st.splash,sl:st.slow,lx:s.x,ly:s.y})}}
@@ -70,7 +110,7 @@ function update(){
  for(const e of en)if(e.hp<=0&&!e.esc&&!e.paid){e.paid=true;coins+=ET[e.k].rw}
  en=en.filter(e=>e.hp>0);fx=fx.filter(f=>(f.life=(f.life??8)-1)>0);
  if(lives<=0){lives=0;mode="over"}
- else if(active&&!queue.length&&!en.length){active=false;const b=15+wave*5;coins+=b;if(wave>=MAXW){mode="won";return}say(`Wave ${wave} cleared! +${b} coins`)}
+ else if(active&&!queue.length&&!en.length){active=false;const b=15+wave*5;coins+=b;if(wave>=MAXW){mode="won";if(lv<LV.length&&unlocked<lv+1){unlocked=lv+1;try{localStorage.setItem("towerDefenseLevel",unlocked)}catch(e){}}syncLv();return}say(`Wave ${wave} cleared! +${b} coins`)}
 }
 function key(k){
  if(k==="wave"){if(mode==="play")startWave();else click(0,0);return}
@@ -88,7 +128,7 @@ function draw(){
  x.fillStyle="#166534";x.fillRect(0,0,W,H);x.fillStyle="#15803d";for(let i=0;i<40;i+=1)x.fillRect((i*83)%W,(i*131)%H,18,4);
  x.lineJoin="round";x.lineCap="round";x.strokeStyle="#92400e";x.lineWidth=36;x.beginPath();PATH.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.stroke();
  x.strokeStyle="#b45309";x.lineWidth=28;x.stroke();
- x.fillStyle="#7f1d1d";x.fillRect(612,402,28,36);
+ const ep=at(plen-12);x.fillStyle="#7f1d1d";x.fillRect(ep[0]-14,ep[1]-18,28,36);
  let hover=null;
  for(const s of SPOTS){if(Math.hypot(s.x-mouse[0],s.y-mouse[1])<20)hover=s;
   if(!s.t){x.fillStyle="rgb(0 0 0 / 30%)";x.strokeStyle="#fde68a";x.lineWidth=2;x.beginPath();x.arc(s.x,s.y,17,0,7);x.fill();x.stroke();continue}
@@ -104,14 +144,14 @@ function draw(){
  for(const p of pj){x.fillStyle=p.k===1?"#111":p.k===2?"#a5f3fc":"#fef9c3";x.beginPath();x.arc(p.x,p.y,p.k===1?5:3,0,7);x.fill()}
  for(const f of fx){x.fillStyle=f.c;x.globalAlpha=.4;x.beginPath();x.arc(f.x,f.y,f.r,0,7);x.fill();x.globalAlpha=1}
  x.fillStyle="rgb(0 0 0 / 55%)";x.fillRect(0,0,W,30);
- text(`❤ ${lives}`,10,22,18,"#fca5a5");text(`💰 ${coins}`,90,22,18,"#fde047");text(`Wave ${wave}/${MAXW}`,W/2,22,18,"#fff","center");text(`Best wave ${best}`,W-10,22,16,"#86efac","right");
+ text(`❤ ${lives}`,10,22,18,"#fca5a5");text(`💰 ${coins}`,90,22,18,"#fde047");text(`Level ${lv} · Wave ${wave}/${MAXW}`,W/2,22,18,"#fff","center");text(`Best wave ${best}`,W-10,22,16,"#86efac","right");
  if(msgT>0&&mode==="play")text(msg,W/2,H-20,22,"#fde047","center");
  if(mode!=="play"){
   x.fillStyle="rgb(2 6 23 / 65%)";x.fillRect(0,0,W,H);
-  if(mode==="title")text("TOWER DEFENSE",W/2,190,52,"#f87171","center");
-  else if(mode==="won")text("VICTORY!",W/2,190,56,"#4ade80","center");
+  if(mode==="title"){text("TOWER DEFENSE",W/2,170,52,"#f87171","center");text(`Level ${lv}: ${LV[lv-1].n}`,W/2,225,26,"#fde047","center")}
+  else if(mode==="won"){text("LEVEL COMPLETE!",W/2,190,50,"#4ade80","center");text(lv<LV.length?`Next: Level ${lv+1}, ${LV[lv].n}`:"You beat every level!",W/2,235,24,"#fff","center")}
   else{text("DEFEATED",W/2,180,52,"#f87171","center");text(`You reached wave ${wave}`,W/2,225,24,"#fff","center")}
-  if(Math.floor(t/30)%2)text("Press E or click to "+(mode==="title"?"start":"play again"),W/2,300,24,"#fff","center")}
+  if(Math.floor(t/30)%2)text("Press E or click to "+(mode==="title"?"start":mode==="won"?(lv<LV.length?"continue":"start over"):"try again"),W/2,300,24,"#fff","center")}
 }
 function frame(){update();draw();requestAnimationFrame(frame)}
 sync();frame();
