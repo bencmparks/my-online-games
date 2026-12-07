@@ -254,7 +254,7 @@ c.addEventListener("pointerdown",e=>{if(over){newGame();return}if(twoP)return;po
 c.addEventListener("pointermove",e=>{if(e.pointerType!=="mouse"&&!(e.buttons&1))return;pos(e)});
 document.getElementById("again").onclick=newGame;
 const tmB=document.getElementById("tmBtns");
-COLS_SOLO.forEach((col,i)=>{const b=document.createElement("button");b.style.background=col;b.style.minWidth="2.6rem";b.title=NAMES_SOLO[i]||"You";b.textContent=i+1;b.onclick=()=>{if(isGuest||onl)return;myTm=i+1;localStorage.setItem("tile-io-team",myTm);syncUI();newGame()};tmB.append(b)});
+COLS_SOLO.forEach((col,i)=>{const b=document.createElement("button");b.style.background=col;b.style.minWidth="2.6rem";b.title=NAMES_SOLO[i]||"You";b.textContent=i+1;b.onclick=()=>{if(isGuest)return;myTm=i+1;localStorage.setItem("tile-io-team",myTm);syncUI();newGame()};tmB.append(b)});
 function syncUI(){
   document.getElementById("tmRow").hidden=teams;[...tmB.children].forEach((b,i)=>b.classList.toggle("on",i+1===myTm));
   if(!teams)twoP=false;
