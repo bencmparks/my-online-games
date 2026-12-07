@@ -23,15 +23,18 @@ button{margin:.5rem .25rem 0;padding:.6rem 1.1rem;border:1px solid #4b7a4b;borde
 <main>
 <a href="../">← All games</a>
 <h1>Tile IO</h1>
-<p>Lead your commando out of your camp, claim ground and march back to lock it in. Cut an enemy's trail to eliminate them, and don't let anyone cut yours. Move with WASD or arrows, or click or tap where you want to go. In Circle mode you are a round circle and steer in any direction, even diagonally, by moving the mouse. You only see a fifth of the board, with you in the middle. If you are caught, you come back in at a new camp as long as the others own less than half of the map. In the Teams modes there are ten teams of soldier robots: you join one (you start at the same spot as your mates and share all the ground) and every time you are caught you come back on a different team. Pick a Speed (Snail, Slow, Normal, Fast) and a Map size (Small, Normal, Large); they work with every mode above. Choose 2 players for a split-screen match on the same map (player 1 uses WASD, player 2 the arrow keys); you may end up as teammates or enemies. Your team wins at 95% of the map. Type your name below and it shows above you.</p>
+<p>Lead your commando out of your camp, claim ground and march back to lock it in. Cut an enemy's trail to eliminate them, and don't let anyone cut yours. Move with WASD or arrows, or click or tap where you want to go. In Circle mode you are a round circle and steer in any direction, even diagonally, by moving the mouse. You only see a fifth of the board, with you in the middle. If you are caught, you come back in at a new camp as long as the others own less than half of the map. In the Teams modes there are ten teams of soldier robots: you join one (you start at the same spot as your mates and share all the ground) and every time you are caught you come back on a different team. Pick a Speed (Snail, Slow, Normal, Fast) and a Map size (Small, Normal, Large); they work with every mode above. Choose 2 players for a split-screen match on the same map (player 1 uses WASD, player 2 the arrow keys); you may end up as teammates or enemies. Your team wins at 95% of the map. Two people on different devices can play the same mode together: one taps Host game and shares the 4-letter code, the other taps Join; you then share one map, see each other and each other's names and can kill each other (the host picks the mode, speed and map). Type your name below and it shows above you.</p>
 <div><button id="mClassic" class="on">Classic</button><button id="mCircle">Circle mode</button><button id="mTeams">Teams</button><button id="mTeamsCircle">Teams circle</button></div>
 <div>Speed: <button id="spSnail">Snail</button><button id="spSlow">Slow</button><button id="spNorm" class="on">Normal</button><button id="spFast">Fast</button></div>
 <div>Map: <button id="szSmall">Small</button><button id="szNorm" class="on">Normal</button><button id="szLarge">Large</button></div>
+<div id="tmRow">Your team: <span id="tmBtns"></span></div>
 <div id="pRow" hidden><button id="pl1" class="on">1 player</button><button id="pl2">2 players</button></div>
 <div class="names"><label>Name <input id="n1" maxlength="10" placeholder="Player 1"></label><label id="n2w" hidden>Player 2 <input id="n2" maxlength="10" placeholder="Player 2"></label></div>
+<div id="online"></div>
 <canvas id="c" width="800" height="560"></canvas>
 <button id="again">New game</button>
 </main>
+<script src="../online.js"></script>
 <script>
 const c=document.getElementById("c"),x=c.getContext("2d");
 let CW=100,CH=70,CS=8,SC=1,MS=1,SPD=1;const BK="army-commando-best";
@@ -42,7 +45,10 @@ const COLS_SOLO=["#22c55e","#ef4444","#3b82f6","#eab308","#a855f7","#f97316","#1
 let COLS=COLS_SOLO,RGB=toRGB(COLS);
 const NAMES_SOLO=["","Alpha","Bravo","Charlie","Delta","Echo","Foxtrot"];
 const TEAMS=[["Green","#22c55e"],["Red","#ef4444"],["Blue","#3b82f6"],["Yellow","#eab308"],["Purple","#a855f7"],["Orange","#f97316"],["Teal","#14b8a6"],["Pink","#ec4899"],["Silver","#d1d5db"],["Brown","#b45309"]],COLS_TEAM=TEAMS.map(t=>t[1]),PERTEAM=2;
-let teams=false,twoP=false,hum=[];
+let teams=false,twoP=false,hum=[],myTm=+localStorage.getItem("tile-io-team")||1;
+// online (2 devices): the host runs the game and the guest sends its keys/mouse and draws the host's snapshots
+let net=null,onl=false,isGuest=false,rName="Player 2",meId=0,sendT=0,fullT=0,needFull=true,winTeam=0;
+const rm={x:0,y:0,use:false};
 const NK="tile-io-names",saved=(()=>{try{return JSON.parse(localStorage.getItem(NK))||[]}catch(_){return[]}})();
 const n1=document.getElementById("n1"),n2=document.getElementById("n2");n1.value=saved[0]||"";n2.value=saved[1]||"";
 const nameOf=i=>((i?n2:n1).value.trim().slice(0,10))||(i?"Player 2":"Player 1");
@@ -51,14 +57,14 @@ const TW=[1,1,1,1,2.5,1,1,3,.25,3];
 // only teams that still have a living soldier (other than the one being moved) can be joined
 // a name containing a p gives a flat 40% chance of Purple; other names just use the normal weights
 const pickTeam=(old,nm)=>{const live=new Set(ag.filter(o=>o.alive&&o.tm!==old).map(o=>o.tm)),ok=i=>i!==old&&(!ag.length||live.has(i)),pOk=!ag.length||ag.some(o=>o.alive&&o.tm===5);const pn=/p/i.test(nm||"");if(pn&&pOk&&Math.random()<.4)return 5;let s=0;TW.forEach((w,i)=>{if((pn?i!==4:true)&&ok(i+1))s+=w});let r=Math.random()*s;for(let i=0;i<TW.length;i++){if((pn&&i===4)||!ok(i+1))continue;if((r-=TW[i])<0)return i+1}return old===1?2:1};
-function syncNames(){localStorage.setItem(NK,JSON.stringify([n1.value,n2.value]));hum.forEach((h,i)=>h.name=nameOf(i))}
+function syncNames(){localStorage.setItem(NK,JSON.stringify([n1.value,n2.value]));hum.forEach((h,i)=>{if(!h.remote)h.name=nameOf(i)});if(isGuest&&net)net.send({t:"hi",name:nameOf(0)})}
 n1.oninput=n2.oninput=syncNames;
 // soldiers of one team share one territory id (a.tm) in the Teams modes; owner[] holds a team id, trail[] an agent id
 const ally=(p,q)=>p===q||(teams&&p>0&&q>0&&ag[p-1]&&ag[q-1]&&ag[p-1].tm===ag[q-1].tm);
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
 let ag=[],over=false,won=false,winT=0,fall=[],best=+localStorage.getItem(BK)||0,cnt=[],cntT=0,flash=0,msg="",msgT=0;
-const mouse={x:-1,y:-1,use:false};
+const mouse0={x:-1,y:-1,use:false},mouse=mouse0;
 let circle=false;
 // the view shows about a fifth of the board, centred on you
 const ZOOM=Math.sqrt(5),cams=[{x:400,y:280},{x:400,y:280}];
@@ -89,17 +95,20 @@ function spawn(a){
   return true;
 }
 function newGame(){
+  if(isGuest)return;
   owner.fill(0);trail.fill(0);over=false;won=false;fall=[];ag=[];
   COLS=teams?COLS_TEAM:COLS_SOLO;RGB=toRGB(COLS);
   const defs=[];
   if(teams){
     const t1=pickTeam(0,nameOf(0));defs.push({name:nameOf(0),tm:t1,hp:0});
-    if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1,nameOf(1)),hp:1});
+    if(onl)defs.push({name:rName,tm:Math.random()<.5?t1:pickTeam(t1,rName),hp:1,remote:true});
+    else if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1,nameOf(1)),hp:1});
     for(let t=1;t<=TEAMS.length;t++)for(let j=1;j<=PERTEAM;j++)defs.push({name:TEAMS[t-1][0]+" "+j,tm:t,bot:true});
-  }else for(let i=0;i<COLS.length;i++)defs.push(i?{name:NAMES_SOLO[i],tm:i+1,bot:true}:{name:nameOf(0),tm:1,hp:0});
+  }else const rest=COLS.map((_,i)=>i+1).filter(v=>v!==myTm);for(let i=0;i<COLS.length;i++){const tm=i?rest[i-1]:myTm;defs.push(i===1&&onl?{name:rName,tm,hp:1,remote:true}:i?{name:NAMES_SOLO[tm-1],tm,bot:true}:{name:nameOf(0),tm,hp:0})};
   for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC*1.4*SPD;a.alive=false;a.trail=[];ag.push(a);spawn(a)}
   hum=ag.filter(a=>!a.bot);
-  msg="Go!";msgT=1.5;
+  msg="Go!";msgT=1.5;needFull=true;
+  if(onl&&net&&net.active())sendInit();
 }
 function pct(id){let s=0;for(let i=0;i<owner.length;i++)if(owner[i]===id)s++;return 100*s/owner.length}
 function kill(v,by){
@@ -127,16 +136,16 @@ function kill(v,by){
     if(teams){const per=new Array(TEAMS.length+1).fill(0);for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==old)per[owner[i]]++;others=Math.max(...per)}
     else for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==old)others++;
     cntT=0;
-    if(others/owner.length>=.5){over=true;if(lastPct>best){best=lastPct;localStorage.setItem(BK,best)}}
+    if(others/owner.length>=.5&&!v.remote){over=true;if(lastPct>best){best=lastPct;localStorage.setItem(BK,best)}}
     else if(teams){v.tm=pickTeam(old,v.name);msg=v.name+" caught! Joining the "+TEAMS[v.tm-1][0]+" team...";msgT=2}
-    else{msg="Caught! Coming back in...";msgT=2}
+    else{msg=onl?v.name+" caught!":"Caught! Coming back in...";msgT=2}
   }
   else if(by&&!by.bot){msg="Eliminated "+v.name+"!";msgT=1.5}
 }
 let lastPct=0;
 const WINPCT=100;
 function win(wt){
-  over=won=true;winT=0;msgT=0;
+  over=won=true;winTeam=wt;winT=0;msgT=0;
   if(lastPct>best){best=lastPct;localStorage.setItem(BK,best)}
   const m=document.createElement("canvas");m.width=CW;m.height=CH;const g=m.getContext("2d");
   const who=(hum.filter(h=>h.tm===wt).map(h=>h.name.toUpperCase()).join(" & ")||"YOU");
@@ -221,6 +230,7 @@ function botPick(a){
   return pick;
 }
 function pickPlayerDir(a){
+  const mouse=a.remote?rm:mouse0;
   if(mouse.use&&!twoP){
     const dx=mouse.x/(CS*ZOOM),dy=mouse.y/(CS*ZOOM);
     if(Math.abs(dx)>1||Math.abs(dy)>1){
@@ -233,21 +243,28 @@ const K1={KeyW:[0,-1],KeyS:[0,1],KeyA:[-1,0],KeyD:[1,0]},K2={ArrowUp:[0,-1],Arro
 addEventListener("keydown",e=>{
   if(e.target&&e.target.tagName==="INPUT")return;
   let d=K1[e.code],h=0;if(!d){d=K2[e.code];h=twoP?1:0}
+  if(d&&isGuest){e.preventDefault();mouse.use=false;net.send({t:"m",use:false});net.send({t:"k",d});return}
   if(d){e.preventDefault();if(!twoP)mouse.use=false;const p=hum[h];if(!p)return;if(circle)p.tang=Math.atan2(d[1],d[0]);if(p.alive&&!(d[0]===-p.dx&&d[1]===-p.dy&&p.out))p.nd=d}
   if(e.code==="Enter"&&over)newGame();
 });
-function pos(e){const r=c.getBoundingClientRect();mouse.x=(e.clientX-r.left)/r.width*c.width-c.width/2;mouse.y=(e.clientY-r.top)/r.height*c.height-c.height/2;mouse.use=true}
+let lastM=0;
+function pos(e){const r=c.getBoundingClientRect();mouse.x=(e.clientX-r.left)/r.width*c.width-c.width/2;mouse.y=(e.clientY-r.top)/r.height*c.height-c.height/2;mouse.use=true;
+  if(isGuest&&net){const n=performance.now();if(n-lastM>40){lastM=n;net.send({t:"m",x:mouse.x,y:mouse.y,use:true})}}}
 c.addEventListener("pointerdown",e=>{if(over){newGame();return}if(twoP)return;pos(e);try{c.setPointerCapture(e.pointerId)}catch(_){}});
 c.addEventListener("pointermove",e=>{if(e.pointerType!=="mouse"&&!(e.buttons&1))return;pos(e)});
 document.getElementById("again").onclick=newGame;
+const tmB=document.getElementById("tmBtns");
+COLS_SOLO.forEach((col,i)=>{const b=document.createElement("button");b.style.background=col;b.style.minWidth="2.6rem";b.title=NAMES_SOLO[i]||"You";b.textContent=i+1;b.onclick=()=>{if(isGuest||onl)return;myTm=i+1;localStorage.setItem("tile-io-team",myTm);syncUI();newGame()};tmB.append(b)});
 function syncUI(){
+  document.getElementById("tmRow").hidden=teams;[...tmB.children].forEach((b,i)=>b.classList.toggle("on",i+1===myTm));
   if(!teams)twoP=false;
   document.getElementById("pRow").hidden=!teams;document.getElementById("n2w").hidden=!twoP;
   document.getElementById("pl1").classList.toggle("on",!twoP);document.getElementById("pl2").classList.toggle("on",twoP);
 }
 document.getElementById("pl1").onclick=()=>{twoP=false;syncUI();newGame()};
-document.getElementById("pl2").onclick=()=>{twoP=true;syncUI();newGame()};
-function setMode(v,tm){
+document.getElementById("pl2").onclick=()=>{if(onl)return;twoP=true;syncUI();newGame()};
+function setMode(v,tm,fromHost){
+  if(isGuest&&!fromHost)return;
   [["spSnail",.3],["spSlow",.6],["spNorm",1],["spFast",1.6]].forEach(([id,s])=>document.getElementById(id).classList.toggle("on",s===SPD));
   [["szSmall",.7],["szNorm",1],["szLarge",1.6]].forEach(([id,s])=>document.getElementById(id).classList.toggle("on",s===MS));teams=!!tm;syncUI();circle=v;SC=v?2:1;CW=Math.round(100*SC*MS);CH=Math.round(70*SC*MS);CS=8/SC;owner=new Uint8Array(CW*CH);trail=new Uint8Array(CW*CH);terr.width=CW;terr.height=CH;[["mClassic",!v&&!tm],["mCircle",v&&!tm],["mTeams",!v&&tm],["mTeamsCircle",v&&tm]].forEach(([id,on])=>document.getElementById(id).classList.toggle("on",on));newGame()}
 [["spSnail",.3],["spSlow",.6],["spNorm",1],["spFast",1.6]].forEach(([id,s])=>document.getElementById(id).onclick=()=>{SPD=s;setMode(circle,teams)});
@@ -267,6 +284,7 @@ function step(a){
 }
 function stepFree(a){
   // circle mode: turn smoothly toward the mouse and glide at any angle
+  const mouse=a.remote?rm:mouse0;
   if(mouse.use&&!twoP){const dx=mouse.x/(CS*ZOOM),dy=mouse.y/(CS*ZOOM);if(Math.hypot(dx,dy)>1.5)a.tang=Math.atan2(dy,dx)}
   let df=a.tang-a.ang;df=Math.atan2(Math.sin(df),Math.cos(df));a.ang+=Math.max(-.2,Math.min(.2,df));
   a.dx=Math.cos(a.ang);a.dy=Math.sin(a.ang);
@@ -294,7 +312,7 @@ function update(dt){
   msgT-=dt;flash=Math.max(0,flash-dt);
   for(const a of ag){
     if(!a.alive){
-      if(!over){a.respawn-=dt;if(a.respawn<=0&&spawn(a)&&!a.bot){msg=teams?a.name+" is back on the "+TEAMS[a.tm-1][0]+" team!":"Back in the fight!";msgT=1.5}}
+      if(!over){a.respawn-=dt;if(a.respawn<=0&&spawn(a)&&!a.bot){msg=teams?a.name+" is back on the "+TEAMS[a.tm-1][0]+" team!":onl?a.name+" is back!":"Back in the fight!";msgT=1.5}}
       continue;
     }
     if(over)continue;
@@ -380,14 +398,15 @@ function hud(vx,p){
   x.font="13px Arial";x.fillStyle="#bbf7d0";x.fillText(p.name+"  Kills "+p.kills+"  Best "+best+"%",vx+10,44);
 }
 function draw(){
+  const V=isGuest?ag[meId-1]:ag[0];
   x.fillStyle="#040704";x.fillRect(0,0,c.width,c.height);
   if(won)drawWorld(0,c.width,null,0);
-  else if(hum.length>1){drawWorld(0,c.width/2,hum[0],0);drawWorld(c.width/2,c.width/2,hum[1],1);x.fillStyle="#3f5b3a";x.fillRect(c.width/2-2,0,4,c.height)}
-  else drawWorld(0,c.width,ag[0],0);
+  else if(hum.length>1&&!onl){drawWorld(0,c.width/2,hum[0],0);drawWorld(c.width/2,c.width/2,hum[1],1);x.fillStyle="#3f5b3a";x.fillRect(c.width/2-2,0,4,c.height)}
+  else drawWorld(0,c.width,V,0);
   if(flash>0){x.fillStyle="rgba(255,255,255,"+flash*.5+")";x.fillRect(0,0,c.width,c.height)}
   const tot=owner.length;
-  if(!won){hud(0,hum[0]);if(hum.length>1)hud(c.width/2,hum[1])}
-  const rows=teams?TEAMS.map((t,i)=>({col:t[1],name:t[0]+hum.filter(h=>h.tm===i+1).map(h=>" ("+h.name+")").join(""),n:cnt[i]||0,tm:i+1})):ag.map((a,i)=>({col:a.col,name:a.name,n:cnt[i]||0,tm:a.tm}));
+  if(!won&&V){hud(0,V);if(hum.length>1&&!onl)hud(c.width/2,hum[1])}
+  const rows=teams?TEAMS.map((t,i)=>({col:t[1],name:t[0]+hum.filter(h=>h.tm===i+1).map(h=>" ("+h.name+")").join(""),n:cnt[i]||0,tm:i+1})):ag.map(a=>({col:a.col,name:a.name,n:cnt[a.tm-1]||0,tm:a.tm}));
   rows.sort((p,q)=>q.n-p.n);
   const lb=rows.slice(0,5).map((r,i)=>Object.assign({rk:i+1},r));
   for(const h of hum){if(!lb.some(r=>r.tm===h.tm)){const i=rows.findIndex(r=>r.tm===h.tm);if(i>=0)lb.push(Object.assign({rk:i+1},rows[i]))}}
@@ -405,7 +424,68 @@ function draw(){
   }
 }
 let last=performance.now();
-function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;update(dt);draw();requestAnimationFrame(loop)}
+
+function rle(a){const o=[];let p=a[0],n=1;for(let i=1;i<a.length;i++){if(a[i]===p)n++;else{o.push(p,n);p=a[i];n=1}}o.push(p,n);return o}
+function sendInit(){net.send({t:"init",teams,circle,MS,SPD});needFull=true}
+function sendState(dt){
+  sendT-=dt;if(sendT>0)return;sendT=1/30;fullT-=1/30;
+  const rem=ag.find(a=>a.remote);if(!rem)return;
+  const full=needFull||fullT<=0;if(full){fullT=.12;needFull=false}
+  const r2=v=>Math.round(v*100)/100;
+  const m={t:"s",me:rem.id,over,won,wt:winTeam,msg,mt:msgT,a:ag.map(a=>[a.alive?1:0,a.tm,a.cx,a.cy,r2(a.fx),r2(a.fy),r2(a.pfx||0),r2(a.pfy||0),r2(a.prog),r2(a.dx),r2(a.dy),r2(a.ang||0),a.kills,a.out?1:0,a.trail.length,a.trail.slice(-8)])};
+  if(full){m.o=rle(owner);m.names=ag.map(a=>[a.name,a.bot?1:0,a.speed]);m.tr=ag.map(a=>a.trail)}
+  net.send(m);
+}
+function onHost(m){
+  if(m.t==="hi"){m.name=String(m.name||"Player 2").slice(0,10);const had=hum.some(h=>h.remote);rName=m.name;if(had){hum.forEach(h=>{if(h.remote)h.name=rName})}else newGame()}
+  else if(m.t==="k"){const p=hum.find(h=>h.remote),d=m.d;if(p&&Array.isArray(d)){rm.use=false;if(circle)p.tang=Math.atan2(d[1],d[0]);if(p.alive&&!(d[0]===-p.dx&&d[1]===-p.dy&&p.out))p.nd=d}}
+  else if(m.t==="m"){rm.use=!!m.use;if(m.use){rm.x=+m.x||0;rm.y=+m.y||0}}
+}
+function onGuest(m){
+  if(m.t==="init"){
+    SPD=m.SPD;MS=m.MS;setMode(m.circle,m.teams,true);
+    COLS=teams?COLS_TEAM:COLS_SOLO;RGB=toRGB(COLS);ag=[];hum=[];over=won=false;fall=[];msg="Connected!";msgT=1.5;
+  }else if(m.t==="s"){
+    if(m.names){
+      if(ag.length!==m.names.length)ag=m.names.map((n,i)=>({id:i+1,trail:[],dx:0,dy:0,prog:0,kills:0,alive:false,cx:0,cy:0,fx:0,fy:0,pfx:0,pfy:0,ang:0}));
+      m.names.forEach((n,i)=>{ag[i].name=n[0];ag[i].bot=!!n[1];ag[i].speed=n[2]});
+    }
+    if(!ag.length||m.a.length!==ag.length)return;
+    meId=m.me;
+    if(m.o){let k=0;for(let i=0;i<m.o.length;i+=2){owner.fill(m.o[i],k,k+m.o[i+1]);k+=m.o[i+1]}}
+    m.a.forEach((r,i)=>{
+      const a=ag[i];
+      a.alive=!!r[0];a.tm=r[1];a.cx=r[2];a.cy=r[3];a.fx=r[4];a.fy=r[5];a.pfx=r[6];a.pfy=r[7];a.prog=Math.min(r[8],.999);a.dx=r[9];a.dy=r[10];a.ang=r[11];a.kills=r[12];a.out=!!r[13];a.col=COLS[a.tm-1]||"#fff";
+      if(m.tr)a.trail=m.tr[i];
+      else if(!r[14]){a.trail=[]}
+      else if(r[14]>a.trail.length){const miss=r[14]-a.trail.length;if(miss<=r[15].length)a.trail=a.trail.concat(r[15].slice(r[15].length-miss))}
+    });
+    trail.fill(0);for(const a of ag)for(const k of a.trail)trail[k]=a.id;
+    hum=ag.filter(a=>!a.bot);
+    msg=m.msg;msgT=m.mt;
+    if(m.won&&!won)win(m.wt);else if(!m.won){won=false;over=m.over}
+  }
+}
+function updateGuest(dt){
+  msgT-=dt;flash=Math.max(0,flash-dt);
+  for(const a of ag)if(a.alive&&!won)a.prog=Math.min(.999,a.prog+a.speed*(a.bot&&a.tm===5?1.2:1)*dt);
+  cntT-=dt;
+  if(cntT<=0){
+    cntT=.4;cnt=COLS.map(()=>0);
+    for(let i=0;i<owner.length;i++)if(owner[i])cnt[owner[i]-1]++;
+    const me=ag[meId-1];if(me&&!over)lastPct=Math.round(100*(cnt[me.tm-1]||0)/owner.length);
+  }
+}
+net=Online.panel(document.getElementById("online"),"tileio",{
+  onStart(role){
+    onl=true;twoP=false;syncUI();
+    if(role==="guest"){isGuest=true;ag=[];hum=[];msg="Waiting for the host...";msgT=3;net.send({t:"hi",name:nameOf(0)})}
+    else{rName="Player 2";msg="Waiting for the other player...";msgT=3}
+  },
+  onMessage(m){if(!m)return;if(isGuest)onGuest(m);else onHost(m)},
+  onEnd(){const g=isGuest;onl=false;isGuest=false;rm.use=false;if(g)setMode(circle,teams);else newGame()}
+});
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(isGuest)updateGuest(dt);else{update(dt);if(onl&&net&&net.active())sendState(dt)}draw();requestAnimationFrame(loop)}
 newGame();requestAnimationFrame(loop);
 </script>
 <script src="../ads.js"></script></body>
