@@ -104,7 +104,7 @@ function newGame(){
     if(onl)defs.push({name:rName,tm:Math.random()<.5?t1:pickTeam(t1,rName),hp:1,remote:true});
     else if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1,nameOf(1)),hp:1});
     for(let t=1;t<=TEAMS.length;t++)for(let j=1;j<=PERTEAM;j++)defs.push({name:TEAMS[t-1][0]+" "+j,tm:t,bot:true});
-  }else const rest=COLS.map((_,i)=>i+1).filter(v=>v!==myTm);for(let i=0;i<COLS.length;i++){const tm=i?rest[i-1]:myTm;defs.push(i===1&&onl?{name:rName,tm,hp:1,remote:true}:i?{name:NAMES_SOLO[tm-1],tm,bot:true}:{name:nameOf(0),tm,hp:0})};
+  }else{const rest=COLS.map((_,i)=>i+1).filter(v=>v!==myTm);for(let i=0;i<COLS.length;i++){const tm=i?rest[i-1]:myTm;defs.push(i===1&&onl?{name:rName,tm,hp:1,remote:true}:i?{name:NAMES_SOLO[tm-1],tm,bot:true}:{name:nameOf(0),tm,hp:0})}}
   for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC*1.4*SPD;a.alive=false;a.trail=[];ag.push(a);spawn(a)}
   hum=ag.filter(a=>!a.bot);
   msg="Go!";msgT=1.5;needFull=true;
