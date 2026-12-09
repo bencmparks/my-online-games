@@ -174,6 +174,7 @@ Keep a list of my games here.
 - Snake vs Block (`snake-vs-block/`, steer a snake of balls through falling numbered blocks, smash small ones, dodge big ones; +N balls, shields, bombs)
 - Knife Hit (`knife-hit/`, throw knives into a spinning log without hitting your own blades, apples for coins, boss every 5th stage, 10 knife skins in the shop)
 - Gun Mayhem (`gun-mayhem/`, stickman platform brawler: crate weapons with recoil knock-back, 2 players on one keyboard or vs Robot Easy/Normal/Hard, 3 lives, 4 arenas)
+- Ice Cream Maze (`ice-cream-maze/`, 20 icy mazes, eat every fruit, build and break ice walls, trap enemies to crush them)
 
 ## ads
 

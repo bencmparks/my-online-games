@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ice Cream Maze | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e3a5f; color: #f0f9ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e3a5f, #3b2a6b); }
+    main { width: min(100%, 42rem); padding: 1.25rem; border: .2rem solid #bae6fd; border-radius: 1.25rem; background: rgb(15 30 60 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .4rem 0; color: #fbcfe8; }
+    .hud { display: flex; justify-content: space-around; gap: .5rem; margin: .5rem 0; font-weight: bold; color: #fef9c3; }
+    .stage { position: relative; width: 100%; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #bae6fd; border-radius: .6rem; background: #0c4a6e; touch-action: none; }
+    #menu { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; padding: .5rem; border-radius: .6rem; background: rgb(12 30 60 / 92%); overflow: auto; }
+    #menu[hidden] { display: none; } #menu h2 { margin: 0; color: #fbcfe8; font-size: 2rem; } #menu p { margin: 0; color: #e0f2fe; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fbcfe8; color: #4a044e; cursor: pointer; font: inherit; font-weight: bold; }
+    #levels { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; width: min(100%, 22rem); } #levels button { padding: .5rem 0; } #levels button:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+    .pad { display: flex; justify-content: center; align-items: center; gap: 1.5rem; margin: .6rem 0 0; } .dpad { display: grid; grid-template-columns: repeat(3, 3rem); gap: .3rem; } .dpad button { height: 3rem; padding: 0; touch-action: none; } .dpad .u { grid-column: 2; } .dpad .l { grid-column: 1; grid-row: 2; } .dpad .d { grid-column: 2; grid-row: 2; } .dpad .r { grid-column: 3; grid-row: 2; }
+    #act { width: 5.5rem; height: 5.5rem; border-radius: 50%; background: #7dd3fc; color: #082f49; touch-action: none; } .small { margin-top: .5rem; font-size: .85rem; color: #bae6fd; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🍦 Ice Cream Maze</h1>
+  <div class="hud"><span>Level: <b id="hLevel">1</b></span><span>Lives: <b id="hLives">3</b></span><span>Score: <b id="hScore">0</b></span><span>Fruit: <b id="hFruit">0</b></span><button id="mute" type="button" style="padding:.2rem .6rem">🔊</button></div>
+  <div class="stage"><canvas id="game" width="600" height="440" aria-label="Ice Cream Maze game"></canvas><div id="menu"></div></div>
+  <div class="pad"><div class="dpad"><button class="u" data-d="up" type="button">↑</button><button class="l" data-d="left" type="button">←</button><button class="d" data-d="down" type="button">↓</button><button class="r" data-d="right" type="button">→</button></div><button id="act" type="button">ICE<br>Space</button></div>
+  <p class="small">Arrows/WASD move · Space builds or breaks ice · Collect all fruit, then reach the glowing door. P pauses.</p>
+</main><script>
+(() => {
+  const W = 15, H = 11, S = 40, MAXL = 20, KEY = "iceCreamMaze";
+  const cv = document.getElementById("game"), cx = cv.getContext("2d"), menu = document.getElementById("menu");
+  const $ = id => document.getElementById(id);
+  let save = { unlocked: 1, best: 0 };
+  try { Object.assign(save, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
+  const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  const FRUITS = ["🍓", "🍌", "🍇", "🍎", "🍒", "🍊", "🍉"];
+  const ETYPE = { troll: { e: "👹", t: 0.40 }, ghost: { e: "👻", t: 0.30 }, squid: { e: "🦑", t: 0.30 } };
+  let G = null, mode = "title", held = [], muted = false, ac = null, score = 0, lives = 3, level = 1, paused = false;
+
+  function beep(f, d = .08, type = "square", v = .05) {
+    if (muted) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.value = v;
+      o.connect(g); g.connect(ac.destination); o.start(); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d); o.stop(ac.currentTime + d);
+    } catch (e) {}
+  }
+
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  function flood(tiles, sx, sy) {
+    const dist = Array.from({ length: H }, () => Array(W).fill(-1)); dist[sy][sx] = 0; const q = [[sx, sy]];
+    while (q.length) { const [x, y] = q.shift(); for (const [dx, dy] of Object.values(DIRS)) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H || tiles[ny][nx] === 1 || dist[ny][nx] >= 0) continue; dist[ny][nx] = dist[y][x] + 1; q.push([nx, ny]); } }
+    return dist;
+  }
+
+  function makeLevel(n) {
+    for (let attempt = 0; ; attempt++) {
+      const r = rng(n * 7919 + attempt * 104729), start = [1, H - 2], exit = [W - 2, 1];
+      const tiles = Array.from({ length: H }, () => Array(W).fill(0));
+      const density = Math.min(.08 + n * .006, .2);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (r() < density) tiles[y][x] = 1;
+      for (const [cx0, cy0] of [start, exit]) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = cx0 + dx, y = cy0 + dy; if (x >= 0 && y >= 0 && x < W && y < H) tiles[y][x] = 0; }
+      const dist = flood(tiles, start[0], start[1]);
+      if (dist[exit[1]][exit[0]] < 0) continue;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dist[y][x] < 0) tiles[y][x] = 1;
+      const cells = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dist[y][x] >= 0) cells.push([x, y, dist[y][x]]);
+      const pick = f => { const c = cells.filter(f); if (!c.length) return null; const p = c[Math.floor(r() * c.length)]; return p; };
+      const used = new Set([start.join(), exit.join()]), free = c => !used.has(c[0] + "," + c[1]);
+      const fruit = [], nf = Math.min(5 + Math.ceil(n / 2), 14);
+      for (let i = 0; i < nf; i++) { const p = pick(c => free(c) && c[2] >= 3); if (!p) break; used.add(p[0] + "," + p[1]); fruit.push({ x: p[0], y: p[1], e: FRUITS[i % FRUITS.length], got: false }); }
+      const enemies = [], ne = Math.min(1 + Math.floor(n / 4), 6);
+      for (let i = 0; i < ne; i++) {
+        const type = n >= 8 && i % 3 === 2 ? "squid" : n >= 4 && i % 2 === 1 ? "ghost" : "troll";
+        const p = pick(c => free(c) && c[2] >= 8); if (!p) break; used.add(p[0] + "," + p[1]);
+        enemies.push({ type, sx: p[0], sy: p[1], x: p[0], y: p[1], px: p[0], py: p[1], cd: 1.2 + i * .3, trap: 0, dead: false, move: 0 });
+      }
+      if (n >= 6) for (let i = 0; i < Math.min(n - 4, 12); i++) { const p = pick(c => free(c)); if (p) { used.add(p[0] + "," + p[1]); tiles[p[1]][p[0]] = 2; } }
+      return { tiles, fruit, enemies, start, exit };
+    }
+  }
+
+  function startLevel(n) {
+    level = n; const L = makeLevel(n);
+    G = { ...L, px: L.start[0], py: L.start[1], ox: L.start[0], oy: L.start[1], face: "up", cd: 0, act: 0, open: false, t: 0, state: "play", timer: 0, inv: 1.5, fx: [], msg: "" };
+    mode = "play"; paused = false; menu.hidden = true; hud();
+  }
+  function hud() { $("hLevel").textContent = level; $("hLives").textContent = lives; $("hScore").textContent = score; $("hFruit").textContent = G ? G.fruit.filter(f => !f.got).length : 0; }
+
+  const inb = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const enemyAt = (x, y) => G.enemies.find(e => !e.dead && e.x === x && e.y === y);
+
+  function act() {
+    if (!G || G.state !== "play" || G.act > 0) return;
+    const [dx, dy] = DIRS[G.face]; let x = G.px + dx, y = G.py + dy; if (!inb(x, y)) return;
+    G.act = .18;
+    if (G.tiles[y][x] === 2) { while (inb(x, y) && G.tiles[y][x] === 2) { G.tiles[y][x] = 0; G.fx.push({ x, y, t: .3, k: "break" }); x += dx; y += dy; } beep(220, .12, "sawtooth"); return; }
+    let built = 0;
+    while (inb(x, y) && G.tiles[y][x] === 0 && !enemyAt(x, y) && !G.fruit.some(f => !f.got && f.x === x && f.y === y) && !(G.open && x === G.exit[0] && y === G.exit[1])) { G.tiles[y][x] = 2; G.fx.push({ x, y, t: .3, k: "make" }); x += dx; y += dy; built++; }
+    if (built) beep(520, .08, "triangle");
+  }
+
+  function bfs(e, tx, ty, throughIce) {
+    const prev = new Map(), key = (x, y) => y * W + x, q = [[e.x, e.y]]; prev.set(key(e.x, e.y), null);
+    while (q.length) {
+      const [x, y] = q.shift(); if (x === tx && y === ty) break;
+      for (const [dx, dy] of Object.values(DIRS)) { const nx = x + dx, ny = y + dy; if (!inb(nx, ny) || prev.has(key(nx, ny))) continue; const t = G.tiles[ny][nx]; if (t === 1 || (t === 2 && !throughIce)) continue; prev.set(key(nx, ny), [x, y]); q.push([nx, ny]); }
+    }
+    if (!prev.has(key(tx, ty))) return null;
+    let c = [tx, ty], p = prev.get(key(tx, ty)); if (!p) return null;
+    while (prev.get(key(p[0], p[1]))) { c = p; p = prev.get(key(p[0], p[1])); }
+    return c;
+  }
+
+  function moveEnemy(e) {
+    const through = e.type !== "troll", opts = [];
+    for (const [dx, dy] of Object.values(DIRS)) { const nx = e.x + dx, ny = e.y + dy; if (!inb(nx, ny)) continue; const t = G.tiles[ny][nx]; if (t === 1 || (t === 2 && !through) || enemyAt(nx, ny)) continue; opts.push([nx, ny]); }
+    if (!opts.length) return false;
+    let next = null;
+    const chase = e.type === "ghost" ? Math.random() < .6 : Math.random() < .8;
+    if (chase) { next = bfs(e, G.px, G.py, through); if (next && !opts.some(o => o[0] === next[0] && o[1] === next[1])) next = null; }
+    if (!next) next = opts[Math.floor(Math.random() * opts.length)];
+    e.px = e.x; e.py = e.y; e.x = next[0]; e.y = next[1]; e.move = ETYPE[e.type].t * (level >= 12 ? .85 : 1);
+    if (e.type === "squid" && G.tiles[e.y][e.x] === 2) { G.tiles[e.y][e.x] = 0; G.fx.push({ x: e.x, y: e.y, t: .3, k: "break" }); }
+    return true;
+  }
+
+  function die() {
+    lives--; beep(120, .5, "sawtooth", .08); G.state = "dead"; G.timer = 1; hud();
+  }
+
+  function step(dt) {
+    if (mode !== "play" || !G || paused) return;
+    G.t += dt;
+    G.fx = G.fx.filter(f => (f.t -= dt) > 0);
+    if (G.state === "dead") { G.timer -= dt; if (G.timer <= 0) { if (lives <= 0) endGame(); else { G.state = "play"; G.px = G.ox = G.start[0]; G.py = G.oy = G.start[1]; G.inv = 2; for (const e of G.enemies) { e.x = e.px = e.sx; e.y = e.py = e.sy; e.cd = 1.2; e.move = 0; } } } return; }
+    if (G.state === "clear") return;
+    G.inv = Math.max(0, G.inv - dt); G.act = Math.max(0, G.act - dt); G.cd = Math.max(0, G.cd - dt);
+    const d = held[held.length - 1];
+    if (d) {
+      G.face = d;
+      if (G.cd <= 0) { const [dx, dy] = DIRS[d], nx = G.px + dx, ny = G.py + dy; if (inb(nx, ny) && G.tiles[ny][nx] === 0) { G.ox = G.px; G.oy = G.py; G.px = nx; G.py = ny; G.cd = .14; } }
+    }
+    for (const f of G.fruit) if (!f.got && f.x === G.px && f.y === G.py) { f.got = true; score += 100; beep(780, .1, "triangle"); hud(); }
+    if (!G.open && G.fruit.every(f => f.got)) { G.open = true; beep(980, .3, "sine"); }
+    if (G.open && G.px === G.exit[0] && G.py === G.exit[1]) {
+      score += 500 + lives * 100; G.state = "clear"; beep(660, .4, "triangle");
+      if (level < MAXL) save.unlocked = Math.max(save.unlocked, level + 1);
+      save.best = Math.max(save.best, score); persist(); hud(); showClear(); return;
+    }
+    for (const e of G.enemies) {
+      if (e.dead) continue;
+      e.move = Math.max(0, e.move - dt); e.cd -= dt;
+      const open = Object.values(DIRS).some(([dx, dy]) => { const nx = e.x + dx, ny = e.y + dy; if (!inb(nx, ny)) return false; const t = G.tiles[ny][nx]; return (t === 0 || (t === 2 && e.type !== "troll")) && !enemyAt(nx, ny); });
+      const boxed = !open && e.type !== "squid";
+      if (boxed) { e.trap += dt; if (e.trap >= 3) { e.dead = true; score += 200; beep(900, .2, "square"); G.fx.push({ x: e.x, y: e.y, t: .5, k: "pop" }); hud(); continue; } } else e.trap = 0;
+      if (e.cd <= 0 && !boxed) { if (moveEnemy(e)) e.cd = ETYPE[e.type].t * (level >= 12 ? .85 : 1); else e.cd = .2; }
+    }
+    if (G.inv <= 0) for (const e of G.enemies) if (!e.dead && ((e.x === G.px && e.y === G.py) || (e.x === G.ox && e.y === G.oy && e.px === G.px && e.py === G.py && e.move > 0))) { die(); break; }
+  }
+
+  function endGame() {
+    save.best = Math.max(save.best, score); persist(); mode = "over";
+    menu.hidden = false; menu.innerHTML = `<h2>Game over</h2><p>Reached level ${level} · Score ${score}</p><button id="retry" type="button">Retry level</button><button id="toSel" type="button">Level select</button>`;
+    $("retry").onclick = () => { lives = 3; score = 0; startLevel(level); }; $("toSel").onclick = showSelect;
+  }
+  function showClear() {
+    menu.hidden = false;
+    if (level >= MAXL) { menu.innerHTML = `<h2>🏆 You win!</h2><p>All 20 levels cleared · Score ${score}</p><button id="toSel" type="button">Level select</button>`; $("toSel").onclick = showSelect; return; }
+    menu.innerHTML = `<h2>Level ${level} clear!</h2><p>Score ${score}</p><button id="nxt" type="button">Next level</button><button id="toSel" type="button">Level select</button>`;
+    $("nxt").onclick = () => startLevel(level + 1); $("toSel").onclick = showSelect;
+  }
+  function showTitle() {
+    mode = "title"; G = null; menu.hidden = false; hud();
+    menu.innerHTML = `<h2>🍦 Ice Cream Maze</h2><p>Eat all the fruit, build ice walls to block monsters, then reach the door!</p><p>Best score: ${save.best}</p><button id="play" type="button">Play</button><button id="sel" type="button">Level select</button>`;
+    $("play").onclick = () => { lives = 3; score = 0; startLevel(Math.min(save.unlocked, MAXL)); }; $("sel").onclick = showSelect;
+  }
+  function showSelect() {
+    mode = "select"; G = null; menu.hidden = false;
+    let b = ""; for (let i = 1; i <= MAXL; i++) b += `<button type="button" data-l="${i}" ${i > save.unlocked ? "disabled" : ""}>${i > save.unlocked ? "🔒" : i}</button>`;
+    menu.innerHTML = `<h2>Select level</h2><div id="levels">${b}</div><button id="back" type="button">Back</button>`;
+    menu.querySelectorAll("[data-l]").forEach(el => el.onclick = () => { lives = 3; score = 0; startLevel(+el.dataset.l); }); $("back").onclick = showTitle;
+  }
+
+  function draw() {
+    cx.fillStyle = "#0c4a6e"; cx.fillRect(0, 0, cv.width, cv.height);
+    if (!G) return;
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      cx.fillStyle = (x + y) % 2 ? "#e0f2fe" : "#f0f9ff"; cx.fillRect(x * S, y * S, S, S);
+      if (G.tiles[y][x] === 1) { cx.fillStyle = "#64748b"; cx.fillRect(x * S + 1, y * S + 1, S - 2, S - 2); cx.fillStyle = "#94a3b8"; cx.fillRect(x * S + 4, y * S + 4, S - 14, 6); }
+      else if (G.tiles[y][x] === 2) { cx.fillStyle = "#7dd3fc"; cx.fillRect(x * S + 2, y * S + 2, S - 4, S - 4); cx.fillStyle = "#e0f2fe"; cx.fillRect(x * S + 6, y * S + 6, 10, 5); cx.strokeStyle = "#0284c7"; cx.strokeRect(x * S + 2.5, y * S + 2.5, S - 5, S - 5); }
+    }
+    const ex = G.exit[0] * S + S / 2, ey = G.exit[1] * S + S / 2;
+    cx.beginPath(); cx.arc(ex, ey, 15, 0, 7); cx.fillStyle = G.open ? `hsl(${G.t * 200 % 360} 90% 60%)` : "#475569"; cx.fill(); cx.font = "20px sans-serif"; cx.fillStyle = "#000"; cx.fillText(G.open ? "🚪" : "🔒", ex, ey + 1);
+    cx.font = "26px sans-serif";
+    for (const f of G.fruit) if (!f.got) cx.fillText(f.e, f.x * S + S / 2, f.y * S + S / 2 + 1);
+    for (const e of G.enemies) {
+      if (e.dead) continue; const a = e.move > 0 ? e.move / ETYPE[e.type].t : 0, x = (e.x + (e.px - e.x) * a) * S + S / 2, y = (e.y + (e.py - e.y) * a) * S + S / 2;
+      cx.globalAlpha = e.trap > 0 ? .5 + .5 * Math.sin(G.t * 20) : 1; cx.fillText(ETYPE[e.type].e, x, y + 1); cx.globalAlpha = 1;
+      if (e.trap > 0) { cx.strokeStyle = "#0284c7"; cx.strokeRect(e.x * S + 3, e.y * S + 3, S - 6, S - 6); }
+    }
+    const a = G.cd > 0 ? G.cd / .14 : 0, x = (G.px + (G.ox - G.px) * a) * S + S / 2, y = (G.py + (G.oy - G.py) * a) * S + S / 2;
+    if (G.state !== "dead" && (G.inv <= 0 || Math.floor(G.t * 10) % 2)) {
+      cx.fillStyle = "#d97706"; cx.beginPath(); cx.moveTo(x - 9, y); cx.lineTo(x + 9, y); cx.lineTo(x, y + 17); cx.fill();
+      cx.fillStyle = "#f9a8d4"; cx.beginPath(); cx.arc(x, y - 2, 11, 0, 7); cx.fill(); cx.fillStyle = "#000"; cx.fillRect(x - 5, y - 5, 3, 4); cx.fillRect(x + 2, y - 5, 3, 4);
+      const [dx, dy] = DIRS[G.face]; cx.fillStyle = "#be185d"; cx.fillRect(x + dx * 14 - 2, y + dy * 14 - 2, 4, 4);
+    } else if (G.state === "dead") { cx.font = "26px sans-serif"; cx.fillText("💥", x, y); }
+    for (const f of G.fx) { cx.globalAlpha = f.t / .5; cx.fillStyle = "#fff"; const s = 20 * f.t; cx.fillRect(f.x * S + S / 2 - s, f.y * S + S / 2 - s, s * 2, s * 2); cx.globalAlpha = 1; }
+    if (paused) { cx.fillStyle = "rgb(0 0 0 / 55%)"; cx.fillRect(0, 0, cv.width, cv.height); cx.fillStyle = "#fff"; cx.font = "bold 36px sans-serif"; cx.fillText("Paused", cv.width / 2, cv.height / 2); }
+  }
+
+  let last = performance.now();
+  function frame(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; if (!window.__manual) step(dt); draw(); requestAnimationFrame(frame); }
+
+  const keyMap = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", w: "up", s: "down", a: "left", d: "right", W: "up", S: "down", A: "left", D: "right" };
+  const press = d => { if (!held.includes(d)) held.push(d); }, release = d => { held = held.filter(h => h !== d); };
+  addEventListener("keydown", e => {
+    const d = keyMap[e.key];
+    if (d) { e.preventDefault(); press(d); } else if (e.key === " ") { e.preventDefault(); act(); } else if (e.key === "p" || e.key === "P") { if (mode === "play") paused = !paused; }
+  });
+  addEventListener("keyup", e => { const d = keyMap[e.key]; if (d) release(d); });
+  addEventListener("blur", () => { held = []; });
+  document.querySelectorAll("[data-d]").forEach(b => { const d = b.dataset.d; b.addEventListener("pointerdown", e => { e.preventDefault(); press(d); }); ["pointerup", "pointerleave", "pointercancel"].forEach(n => b.addEventListener(n, () => release(d))); });
+  $("act").addEventListener("pointerdown", e => { e.preventDefault(); act(); });
+  $("mute").addEventListener("click", () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; });
+
+  window.IceMaze = { step, act, hold: d => { held = d ? [d] : []; }, get G() { return G; }, get mode() { return mode; }, get lives() { return lives; }, get score() { return score; }, get level() { return level; }, startLevel: n => { lives = 3; score = 0; startLevel(n); }, DIRS, W, H, save: () => save, bfs };
+  showTitle(); requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>
