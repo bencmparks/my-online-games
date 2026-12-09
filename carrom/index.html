@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carrom | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #3b2412; color: #fff7ed; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #3b2412, #5a3a1c); }
+    main { width: min(100%, 40rem); padding: 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(59 36 18 / 92%); text-align: center; } a { color: #fed7aa; } h1 { margin: .4rem 0; color: #fde68a; }
+    .wrap { position: relative; width: min(100%, 34rem); margin: .6rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #7c4a21; touch-action: none; }
+    button { padding: .65rem 1rem; margin: .2rem; border: 0; border-radius: .5rem; background: #fde68a; color: #3b2412; cursor: pointer; font: inherit; font-weight: bold; } button:hover { background: #fef3c7; }
+    .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; background: rgb(30 15 5 / 88%); border-radius: .6rem; padding: 1rem; }
+    .overlay.hidden { display: none; } .overlay h2 { margin: 0 0 .3rem; font-size: 2rem; color: #fde68a; } .overlay p { margin: .2rem 0; }
+    #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; } .row { display: flex; gap: .6rem; align-items: center; justify-content: center; flex-wrap: wrap; } input[type=range] { width: min(70%, 20rem); }
+    .score { display: flex; justify-content: space-around; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🎯 Carrom</h1>
+  <div class="score"><span id="s0">White: 0 left</span><span id="s1">Black: 0 left</span></div>
+  <div class="wrap">
+    <canvas id="game" width="600" height="600" aria-label="Carrom board"></canvas>
+    <div class="overlay" id="menu">
+      <h2>🎯 Carrom</h2>
+      <p>Pot all your coins before your rival does.</p>
+      <p>Drag back on the board and release to flick.</p>
+      <button data-mode="local" type="button">2 Players (hot seat)</button>
+      <div class="row"><button data-mode="robot" data-diff="easy" type="button">vs Robot: Easy</button><button data-mode="robot" data-diff="normal" type="button">Normal</button><button data-mode="robot" data-diff="hard" type="button">Hard</button></div>
+      <p id="wins"></p>
+    </div>
+    <div class="overlay hidden" id="over"><h2 id="overTitle">Game over</h2><p id="overText"></p><button id="again" type="button">Play again</button><button id="toMenu" type="button">Menu</button></div>
+  </div>
+  <div class="row" id="placeRow"><label for="slider">Striker position</label><input id="slider" type="range" min="0" max="100" value="50"><button id="mute" type="button">🔊</button></div>
+  <p id="status" aria-live="polite"></p>
+  <p>Slider or ←/→ places the striker. Drag back on the board and release to flick: farther drag = more power. White is you at the bottom.</p>
+</main><script>
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d"), statusEl = document.getElementById("status"), slider = document.getElementById("slider");
+  const L = 36, R = 564, CX = 300, CY = 300, COIN_R = 13, STRIKER_R = 16, POCKET_R = 23, MAXV = 14, DAMP = 0.9965, SUB = 4;
+  const POCKETS = [[44, 44], [556, 44], [44, 556], [556, 556]], BASE_Y = [490, 110], BASE_X0 = 130, BASE_X1 = 470, NAMES = ["White", "Black"];
+  let wins = { local: 0, easy: 0, normal: 0, hard: 0 };
+  try { Object.assign(wins, JSON.parse(localStorage.getItem("carrom-wins") || "{}")); } catch (e) {}
+  let state = "menu", mode = "local", diff = "normal", ai = [false, false], turn = 0, coins = [], striker = null, queenPending = -1, aiTimer = 0, aiPlan = null, shots = 0, msg = "", drag = null, soundOn = true, audio = null, lastHit = 0, winner = -1, particles = [];
+
+  function sfx(freq, dur, vol) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = freq; o.type = "triangle"; g.gain.value = vol; g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + dur);
+      o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + dur);
+    } catch (e) { soundOn = false; }
+  }
+  function say(text) { msg = text; statusEl.textContent = text; }
+  function saveWins() { try { localStorage.setItem("carrom-wins", JSON.stringify(wins)); } catch (e) {} }
+  function showWins() { document.getElementById("wins").textContent = `Wins · 2 Players: ${wins.local} · Easy: ${wins.easy} · Normal: ${wins.normal} · Hard: ${wins.hard}`; }
+
+  function makeCoin(x, y, type) { return { x, y, vx: 0, vy: 0, r: COIN_R, m: 1, type, out: false, counted: false }; }
+  function setupCoins() {
+    coins = [makeCoin(CX, CY, "queen")];
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; coins.push(makeCoin(CX + Math.cos(a) * 27, CY + Math.sin(a) * 27, i % 2 ? "black" : "white")); }
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; coins.push(makeCoin(CX + Math.cos(a) * 54, CY + Math.sin(a) * 54, k % 2 ? "black" : "white")); }
+  }
+  function startGame(m, d, aiFlags) {
+    mode = m; diff = d || "normal"; ai = aiFlags || (m === "robot" ? [false, true] : [false, false]);
+    setupCoins(); turn = 0; queenPending = -1; shots = 0; winner = -1; particles = [];
+    document.getElementById("menu").classList.add("hidden"); document.getElementById("over").classList.add("hidden");
+    beginPlace();
+  }
+  function remaining(color) { return coins.filter(c => c.type === color && !c.out).length; }
+  function updateScore() { document.getElementById("s0").textContent = `White: ${remaining("white")} left`; document.getElementById("s1").textContent = `Black: ${remaining("black")} left`; }
+  function beginPlace() {
+    state = "place"; striker = { x: (BASE_X0 + BASE_X1) / 2, y: BASE_Y[turn], vx: 0, vy: 0, r: STRIKER_R, m: 2, type: "striker", out: false };
+    slider.value = 50; aiTimer = 0; aiPlan = null; drag = null; updateScore();
+    const base = ai[turn] ? `${mode === "robot" ? "Robot" : NAMES[turn] + " robot"} (${NAMES[turn]}) is thinking...` : `${mode === "robot" ? "Your" : NAMES[turn] + "'s"} turn: place the striker, then drag back and release.`;
+    say((queenPending === turn ? "Cover the queen! " : "") + base);
+  }
+  function setStrikerFromSlider() { if (state === "place" && !ai[turn]) striker.x = BASE_X0 + (BASE_X1 - BASE_X0) * slider.value / 100; }
+  slider.addEventListener("input", setStrikerFromSlider);
+
+  function shoot(angle, power) {
+    const v = Math.max(0.1, Math.min(1, power)) * MAXV;
+    striker.vx = Math.cos(angle) * v; striker.vy = Math.sin(angle) * v;
+    state = "moving"; shots++; sfx(180, 0.15, 0.2);
+  }
+
+  function pocketCheck(b) {
+    for (const p of POCKETS) if (Math.hypot(b.x - p[0], b.y - p[1]) < POCKET_R) {
+      b.out = true; b.vx = b.vy = 0; sfx(90, 0.3, 0.3);
+      for (let i = 0; i < 8; i++) particles.push({ x: p[0], y: p[1], vx: (Math.random() - .5) * 4, vy: (Math.random() - .5) * 4, t: 20 });
+      return true;
+    }
+    return false;
+  }
+  function collide(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.r + b.r;
+    if (d >= min || d === 0) return;
+    const nx = dx / d, ny = dy / d, over = min - d, tm = a.m + b.m;
+    a.x -= nx * over * b.m / tm; a.y -= ny * over * b.m / tm; b.x += nx * over * a.m / tm; b.y += ny * over * a.m / tm;
+    const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+    if (rel < 0) {
+      const j = -(1 + 0.92) * rel / (1 / a.m + 1 / b.m);
+      a.vx -= j * nx / a.m; a.vy -= j * ny / a.m; b.vx += j * nx / b.m; b.vy += j * ny / b.m;
+      if (-rel > 0.8 && performance.now() - lastHit > 30) { lastHit = performance.now(); sfx(500 + Math.random() * 200, 0.07, Math.min(0.25, -rel / 30)); }
+    }
+  }
+  function physicsStep() {
+    const bodies = coins.filter(c => !c.out).concat(striker && !striker.out ? [striker] : []);
+    for (const b of bodies) {
+      b.x += b.vx; b.y += b.vy; b.vx *= DAMP; b.vy *= DAMP;
+      if (Math.hypot(b.vx, b.vy) < 0.03) b.vx = b.vy = 0;
+      if (pocketCheck(b)) continue;
+      if (b.x < L + b.r) { b.x = L + b.r; b.vx = Math.abs(b.vx) * 0.8; } else if (b.x > R - b.r) { b.x = R - b.r; b.vx = -Math.abs(b.vx) * 0.8; }
+      if (b.y < L + b.r) { b.y = L + b.r; b.vy = Math.abs(b.vy) * 0.8; } else if (b.y > R - b.r) { b.y = R - b.r; b.vy = -Math.abs(b.vy) * 0.8; }
+    }
+    const act = bodies.filter(b => !b.out);
+    for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) collide(act[i], act[j]);
+  }
+  function anyMoving() { return coins.some(c => !c.out && (c.vx || c.vy)) || (striker && !striker.out && (striker.vx || striker.vy)); }
+
+  function freeSpot(x, y, r) {
+    const ok = (px, py) => coins.every(c => c.out || Math.hypot(c.x - px, c.y - py) >= c.r + r + 1);
+    if (ok(x, y)) return [x, y];
+    for (let ring = 1; ring < 20; ring++) for (let k = 0; k < ring * 8; k++) { const a = k / (ring * 8) * Math.PI * 2, px = x + Math.cos(a) * ring * 14, py = y + Math.sin(a) * ring * 14; if (ok(px, py)) return [px, py]; }
+    return [x, y];
+  }
+  function returnCoin(c) { const [x, y] = freeSpot(CX, CY, c.r); c.x = x; c.y = y; c.vx = c.vy = 0; c.out = false; c.counted = false; }
+
+  function resolveShot() {
+    const me = turn, mine = me ? "black" : "white", queen = coins[0], events = [];
+    let keep = false, ownPotted = 0, queenNow = false;
+    const potted = coins.filter(c => c.out && !c.counted);
+    for (const c of potted) { c.counted = true; if (c.type === mine) ownPotted++; else if (c.type === "queen") queenNow = true; }
+    if (striker.out) {
+      events.push("Foul! Striker potted.");
+      const mineOut = coins.filter(c => c.out && c.type === mine), back = mineOut.find(c => !potted.includes(c)) || mineOut[0];
+      if (back) { returnCoin(back); events.push("A pocketed coin returns."); }
+      if (queen.out && (queenNow || queenPending === me)) { returnCoin(queen); events.push("Queen returns."); }
+      queenPending = -1;
+    } else if (queenPending === me) {
+      queenPending = -1;
+      if (ownPotted > 0 || remaining(mine) === 0) { keep = true; events.push("Queen covered!"); }
+      else { returnCoin(queen); events.push("Queen not covered, it returns."); }
+    } else if (queenNow) {
+      if (ownPotted > 0 || remaining(mine) === 0) { keep = true; events.push("Queen potted and covered!"); }
+      else { queenPending = me; keep = true; events.push("Queen potted! Cover it with one of your coins."); }
+    } else if (ownPotted > 0) { keep = true; events.push("Nice pot!"); }
+    if (!striker.out && potted.some(c => c.type !== mine && c.type !== "queen")) events.push("Rival coin potted.");
+    const w = remaining("white"), b = remaining("black"), queenDone = queen.out && queenPending === -1;
+    updateScore();
+    if ((me ? b : w) === 0 && queenDone) return endGame(me);
+    if ((me ? w : b) === 0 && queenDone) return endGame(1 - me);
+    if (shots >= 400) return endGame(w < b ? 0 : b < w ? 1 : me);
+    if (!keep) turn = 1 - turn;
+    beginPlace();
+    if (events.length) say(events.join(" ") + " " + msg);
+  }
+  function endGame(w) {
+    state = "over"; winner = w; updateScore();
+    const key = mode === "robot" ? diff : "local";
+    if (!(ai[0] && ai[1]) && !ai[w]) { wins[key]++; saveWins(); }
+    const title = mode === "robot" ? (ai[w] ? "Robot wins!" : "You win! 🎉") : `${NAMES[w]} wins! 🎉`;
+    document.getElementById("overTitle").textContent = title;
+    document.getElementById("overText").textContent = `White left: ${remaining("white")} · Black left: ${remaining("black")}`;
+    document.getElementById("over").classList.remove("hidden"); say(title);
+  }
+
+  function planShot() {
+    const mine = turn ? "black" : "white", dir = turn ? 1 : -1, y = BASE_Y[turn];
+    const targets = coins.filter(c => !c.out && (c.type === mine || (c.type === "queen" && queenPending === -1)));
+    const noise = { easy: 0.1, normal: 0.04, hard: 0.012 }[diff], cands = [];
+    for (let x = BASE_X0; x <= BASE_X1; x += 20) for (const c of targets) for (const p of POCKETS) {
+      const dx = p[0] - c.x, dy = p[1] - c.y, dl = Math.hypot(dx, dy), ux = dx / dl, uy = dy / dl;
+      const gx = c.x - ux * (STRIKER_R + COIN_R), gy = c.y - uy * (STRIKER_R + COIN_R), sx = gx - x, sy = gy - y, sl = Math.hypot(sx, sy);
+      if (sl < 1 || sy * dir <= 4 || gx < L + STRIKER_R || gx > R - STRIKER_R || gy < L + STRIKER_R || gy > R - STRIKER_R) continue;
+      const cos = (sx * ux + sy * uy) / sl; if (cos < 0.45) continue;
+      let cost = sl + 0.8 * dl + 300 * (1 - cos) + (c.type === "queen" ? -40 : 0);
+      for (const o of coins) {
+        if (o === c || o.out) continue;
+        const t = Math.max(0, Math.min(1, ((o.x - x) * sx + (o.y - y) * sy) / (sl * sl)));
+        if (Math.hypot(x + sx * t - o.x, y + sy * t - o.y) < STRIKER_R + COIN_R - 2) cost += 200;
+        const t2 = Math.max(0, Math.min(1, ((o.x - c.x) * dx + (o.y - c.y) * dy) / (dl * dl)));
+        if (Math.hypot(c.x + dx * t2 - o.x, c.y + dy * t2 - o.y) < 2 * COIN_R - 2) cost += 150;
+      }
+      const vImp = (dl * (1 - DAMP) * SUB / SUB + 0.5) / (1.1 * cos), v0 = vImp + sl * (1 - DAMP);
+      cands.push({ x, angle: Math.atan2(sy, sx), power: v0 / MAXV, cost });
+    }
+    if (cands.length) {
+      cands.sort((a, b) => a.cost - b.cost);
+      const pool = { easy: 6, normal: 2, hard: 1 }[diff], pick = cands[Math.floor(Math.random() * Math.min(pool, cands.length))];
+      const pm = { easy: 0.7 + Math.random() * 0.8, normal: 0.9 + Math.random() * 0.3, hard: 1.1 }[diff];
+      return { x: pick.x, angle: pick.angle + (Math.random() - .5) * 2 * noise, power: Math.max(0.2, Math.min(1, pick.power * pm)) };
+    }
+    const x = BASE_X0 + Math.random() * (BASE_X1 - BASE_X0), c = targets[Math.floor(Math.random() * targets.length)] || { x: CX, y: CY };
+    return { x, angle: Math.atan2(c.y - y, c.x - x) + (Math.random() - .5) * 2 * noise, power: 0.4 + Math.random() * 0.4 };
+  }
+
+  function update() {
+    if (state === "place" && ai[turn]) {
+      aiTimer++;
+      if (aiTimer === 30) { aiPlan = planShot(); striker.x = aiPlan.x; }
+      if (aiTimer === 60) shoot(aiPlan.angle, aiPlan.power);
+    }
+    if (state === "moving") {
+      for (let i = 0; i < SUB; i++) physicsStep();
+      if (!anyMoving()) { striker.vx = striker.vy = 0; resolveShot(); }
+    }
+    for (const p of particles) { p.x += p.vx; p.y += p.vy; p.t--; }
+    particles = particles.filter(p => p.t > 0);
+  }
+
+  function ball(b, fill, stroke) {
+    ctx.beginPath(); ctx.arc(b.x + 1.5, b.y + 2, b.r, 0, 7); ctx.fillStyle = "rgb(0 0 0 / 30%)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = stroke; ctx.stroke();
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.55, 0, 7); ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  function draw() {
+    ctx.fillStyle = "#6b3f1a"; ctx.fillRect(0, 0, 600, 600);
+    ctx.strokeStyle = "#8a5426"; ctx.lineWidth = 3; ctx.strokeRect(5, 5, 590, 590);
+    ctx.fillStyle = "#e8c48a"; ctx.fillRect(L, L, R - L, R - L);
+    ctx.strokeStyle = "#7c4a21"; ctx.lineWidth = 2; ctx.strokeRect(L + 14, L + 14, R - L - 28, R - L - 28);
+    ctx.beginPath(); ctx.arc(CX, CY, 70, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(CX, CY, 30, 0, 7); ctx.strokeStyle = "#b91c1c"; ctx.stroke();
+    ctx.strokeStyle = "#7c4a21";
+    for (const y of BASE_Y) {
+      ctx.beginPath(); ctx.moveTo(BASE_X0 - 16, y - 16); ctx.lineTo(BASE_X1 + 16, y - 16); ctx.moveTo(BASE_X0 - 16, y + 16); ctx.lineTo(BASE_X1 + 16, y + 16); ctx.stroke();
+      for (const x of [BASE_X0 - 16, BASE_X1 + 16]) { ctx.beginPath(); ctx.arc(x, y, 16, 0, 7); ctx.fillStyle = "#c0392b"; ctx.fill(); ctx.stroke(); }
+    }
+    ctx.fillStyle = "#111"; for (const p of POCKETS) { ctx.beginPath(); ctx.arc(p[0], p[1], POCKET_R, 0, 7); ctx.fill(); }
+    for (const c of coins) if (!c.out) {
+      if (c.type === "white") ball(c, "#fdf6e3", "#a8a29e"); else if (c.type === "black") ball(c, "#1f1f1f", "#78716c"); else ball(c, "#dc2626", "#7f1d1d");
+    }
+    if (striker && !striker.out && state !== "menu" && state !== "over") {
+      ball(striker, "#67e8f9", "#0e7490");
+      if (state === "place" && !ai[turn]) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.setLineDash([3, 6]); ctx.beginPath(); ctx.arc(striker.x, striker.y, striker.r + 4, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+    }
+    if (drag && state === "place") {
+      const dx = drag.sx - drag.x, dy = drag.sy - drag.y, len = Math.hypot(dx, dy), pw = Math.min(len, 160) / 160, a = Math.atan2(dy, dx);
+      ctx.strokeStyle = "rgb(255 255 255 / 80%)"; ctx.lineWidth = 2; ctx.setLineDash([6, 8]); ctx.beginPath(); ctx.moveTo(striker.x, striker.y); ctx.lineTo(striker.x + Math.cos(a) * 200, striker.y + Math.sin(a) * 200); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = `hsl(${120 - pw * 120} 90% 50%)`; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(striker.x, striker.y); ctx.lineTo(striker.x - Math.cos(a) * pw * 70, striker.y - Math.sin(a) * pw * 70); ctx.stroke();
+    }
+    for (const p of particles) { ctx.fillStyle = `rgb(253 230 138 / ${p.t / 20})`; ctx.fillRect(p.x, p.y, 3, 3); }
+    ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
+    if (state === "place" || state === "moving") ctx.fillText(`${NAMES[turn]} to shoot`, CX, turn ? 22 : 590);
+  }
+  function loop() { update(); draw(); requestAnimationFrame(loop); }
+
+  function pos(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * 600 / r.width, y: (e.clientY - r.top) * 600 / r.height }; }
+  canvas.addEventListener("pointerdown", e => { if (state !== "place" || ai[turn]) return; const p = pos(e); drag = { sx: p.x, sy: p.y, x: p.x, y: p.y }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener("pointermove", e => { if (!drag) return; const p = pos(e); drag.x = p.x; drag.y = p.y; });
+  canvas.addEventListener("pointerup", () => {
+    if (!drag) return; const dx = drag.sx - drag.x, dy = drag.sy - drag.y, len = Math.hypot(dx, dy); drag = null;
+    if (state === "place" && !ai[turn] && len > 12) shoot(Math.atan2(dy, dx), Math.min(len, 160) / 160);
+  });
+  canvas.addEventListener("pointercancel", () => { drag = null; });
+  document.addEventListener("keydown", e => {
+    if (state !== "place" || ai[turn]) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); slider.value = Math.max(0, Math.min(100, +slider.value + (e.key === "ArrowLeft" ? -3 : 3))); setStrikerFromSlider(); }
+  });
+  document.querySelectorAll("#menu [data-mode]").forEach(b => b.addEventListener("click", () => startGame(b.dataset.mode, b.dataset.diff)));
+  document.getElementById("again").addEventListener("click", () => startGame(mode, diff, ai));
+  document.getElementById("toMenu").addEventListener("click", () => { state = "menu"; showWins(); document.getElementById("over").classList.add("hidden"); document.getElementById("menu").classList.remove("hidden"); say(""); });
+  document.getElementById("mute").addEventListener("click", e => { soundOn = !soundOn; e.target.textContent = soundOn ? "🔊" : "🔇"; });
+  setupCoins(); showWins(); updateScore(); loop();
+</script><script src="../ads.js"></script></body></html>

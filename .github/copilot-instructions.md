@@ -175,6 +175,7 @@ Keep a list of my games here.
 - Knife Hit (`knife-hit/`, throw knives into a spinning log without hitting your own blades, apples for coins, boss every 5th stage, 10 knife skins in the shop)
 - Gun Mayhem (`gun-mayhem/`, stickman platform brawler: crate weapons with recoil knock-back, 2 players on one keyboard or vs Robot Easy/Normal/Hard, 3 lives, 4 arenas)
 - Ice Cream Maze (`ice-cream-maze/`, 20 icy mazes, eat every fruit, build and break ice walls, trap enemies to crush them)
+- Carrom (`carrom/`, flick the striker to pot coins, 2-player hot seat or vs Robot Easy/Normal/Hard)
 
 ## ads
 
