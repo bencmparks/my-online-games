@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crowd Runner | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0c4a6e; color: #f0f9ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0c4a6e, #1e3a8a); }
+    main { width: min(100%, 30rem); padding: 1.25rem; border: .2rem solid #7dd3fc; border-radius: 1.25rem; background: rgb(12 74 110 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .5rem 0; color: #fde68a; }
+    canvas { display: block; width: min(100%, 25rem); height: auto; margin: 1rem auto; border: .2rem solid #7dd3fc; border-radius: .6rem; background: #0ea5e9; touch-action: none; cursor: pointer; }
+    #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🏃 Crowd Runner</h1><p>Run through the best gates, dodge saws and spikes, and beat the enemy crowd.</p>
+  <canvas id="game" width="400" height="640" aria-label="Crowd Runner game"></canvas>
+  <p id="status" aria-live="polite">Drag, move the mouse while pressed, or use ← → to steer.</p>
+</main><script>
+(() => {
+  const W = 400, H = 640, HOR = 130, HW = 170, MAXLEVEL = 30, SPEED = 6.5, STEER = 2.6;
+  const cv = document.getElementById("game"), ctx = cv.getContext("2d"), statusEl = document.getElementById("status");
+  const SKINS = [["Blue", "#2563eb", 0], ["Red", "#dc2626", 40], ["Green", "#16a34a", 70], ["Purple", "#9333ea", 110], ["Orange", "#ea580c", 160], ["Pink", "#ec4899", 220], ["Black", "#1f2937", 300], ["Gold", "#eab308", 500]];
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+  const save = { coins: store.get("crowdRunnerCoins", 0), best: store.get("crowdRunnerBest", 0), owned: store.get("crowdRunnerSkins", [0]), skin: store.get("crowdRunnerSkin", 0) };
+  const persist = () => { store.set("crowdRunnerCoins", save.coins); store.set("crowdRunnerBest", save.best); store.set("crowdRunnerSkins", save.owned); store.set("crowdRunnerSkin", save.skin); };
+
+  let mode = "title", sel = Math.min(save.best + 1, MAXLEVEL), G = null, btns = [], time = 0, shopMsg = "";
+  let target = 0, keys = { l: false, r: false }, dragging = false, lastPX = 0;
+
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const applyOp = (n, g) => Math.max(1, g.op === "+" ? n + g.v : g.op === "-" ? n - g.v : g.op === "x" ? n * g.v : Math.ceil(n / g.v));
+  const opText = g => g.op === "x" ? "x" + g.v : g.op === "/" ? "÷" + g.v : g.op + g.v;
+  const isGood = g => g.op === "+" || g.op === "x";
+  const crowdR = n => 0.035 * Math.sqrt(Math.min(n, 60)) + 0.03;
+
+  function genLevel(level) {
+    const r = rng(level * 7919 + 13), pick = a => a[Math.floor(r() * a.length)];
+    const rows = Math.min(4 + Math.floor(level / 3), 12), sp = 17, z0 = 22;
+    const good = [{ op: "+", v: 5 }, { op: "+", v: 8 }, { op: "+", v: 10 }, { op: "x", v: 2 }, { op: "x", v: 2 }, { op: "x", v: 3 }];
+    if (level >= 10) good.push({ op: "+", v: 15 }, { op: "+", v: 20 });
+    const bad = [{ op: "-", v: 3 }, { op: "-", v: 5 }, { op: "/", v: 2 }, { op: "-", v: 8 }];
+    const gates = [], hazards = [], coins = [];
+    let n = 10;
+    for (let i = 0; i < rows; i++) {
+      const z = z0 + i * sp, t = level === 1 ? 0 : r();
+      let a, b;
+      if (t < 0.55) { a = pick(good); b = pick(bad); } else if (t < 0.8) { a = pick(good); do { b = pick(good); } while (b.op === a.op && b.v === a.v); } else { a = pick(bad); do { b = pick(bad); } while (b.op === a.op && b.v === a.v); }
+      const flip = r() < 0.5, row = { z, L: flip ? a : b, R: flip ? b : a, done: false };
+      gates.push(row); n = Math.max(applyOp(n, a), applyOp(n, b));
+      const cnt = 1 + (level > 8 && r() < 0.5 + level / 60 ? 1 : 0), xs = [];
+      for (let h = 0; h < cnt; h++) {
+        let x, tries = 0; do { x = (r() * 2 - 1) * 0.65; tries++; } while (tries < 20 && xs.some(o => Math.abs(o - x) < 0.8));
+        xs.push(x);
+        if (r() < 0.5) hazards.push({ k: "saw", x, base: x, z: z + 5.5 + h * 5.5 + (r() - 0.5), r: 0.2 + r() * 0.06, amp: level > 3 ? 0.1 + r() * 0.12 : 0, sp: 1.2 + r() * 1.5, ph: r() * 6, hit: false });
+        else hazards.push({ k: "spike", x, base: x, z: z + 5.5 + h * 5.5 + (r() - 0.5), w: 0.3 + r() * 0.12, hit: false });
+      }
+      const cx = (r() * 2 - 1) * 0.7;
+      for (let c = 0; c < 3; c++) coins.push({ x: cx, z: z + 3 + c * 0.9, got: false });
+    }
+    const boss = level % 5 === 0, ratio = 0.28 + 0.009 * (level - 1) + (boss ? 0.04 : 0);
+    return { level, gates, hazards, coins, endZ: z0 + rows * sp + 6, enemy: Math.max(4, Math.round(n * ratio)), boss, best: n };
+  }
+
+  function startLevel(level) {
+    const L = genLevel(level);
+    G = Object.assign(L, { n: 10, x: 0, z: 0, prevZ: 0, state: "play", t: 0, floats: [], flash: 0, levelCoins: 0, ft: 0, a0: 0, b0: 0, shownA: 0, shownB: 0, reward: 0, endTimer: 0, won: false });
+    target = 0; mode = "play"; statusEl.textContent = "Level " + level + (L.boss ? " – boss fight at the end!" : "");
+  }
+
+  function addFloat(x, z, txt, col) { G.floats.push({ x, z, txt, col, t: 0 }); }
+
+  function finish(won) {
+    G.won = won;
+    G.reward = (won ? 20 + 5 * G.level : 0) + G.levelCoins;
+    save.coins += G.reward;
+    if (won && G.level > save.best) save.best = G.level;
+    persist(); mode = won ? "win" : "lose"; G.state = mode;
+    statusEl.textContent = won ? "Level " + G.level + " cleared! +" + G.reward + " coins" : "Defeated! +" + G.reward + " coins";
+  }
+
+  function step(dt) {
+    time += dt;
+    if (mode !== "play" || !G) return;
+    const g = G; g.t += dt; g.flash = Math.max(0, g.flash - dt);
+    if (keys.l) target -= 1.8 * dt; if (keys.r) target += 1.8 * dt;
+    target = Math.max(-1, Math.min(1, target));
+    const lim = 0.95 - crowdR(g.n) * 0.4, tg = Math.max(-lim, Math.min(lim, target));
+    g.x += Math.max(-STEER * dt, Math.min(STEER * dt, tg - g.x));
+    g.floats.forEach(f => f.t += dt); g.floats = g.floats.filter(f => f.t < 1.1);
+    if (g.state === "play") {
+      g.prevZ = g.z; g.z = Math.min(g.endZ - 1.5, g.z + SPEED * dt);
+      const R = crowdR(g.n);
+      for (const row of g.gates) if (!row.done && g.prevZ < row.z && g.z >= row.z) {
+        row.done = true; const gate = g.x < 0 ? row.L : row.R, before = g.n;
+        g.n = applyOp(g.n, gate); addFloat(g.x, row.z, (g.n >= before ? "+" : "") + (g.n - before), g.n >= before ? "#86efac" : "#fca5a5");
+      }
+      for (const h of g.hazards) {
+        if (h.k === "saw") h.x = h.base + h.amp * Math.sin(g.t * h.sp + h.ph);
+        if (h.hit || Math.abs(g.z - h.z) > 0.5) continue;
+        if (Math.abs(g.x - h.x) < (h.k === "saw" ? h.r : h.w) + R * 0.6) {
+          h.hit = true; const loss = Math.min(g.n, Math.max(3, Math.floor(g.n * (h.k === "saw" ? 0.25 : 0.2))));
+          g.n -= loss; g.flash = 0.3; addFloat(g.x, h.z, "-" + loss, "#fca5a5");
+        }
+      }
+      for (const c of g.coins) if (!c.got && Math.abs(g.z - c.z) < 0.6 && Math.abs(g.x - c.x) < 0.17 + R) { c.got = true; g.levelCoins++; }
+      if (g.n <= 0) { g.n = 0; finish(false); return; }
+      if (g.z >= g.endZ - 1.5) { g.state = "fight"; g.ft = 0; g.a0 = g.n; g.b0 = g.enemy; g.shownB = g.enemy; statusEl.textContent = "Fight!"; }
+    } else if (g.state === "fight") {
+      g.ft += dt / 2.4; const t = Math.min(1, g.ft), m = Math.min(g.a0, g.b0);
+      g.n = Math.round(g.a0 - m * t); g.shownB = Math.round(g.b0 - m * t);
+      if (t >= 1) { g.state = "end"; g.endTimer = 0.9; }
+    } else if (g.state === "end") {
+      g.endTimer -= dt; if (g.endTimer <= 0) finish(g.a0 > g.b0);
+    }
+  }
+
+  // ---------- drawing ----------
+  const camZ = () => G.z - 3;
+  function P(x, z) { const d = Math.max(0.35, z - camZ()), s = 3 / d; return { sx: W / 2 + x * HW * s, sy: HOR + 420 * s, s }; }
+
+  function stick(x, y, sc, col, ph) {
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(1, 1.7 * sc); ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(x, y - 20 * sc, 3.6 * sc, 0, 7); ctx.fill();
+    const sw = Math.sin(ph) * 4 * sc;
+    ctx.beginPath(); ctx.moveTo(x, y - 16 * sc); ctx.lineTo(x, y - 8 * sc);
+    ctx.moveTo(x, y - 8 * sc); ctx.lineTo(x + sw, y); ctx.moveTo(x, y - 8 * sc); ctx.lineTo(x - sw, y);
+    ctx.moveTo(x, y - 14 * sc); ctx.lineTo(x - sw, y - 9 * sc); ctx.moveTo(x, y - 14 * sc); ctx.lineTo(x + sw, y - 9 * sc);
+    ctx.stroke();
+  }
+
+  function label(txt, x, y, size, col, stroke) {
+    ctx.font = "bold " + Math.round(size) + "px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.lineWidth = Math.max(2, size / 6); ctx.strokeStyle = stroke || "#000"; ctx.strokeText(txt, x, y); ctx.fillStyle = col || "#fff"; ctx.fillText(txt, x, y);
+  }
+
+  function drawCrowd(cx, z, count, col, running, dzSign, push) {
+    const m = Math.min(count, 60), list = [];
+    for (let i = 0; i < m; i++) { const rr = 0.035 * Math.sqrt(i + 0.3), an = i * 2.4; list.push({ ox: rr * Math.cos(an), oz: rr * Math.sin(an) * 1.6, i }); }
+    list.sort((a, b) => b.oz - a.oz);
+    let top = 1e9;
+    for (const o of list) {
+      const jx = push ? (Math.sin(time * 30 + o.i * 3) * 0.02) : 0, p = P(cx + o.ox + jx, z + o.oz + (push ? dzSign * 0.5 * Math.abs(Math.sin(time * 9 + o.i)) : 0));
+      stick(p.sx, p.sy, p.s, col, running ? time * 12 + o.i : 0); top = Math.min(top, p.sy - 24 * p.s);
+    }
+    if (count > 0) { const p = P(cx, z); label(String(count), p.sx, Math.min(top, p.sy - 20) - 14 * p.s - 6, 22 * Math.max(0.6, Math.min(p.s, 1.4)), "#fff", col); }
+  }
+
+  function drawGate(row) {
+    const d = row.z - camZ(); if (d < 0.4 || d > 70) return;
+    [[row.L, -1, 0], [row.R, 0, 1]].forEach(([gate, a, b]) => {
+      const p1 = P(a, row.z), p2 = P(b, row.z), h = 150 * p1.s, good = isGood(gate);
+      ctx.fillStyle = good ? "rgba(34,197,94,.55)" : "rgba(239,68,68,.55)";
+      ctx.fillRect(p1.sx, p1.sy - h, p2.sx - p1.sx, h);
+      ctx.strokeStyle = good ? "#bbf7d0" : "#fecaca"; ctx.lineWidth = Math.max(2, 4 * p1.s); ctx.strokeRect(p1.sx, p1.sy - h, p2.sx - p1.sx, h);
+      label(opText(gate), (p1.sx + p2.sx) / 2, p1.sy - h / 2, 52 * p1.s, "#fff", good ? "#14532d" : "#7f1d1d");
+    });
+  }
+
+  function drawSaw(h) {
+    const p = P(h.x, h.z), rp = h.r * HW * p.s, cy = p.sy - rp * 0.95;
+    ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.beginPath(); ctx.ellipse(p.sx, p.sy, rp, rp * 0.25, 0, 0, 7); ctx.fill();
+    const rot = time * 9; ctx.fillStyle = "#cbd5e1"; ctx.strokeStyle = "#475569"; ctx.lineWidth = Math.max(1, rp * 0.08);
+    ctx.beginPath();
+    for (let i = 0; i < 24; i++) { const a = rot + i * Math.PI / 12, rr = i % 2 ? rp * 0.82 : rp * 1.05; ctx.lineTo(p.sx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#64748b"; ctx.beginPath(); ctx.arc(p.sx, cy, rp * 0.25, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#ef4444"; ctx.lineWidth = Math.max(1, rp * 0.1); ctx.beginPath(); ctx.arc(p.sx, cy, rp * 0.55, rot, rot + 2); ctx.stroke();
+  }
+
+  function drawSpike(h) {
+    const a = P(h.x - h.w, h.z), b = P(h.x + h.w, h.z), hh = 0.2 * HW * a.s, nS = 5, w = (b.sx - a.sx) / nS;
+    ctx.fillStyle = "#e2e8f0"; ctx.strokeStyle = "#64748b"; ctx.lineWidth = Math.max(1, a.s * 1.5);
+    for (let i = 0; i < nS; i++) { ctx.beginPath(); ctx.moveTo(a.sx + i * w, a.sy); ctx.lineTo(a.sx + (i + 0.5) * w, a.sy - hh); ctx.lineTo(a.sx + (i + 1) * w, a.sy); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  }
+
+  function drawBoss(z, col, count) {
+    const p = P(0, z), sc = p.s * 4.5;
+    stick(p.sx, p.sy, sc, col, Math.sin(time * 3) * 0.5);
+    ctx.fillStyle = "#facc15"; ctx.beginPath(); const hx = p.sx, hy = p.sy - 20 * sc - 3.6 * sc;
+    ctx.moveTo(hx - 3 * sc, hy); ctx.lineTo(hx - 3 * sc, hy - 3 * sc); ctx.lineTo(hx - 1.5 * sc, hy - 1.5 * sc); ctx.lineTo(hx, hy - 4 * sc); ctx.lineTo(hx + 1.5 * sc, hy - 1.5 * sc); ctx.lineTo(hx + 3 * sc, hy - 3 * sc); ctx.lineTo(hx + 3 * sc, hy); ctx.fill();
+    label(String(count), p.sx, hy - 8 * sc - 6, 30 * Math.min(p.s, 1.4) + 8, "#fff", "#7f1d1d");
+  }
+
+  function quad(a, b, c, d) { ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.lineTo(c.sx, c.sy); ctx.lineTo(d.sx, d.sy); ctx.fill(); }
+
+  function drawWorld() {
+    const g = G, cz = camZ();
+    const sky = ctx.createLinearGradient(0, 0, 0, HOR); sky.addColorStop(0, "#0284c7"); sky.addColorStop(1, "#bae6fd");
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, HOR + 2);
+    ctx.fillStyle = "#15803d"; ctx.fillRect(0, HOR, W, H - HOR);
+    ctx.fillStyle = "#4ade80"; ctx.beginPath(); ctx.moveTo(0, HOR);
+    for (let x = 0; x <= W; x += 20) ctx.lineTo(x, HOR - 14 - 10 * Math.sin(x * 0.03 + 1) - 6 * Math.sin(x * 0.11));
+    ctx.lineTo(W, HOR); ctx.fill();
+    for (let b = Math.floor(cz / 4) * 4; b < cz + 70; b += 4) {
+      const z0 = Math.max(b, cz + 0.35), z1 = b + 4; if (z1 <= z0) continue;
+      const alt = (b / 4) & 1;
+      ctx.fillStyle = alt ? "#94a3b8" : "#a8b5c8"; quad(P(-1, z0), P(1, z0), P(1, z1), P(-1, z1));
+      ctx.fillStyle = alt ? "#f97316" : "#fde047";
+      quad(P(-1.12, z0), P(-1, z0), P(-1, z1), P(-1.12, z1)); quad(P(1, z0), P(1.12, z0), P(1.12, z1), P(1, z1));
+    }
+    if (g.endZ - cz > 0.4) { ctx.fillStyle = "#fff"; quad(P(-1, g.endZ - 0.8), P(1, g.endZ - 0.8), P(1, g.endZ - 0.3), P(-1, g.endZ - 0.3)); }
+    const items = [];
+    g.gates.forEach(r => items.push({ z: r.z, f: () => drawGate(r) }));
+    g.hazards.forEach(h => items.push({ z: h.z, f: () => (h.k === "saw" ? drawSaw(h) : drawSpike(h)) }));
+    g.coins.forEach(c => { if (!c.got) items.push({ z: c.z, f: () => { const p = P(c.x, c.z), rr = 0.07 * HW * p.s, cy = p.sy - rr * 1.6; ctx.fillStyle = "#facc15"; ctx.strokeStyle = "#a16207"; ctx.lineWidth = Math.max(1, rr * 0.25); ctx.beginPath(); ctx.ellipse(p.sx, cy, rr * Math.abs(Math.cos(time * 4)) + 1, rr, 0, 0, 7); ctx.fill(); ctx.stroke(); } }); });
+    const fighting = g.state !== "play";
+    items.push({ z: g.endZ, f: () => {
+      const cnt = fighting ? g.shownB : g.enemy;
+      if (g.boss) drawBoss(g.endZ, "#b91c1c", cnt); else drawCrowd(0, g.endZ, cnt, "#dc2626", false, 1, g.state === "fight");
+    } });
+    items.push({ z: g.z, f: () => { if (g.n > 0) drawCrowd(g.x, g.z, g.n, SKINS[save.skin][1], g.state === "play", -1, g.state === "fight"); } });
+    items.sort((a, b) => b.z - a.z);
+    for (const it of items) if (it.z - cz > 0.35 && it.z - cz < 75) it.f();
+    if (g.state === "fight") { const p = P(g.x * 0.2, g.endZ - 0.7); ctx.fillStyle = "rgba(255,255,255,.7)"; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(p.sx + Math.sin(time * 20 + i * 2) * 40 * p.s, p.sy - 12 * p.s + Math.cos(time * 17 + i) * 14 * p.s, (5 + (i % 3) * 3) * p.s, 0, 7); ctx.fill(); } }
+    for (const f of g.floats) { const p = P(f.x, f.z); label(f.txt, p.sx, p.sy - 40 * p.s - f.t * 40, 24, f.col); }
+    if (g.flash > 0) { ctx.fillStyle = "rgba(239,68,68," + g.flash + ")"; ctx.fillRect(0, 0, W, H); }
+    ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 0, W, 34);
+    ctx.font = "bold 16px Arial"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText("Level " + g.level + "/" + MAXLEVEL, 10, 17);
+    ctx.textAlign = "right"; ctx.fillStyle = "#fde047"; ctx.fillText("🪙 " + (save.coins + g.levelCoins), W - 10, 17);
+    const prog = Math.min(1, g.z / (g.endZ - 1.5)); ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fillRect(110, 14, 180, 6); ctx.fillStyle = "#fde047"; ctx.fillRect(110, 14, 180 * prog, 6);
+  }
+
+  function button(txt, x, y, w, h, fn, col) {
+    btns.push({ x, y, w, h, fn });
+    ctx.fillStyle = col || "#fde047"; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill();
+    ctx.fillStyle = "#1e3a8a"; ctx.font = "bold 20px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, x + w / 2, y + h / 2 + 1);
+  }
+
+  function panelBg() {
+    const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#0284c7"); gr.addColorStop(0.5, "#7dd3fc"); gr.addColorStop(0.5, "#15803d"); gr.addColorStop(1, "#14532d");
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#94a3b8"; ctx.beginPath(); ctx.moveTo(W / 2 - 20, H / 2); ctx.lineTo(W / 2 + 20, H / 2); ctx.lineTo(W / 2 + 200, H); ctx.lineTo(W / 2 - 200, H); ctx.fill();
+  }
+
+  function titleScreen() {
+    panelBg();
+    for (let i = 0; i < 24; i++) { const rr = 14 * Math.sqrt(i + 0.3), an = i * 2.4; stick(W / 2 + rr * Math.cos(an), 520 + rr * Math.sin(an) * 0.6, 1.1, SKINS[save.skin][1], time * 12 + i); }
+    label("CROWD", W / 2, 90, 58, "#fde047", "#1e3a8a"); label("RUNNER", W / 2, 148, 58, "#fff", "#1e3a8a");
+    label("Best level: " + save.best + "/" + MAXLEVEL + "   🪙 " + save.coins, W / 2, 200, 20, "#fff");
+    button("◀", 70, 235, 50, 50, () => { sel = Math.max(1, sel - 1); }, "#bae6fd"); button("▶", 280, 235, 50, 50, () => { sel = Math.min(Math.min(save.best + 1, MAXLEVEL), sel + 1); }, "#bae6fd");
+    label("Level " + sel, W / 2, 260, 28, "#fff");
+    button("▶ PLAY", 100, 305, 200, 56, () => startLevel(sel)); button("🛍 Skins shop", 100, 372, 200, 48, () => { mode = "shop"; shopMsg = ""; }, "#a7f3d0");
+  }
+
+  function shopScreen() {
+    panelBg(); label("SKIN SHOP", W / 2, 50, 38, "#fde047", "#1e3a8a"); label("🪙 " + save.coins, W / 2, 95, 24, "#fff");
+    SKINS.forEach((s, i) => {
+      const x = 30 + (i % 2) * 175, y = 120 + Math.floor(i / 2) * 105, owned = save.owned.includes(i);
+      ctx.fillStyle = save.skin === i ? "#fde047" : "rgba(255,255,255,.85)"; ctx.beginPath(); ctx.roundRect(x, y, 165, 95, 12); ctx.fill();
+      btns.push({ x, y, w: 165, h: 95, fn: () => {
+        if (owned) { save.skin = i; shopMsg = s[0] + " equipped"; } else if (save.coins >= s[2]) { save.coins -= s[2]; save.owned.push(i); save.skin = i; shopMsg = "Bought " + s[0] + "!"; } else shopMsg = "Not enough coins";
+        persist();
+      } });
+      for (let k = 0; k < 3; k++) stick(x + 25 + k * 14, y + 58, 1.3, s[1], 0);
+      ctx.fillStyle = "#1e3a8a"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(s[0], x + 120, y + 30); ctx.fillText(save.skin === i ? "Equipped" : owned ? "Use" : "🪙 " + s[2], x + 120, y + 62);
+    });
+    label(shopMsg, W / 2, 555, 18, "#fde047"); button("Back", 130, 580, 140, 44, () => { mode = "title"; });
+  }
+
+  function resultScreen() {
+    const g = G; drawWorld(); ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, 0, W, H);
+    const win = mode === "win";
+    label(win ? "LEVEL CLEARED!" : "DEFEATED", W / 2, 180, 38, win ? "#86efac" : "#fca5a5");
+    label(win ? "Your crowd: " + g.n + " vs " + g.b0 : "Enemy " + g.b0 + " vs your " + g.a0, W / 2, 235, 22, "#fff");
+    label("+" + g.reward + " 🪙", W / 2, 280, 30, "#fde047");
+    if (win && g.level < MAXLEVEL) button("Next level ▶", 100, 330, 200, 54, () => { sel = g.level + 1; startLevel(sel); });
+    else if (win) label("You beat all 30 levels!", W / 2, 350, 22, "#fde047");
+    else button("Retry ↻", 100, 330, 200, 54, () => startLevel(g.level));
+    button("Menu", 100, 400, 200, 46, () => { sel = Math.min(save.best + 1, MAXLEVEL); mode = "title"; statusEl.textContent = "Drag, move the mouse while pressed, or use ← → to steer."; }, "#bae6fd");
+  }
+
+  function draw() {
+    btns = [];
+    if (mode === "title") titleScreen(); else if (mode === "shop") shopScreen();
+    else if (mode === "win" || mode === "lose") resultScreen(); else if (G) drawWorld();
+  }
+
+  // ---------- input ----------
+  function canvasXY(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  cv.addEventListener("pointerdown", e => {
+    const p = canvasXY(e);
+    if (mode !== "play") { const b = btns.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); if (b) b.fn(); return; }
+    dragging = true; lastPX = p.x; try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  cv.addEventListener("pointermove", e => { if (!dragging || mode !== "play") return; const p = canvasXY(e); target += (p.x - lastPX) / (W * 0.18); lastPX = p.x; target = Math.max(-1, Math.min(1, target)); });
+  ["pointerup", "pointercancel"].forEach(n => cv.addEventListener(n, () => { dragging = false; }));
+  addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft" || e.key === "a") { keys.l = true; e.preventDefault(); } else if (e.key === "ArrowRight" || e.key === "d") { keys.r = true; e.preventDefault(); }
+    else if ((e.key === "Enter" || e.key === " ") && mode === "title") { startLevel(sel); e.preventDefault(); }
+  });
+  addEventListener("keyup", e => { if (e.key === "ArrowLeft" || e.key === "a") keys.l = false; if (e.key === "ArrowRight" || e.key === "d") keys.r = false; });
+
+  let last = 0;
+  function loop(ts) { const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts; step(dt); draw(); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+
+  window.CrowdRunner = { step, draw, startLevel, setTarget: v => { target = v; }, get G() { return G; }, get mode() { return mode; }, save, genLevel };
+})();
+</script><script src="../ads.js"></script></body></html>
