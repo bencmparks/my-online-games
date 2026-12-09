@@ -186,6 +186,7 @@ Keep a list of my games here.
 - Penalty Kicks (`penalty-kicks/`, penalty shoot-out vs a diving keeper (Easy/Normal/Hard) or local 2 Player where a friend picks the dive; 5 kicks each then sudden death, custom flag and kit)
 - Stick Parkour (`stick-parkour/`, 20 stickman parkour levels: wall-jump, slide, vault, flip; spikes, saws, lasers, crumbling floors, moving platforms, 3 stars)
 - Bridge Builder (`bridge-builder/`, 15 levels: draw a bridge from road, wood and steel beams within a budget, then a car and truck cross; beams show stress and snap; stars saved)
+- Bird Slinger (`bird-slinger/`, slingshot physics: red, yellow dash, blue split and black bomb birds vs wood, stone and glass structures; 25 levels, 3 stars, level select, saved progress)
 
 ## ads
 

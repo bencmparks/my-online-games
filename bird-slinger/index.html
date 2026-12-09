@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bird Slinger | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0c4a6e; color: #f0f9ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0c4a6e, #0369a1); }
+    main { width: min(100%, 62rem); padding: 1.25rem; border: .2rem solid #7dd3fc; border-radius: 1.25rem; background: rgb(12 74 110 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #7dd3fc; border-radius: .6rem; background: #7dd3fc; touch-action: none; user-select: none; }
+    button { padding: .55rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #0c4a6e; cursor: pointer; font: inherit; font-weight: bold; margin: 0 .2rem; } #status { min-height: 1.4rem; color: #fde047; font-weight: bold; } p { margin: .4rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🐦 Bird Slinger</h1><p>Drag back the slingshot and fire birds to pop every pig. Tap while a bird flies to use its power!</p>
+  <canvas id="game" width="1280" height="720" aria-label="Bird Slinger game"></canvas>
+  <div><button id="menu" type="button">Levels</button><button id="restart" type="button">Restart</button><button id="mute" type="button">🔊 Sound on</button></div>
+  <p id="status" aria-live="polite">Red: plain · Yellow: tap to dash · Blue: tap to split · Black: tap to explode</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+"use strict";
+const W = 1280, H = 720, G = 640, GRAV = 1300, SX = 190, SY = 520, MAXPULL = 110, POWER = 10, DT = 1 / 240, SUB = 4;
+const cv = document.getElementById("game"), g = cv.getContext("2d"), statusEl = document.getElementById("status");
+const rnd = a => { let t = a >>> 0; return () => { t += 0x6D2B79F5; let r = Math.imul(t ^ t >>> 15, 1 | t); r ^= r + Math.imul(r ^ r >>> 7, 61 | r); return ((r ^ r >>> 14) >>> 0) / 4294967296; }; };
+
+/* ---------- save ---------- */
+let save = { stars: [], best: [], mute: false };
+try { save = Object.assign(save, window.GameProfiles ? GameProfiles.getGame("bird-slinger", save) : JSON.parse(localStorage.getItem("bird-slinger") || "{}")); } catch (e) {}
+function persist() { try { if (window.GameProfiles) GameProfiles.saveGame("bird-slinger", save); else localStorage.setItem("bird-slinger", JSON.stringify(save)); } catch (e) {} }
+const starsOf = i => save.stars[i] || 0, unlocked = i => i === 0 || starsOf(i - 1) > 0;
+
+/* ---------- audio ---------- */
+let actx = null, lastThud = 0;
+function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = false; } } return actx; }
+function tone(f, d, type = "square", vol = .06, slide = 0, delay = 0) {
+  if (save.mute) return; const a = audio(); if (!a) return;
+  try { const o = a.createOscillator(), v = a.createGain(), t = a.currentTime + delay; o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d); v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(v); v.connect(a.destination); o.start(t); o.stop(t + d); } catch (e) {}
+}
+function noise(d, vol = .1) {
+  if (save.mute) return; const a = audio(); if (!a) return;
+  try { const n = Math.floor(a.sampleRate * d), b = a.createBuffer(1, n, a.sampleRate), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n); const s = a.createBufferSource(), v = a.createGain(); s.buffer = b; v.gain.value = vol; s.connect(v); v.connect(a.destination); s.start(); } catch (e) {}
+}
+const sfx = {
+  pull: () => tone(300, .05, "triangle", .03), launch: () => tone(500, .25, "sawtooth", .05, -380),
+  thud: () => { const n = performance.now(); if (n - lastThud > 70) { lastThud = n; tone(120, .1, "triangle", .08, -60); } },
+  crack: () => { noise(.12, .08); tone(260, .08, "square", .03, -120); }, pig: () => { tone(220, .18, "square", .06, 160); tone(380, .14, "square", .05, -200, .1); },
+  boom: () => { noise(.5, .2); tone(90, .4, "sawtooth", .09, -50); }, ability: () => tone(700, .12, "square", .05, 500),
+  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .25, "triangle", .07, 0, i * .12)), lose: () => [330, 262, 196].forEach((f, i) => tone(f, .3, "sawtooth", .05, 0, i * .18))
+};
+
+/* ---------- physics ---------- */
+const MAT = {
+  wood: { d: 1, hp: 90, fr: .6, rest: .05, fill: "#c98a45", edge: "#7a4a1d", score: 500 },
+  stone: { d: 2.2, hp: 240, fr: .7, rest: .02, fill: "#9aa3ad", edge: "#4b5563", score: 800 },
+  glass: { d: .7, hp: 30, fr: .3, rest: .05, fill: "rgba(165,235,255,.6)", edge: "#38bdf8", score: 300 }
+};
+let bodies = [], nextId = 1, settling = false;
+function addBody(o) {
+  const b = Object.assign({ x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, fr: .6, rest: .05, dead: false, id: nextId++, c: 1, s: 0 }, o);
+  const area = b.type === "circle" ? Math.PI * b.r * b.r : 4 * b.hw * b.hh;
+  if (b.static) { b.im = 0; b.iI = 0; b.m = Infinity; } else {
+    b.m = b.d * area / 1000; b.im = 1 / b.m;
+    b.iI = 1 / (b.type === "circle" ? .5 * b.m * b.r * b.r : b.m * (4 * b.hw * b.hw + 4 * b.hh * b.hh) / 12);
+  }
+  b.rb = b.type === "circle" ? b.r : Math.hypot(b.hw, b.hh); b.maxhp = b.hp; bodies.push(b); return b;
+}
+const trig = b => { b.c = Math.cos(b.a); b.s = Math.sin(b.a); };
+function clip(pts, tx, ty, c) {
+  if (pts.length < 2) return pts; const p = pts[0], q = pts[1], dp = p.x * tx + p.y * ty - c, dq = q.x * tx + q.y * ty - c;
+  if (dp <= 0 && dq <= 0) return pts; if (dp > 0 && dq > 0) return [];
+  const t = dp / (dp - dq), m = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }; return dp > 0 ? [m, q] : [p, m];
+}
+function circCirc(A, B) {
+  let dx = B.x - A.x, dy = B.y - A.y; const d = Math.hypot(dx, dy), rr = A.r + B.r; if (d >= rr) return null;
+  if (d < 1e-6) { dx = 0; dy = 1; } else { dx /= d; dy /= d; }
+  return { a: A, b: B, nx: dx, ny: dy, pts: [{ x: A.x + dx * (A.r - (rr - d) / 2), y: A.y + dy * (A.r - (rr - d) / 2), pen: rr - d }] };
+}
+function circBox(C, B) {
+  const rx = C.x - B.x, ry = C.y - B.y, lx = rx * B.c + ry * B.s, ly = -rx * B.s + ry * B.c;
+  const qx = Math.max(-B.hw, Math.min(B.hw, lx)), qy = Math.max(-B.hh, Math.min(B.hh, ly)); let nlx, nly, pen;
+  if (lx === qx && ly === qy) {
+    const px = B.hw - Math.abs(lx), py = B.hh - Math.abs(ly);
+    if (px < py) { nlx = Math.sign(lx) || 1; nly = 0; pen = px + C.r; } else { nlx = 0; nly = Math.sign(ly) || 1; pen = py + C.r; }
+  } else { const ddx = lx - qx, ddy = ly - qy, d = Math.hypot(ddx, ddy); if (d >= C.r) return null; nlx = ddx / d; nly = ddy / d; pen = C.r - d; }
+  const nx = -(nlx * B.c - nly * B.s), ny = -(nlx * B.s + nly * B.c);
+  return { a: C, b: B, nx, ny, pts: [{ x: C.x + nx * (C.r - pen / 2), y: C.y + ny * (C.r - pen / 2), pen }] };
+}
+function boxBox(A, B) {
+  const dx = B.x - A.x, dy = B.y - A.y, cand = [[A, A.c, A.s], [A, -A.s, A.c], [B, B.c, B.s], [B, -B.s, B.c]];
+  let best = 1e9, bn = null, ref = null;
+  for (let i = 0; i < 4; i++) {
+    const o = cand[i][0], nx = cand[i][1], ny = cand[i][2];
+    const ra = Math.abs(nx * A.c + ny * A.s) * A.hw + Math.abs(-nx * A.s + ny * A.c) * A.hh, rb = Math.abs(nx * B.c + ny * B.s) * B.hw + Math.abs(-nx * B.s + ny * B.c) * B.hh;
+    const dist = dx * nx + dy * ny, ov = ra + rb - Math.abs(dist); if (ov < 0) return null;
+    if (i < 2 ? ov < best : ov < best - .5) { best = ov; ref = o; bn = dist >= 0 ? { x: nx, y: ny } : { x: -nx, y: -ny }; }
+  }
+  const R = ref, I = R === A ? B : A, nr = R === A ? bn : { x: -bn.x, y: -bn.y };
+  const du = I.c * nr.x + I.s * nr.y, dv = -I.s * nr.x + I.c * nr.y; let ax, ay, hn, ht;
+  if (Math.abs(du) >= Math.abs(dv)) { ax = I.c; ay = I.s; hn = I.hw; ht = I.hh; } else { ax = -I.s; ay = I.c; hn = I.hh; ht = I.hw; }
+  const dd = ax * nr.x + ay * nr.y, fx = dd > 0 ? -ax : ax, fy = dd > 0 ? -ay : ay, tx = -fy, ty = fx;
+  const fcx = I.x + fx * hn, fcy = I.y + fy * hn; let pts = [{ x: fcx + tx * ht, y: fcy + ty * ht }, { x: fcx - tx * ht, y: fcy - ty * ht }];
+  const rtx = -nr.y, rty = nr.x, heR = Math.abs(nr.x * R.c + nr.y * R.s) * R.hw + Math.abs(-nr.x * R.s + nr.y * R.c) * R.hh;
+  const hs = Math.abs(rtx * R.c + rty * R.s) * R.hw + Math.abs(-rtx * R.s + rty * R.c) * R.hh, rcx = R.x + nr.x * heR, rcy = R.y + nr.y * heR, rcs = R.x * rtx + R.y * rty;
+  pts = clip(pts, rtx, rty, rcs + hs); pts = clip(pts, -rtx, -rty, -rcs + hs);
+  const out = []; for (const p of pts) { const sep = (p.x - rcx) * nr.x + (p.y - rcy) * nr.y; if (sep < .5) out.push({ x: p.x, y: p.y, pen: -sep }); }
+  return out.length ? { a: A, b: B, nx: bn.x, ny: bn.y, pts: out } : null;
+}
+function collide(A, B) {
+  if (A.type === "circle" && B.type === "circle") return circCirc(A, B);
+  if (A.type === "circle") return circBox(A, B); if (B.type === "circle") return circBox(B, A);
+  return boxBox(A, B);
+}
+let score = 0, destroyed = 0, particles = [], shake = 0;
+function puff(x, y, col, n, sp = 200, sz = 5) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = Math.random() * sp; particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: .5 + Math.random() * .6, max: 1.1, col, sz: sz * (.5 + Math.random()) }); } }
+function kill(b) {
+  if (b.dead) return; b.dead = true;
+  if (b.kind === "pig") { puff(b.x, b.y, "#86efac", 14); puff(b.x, b.y, "#f8fafc", 6, 120, 4); if (!settling) { score += 5000; sfx.pig(); } }
+  else if (b.kind === "block") { puff(b.x, b.y, b.mat === "glass" ? "#bae6fd" : b.mat === "stone" ? "#cbd5e1" : "#e0a867", 10, 220, 4); if (!settling) { score += MAT[b.mat].score; destroyed++; sfx.crack(); } }
+}
+function hurt(b, dmg) { if (b.kind !== "block" && b.kind !== "pig") return; b.hp -= dmg; if (b.hp <= 0) kill(b); }
+function prep(m, dt) {
+  const A = m.a, B = m.b; m.mu = Math.sqrt(A.fr * B.fr); m.e = Math.max(A.rest, B.rest); const tx = -m.ny, ty = m.nx; let vmax = 0;
+  for (const p of m.pts) {
+    p.rax = p.x - A.x; p.ray = p.y - A.y; p.rbx = p.x - B.x; p.rby = p.y - B.y;
+    const rna = p.rax * m.ny - p.ray * m.nx, rnb = p.rbx * m.ny - p.rby * m.nx, rta = p.rax * ty - p.ray * tx, rtb = p.rbx * ty - p.rby * tx;
+    p.kn = A.im + B.im + A.iI * rna * rna + B.iI * rnb * rnb; p.kt = A.im + B.im + A.iI * rta * rta + B.iI * rtb * rtb; p.jn = 0; p.jt = 0;
+    const vn = (B.vx - B.w * p.rby - A.vx + A.w * p.ray) * m.nx + (B.vy + B.w * p.rbx - A.vy - A.w * p.rax) * m.ny;
+    p.bias = Math.min(250, .2 / dt * Math.max(p.pen - .6, 0)); p.rb = vn < -160 ? -m.e * vn : 0; if (-vn > vmax) vmax = -vn;
+  }
+  if (vmax > 90 && !settling) {
+    const mr = A.static ? B.m : B.static ? A.m : A.m * B.m / (A.m + B.m), impact = vmax * mr;
+    for (const [X, Y] of [[A, B], [B, A]]) {
+      if (Y.kind === "bird" && Y.bk === "k" && Y.fuse === undefined) Y.fuse = 50;
+      let k = .22; if (Y.kind === "bird") { if (Y.bk === "y" && X.mat === "wood") k *= 2.5; if (Y.bk === "b" && X.mat === "glass") k *= 3; }
+      if (X.kind === "block" || X.kind === "pig") hurt(X, Math.max(0, impact - 90) * k);
+    }
+    if (impact > 350) sfx.thud();
+  }
+}
+function applyImp(m, p, px, py) {
+  const A = m.a, B = m.b; A.vx -= px * A.im; A.vy -= py * A.im; A.w -= A.iI * (p.rax * py - p.ray * px); B.vx += px * B.im; B.vy += py * B.im; B.w += B.iI * (p.rbx * py - p.rby * px);
+}
+function solve(m) {
+  const A = m.a, B = m.b, tx = -m.ny, ty = m.nx;
+  for (const p of m.pts) {
+    let vx = B.vx - B.w * p.rby - A.vx + A.w * p.ray, vy = B.vy + B.w * p.rbx - A.vy - A.w * p.rax;
+    let dj = (-(vx * m.nx + vy * m.ny) + Math.max(p.bias, p.rb)) / p.kn, nj = Math.max(p.jn + dj, 0); dj = nj - p.jn; p.jn = nj; applyImp(m, p, dj * m.nx, dj * m.ny);
+    vx = B.vx - B.w * p.rby - A.vx + A.w * p.ray; vy = B.vy + B.w * p.rbx - A.vy - A.w * p.rax;
+    let jt = -(vx * tx + vy * ty) / p.kt; const mx = m.mu * p.jn, nt = Math.max(-mx, Math.min(mx, p.jt + jt)); jt = nt - p.jt; p.jt = nt; applyImp(m, p, jt * tx, jt * ty);
+  }
+}
+let warm = new Map();
+function physStep(dt) {
+  for (const b of bodies) if (!b.static) { b.vy += GRAV * dt; b.vx *= .9997; b.vy *= .9997; b.w *= b.kind === "pig" ? .97 : b.type === "circle" ? .996 : .998; trig(b); }
+  const ms = [], n = bodies.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    let A = bodies[i], B = bodies[j]; if (A.static && B.static) continue;
+    if (!A.static && !B.static) { const dx = A.x - B.x, dy = A.y - B.y, rr = A.rb + B.rb; if (dx * dx + dy * dy > rr * rr) continue; }
+    else { const S = A.static ? A : B, D = A.static ? B : A; if (D.y + D.rb < S.y - S.hh) continue; }
+    if (A.type === "box" && B.type === "circle") { const t = A; A = B; B = t; }
+    const m = collide(A, B); if (m) { prep(m, dt); ms.push(m); }
+  }
+  for (const m of ms) m.pts.forEach((p, i) => {
+    p.key = m.a.id * 4096 + m.b.id * 8 + i; const o = warm.get(p.key);
+    if (o) { p.jn = o.jn; p.jt = o.jt; applyImp(m, p, p.jn * m.nx - p.jt * m.ny, p.jn * m.ny + p.jt * m.nx); }
+  });
+  for (let it = 0; it < 8; it++) for (const m of ms) solve(m);
+  warm = new Map(); for (const m of ms) for (const p of m.pts) warm.set(p.key, { jn: p.jn, jt: p.jt });
+  for (const b of bodies) if (!b.static) { b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt; }
+}
+function explode(x, y, src) {
+  sfx.boom(); puff(x, y, "#fb923c", 26, 380, 8); puff(x, y, "#fde047", 16, 300, 6); puff(x, y, "#64748b", 14, 200, 9); shake = 14;
+  for (const b of bodies) {
+    if (b.static || b === src || b.dead) continue; const dx = b.x - x, dy = b.y - y, d = Math.hypot(dx, dy), R = 150; if (d > R + b.rb * .5) continue;
+    const f = Math.max(0, 1 - d / R), nx = d > 1 ? dx / d : 0, ny = d > 1 ? dy / d : -1, dv = f * 1100 / (1 + b.m * .6);
+    b.vx += nx * dv; b.vy += ny * dv - f * 120; hurt(b, f * 320);
+  }
+}
+
+/* ---------- levels ---------- */
+const COL_W = 16, COL_H = 64, BEAM_W = 128, BEAM_H = 16;
+let LEVELS = [];
+function mats() {
+  return {
+    block: (m, x, y, w, h) => addBody({ type: "box", kind: "block", mat: m, x, y, hw: w / 2, hh: h / 2, d: MAT[m].d, hp: MAT[m].hp, fr: MAT[m].fr, rest: MAT[m].rest }),
+    pig: (x, y, king) => addBody({ type: "circle", kind: "pig", x, y, r: king ? 25 : 16, d: 1, hp: king ? 60 : 20, fr: .5, rest: .1, king: !!king })
+  };
+}
+function house(L, x, floors, ms, pigFl, topPig, king) {
+  let yb = 0;
+  for (let f = 0; f < floors; f++) {
+    const m = ms[f % ms.length]; L.block(m, x - 48, G - yb - COL_H / 2, COL_W, COL_H); L.block(m, x + 48, G - yb - COL_H / 2, COL_W, COL_H);
+    if (pigFl[f]) L.pig(x, G - yb - 16);
+    L.block(m, x, G - yb - COL_H - BEAM_H / 2, BEAM_W, BEAM_H); yb += COL_H + BEAM_H;
+  }
+  if (topPig) L.pig(x, G - yb - (king ? 25 : 16), king);
+}
+function tower(L, x, n, m, topPig, king) {
+  for (let i = 0; i < n; i++) L.block(m, x, G - 18 - i * 36, 36, 36);
+  if (topPig) L.pig(x, G - n * 36 - (king ? 25 : 16), king);
+}
+function wall(L, x, k, m) { for (let i = 0; i < k; i++) L.block(m, x, G - COL_H / 2 - i * COL_H, COL_W, COL_H); }
+function hand(birds, fn) { return { birds, build: fn }; }
+LEVELS.push(hand("rrr", L => house(L, 840, 1, ["wood"], [true], false)));
+LEVELS.push(hand("rrr", L => house(L, 800, 2, ["wood"], [true, false], true)));
+LEVELS.push(hand("rry", L => { house(L, 760, 1, ["glass"], [true], false); house(L, 980, 2, ["wood"], [false, true], false); }));
+LEVELS.push(hand("rryb", L => { tower(L, 780, 5, "stone", true); house(L, 1000, 2, ["wood", "glass"], [true, false], true); }));
+LEVELS.push(hand("rbyk", L => { house(L, 820, 2, ["stone", "glass"], [true, true], false); house(L, 1040, 3, ["wood", "stone"], [false, true, false], true); }));
+LEVELS.push(hand("rybkr", L => { wall(L, 700, 2, "stone"); house(L, 900, 2, ["wood"], [true, false], true); tower(L, 1100, 4, "wood", true); }));
+function gen(n) {
+  const r = rnd(n * 7919 + 13), pick = a => a[Math.floor(r() * a.length)];
+  const slots = n < 12 ? [820, 1060] : [730, 930, 1130], pool = n < 9 ? ["wood", "wood", "glass"] : n < 16 ? ["wood", "wood", "glass", "stone", "stone"] : ["wood", "glass", "stone", "stone", "stone"];
+  const build = L => {
+    const cnt = slots.length; if (n >= 11) wall(L, slots[0] - 110, 1 + (r() < .5 ? 1 : 0), "stone");
+    for (let s = 0; s < cnt; s++) {
+      const x = slots[s] + (r() - .5) * 30, king = n > 13 && r() < .35;
+      if (r() < .3) tower(L, x, 2 + Math.floor(r() * (3 + n / 12)), pick(pool), true, king);
+      else {
+        const fl = Math.min(4, 1 + Math.floor(r() * (2 + n / 9))), pf = []; let any = false;
+        for (let f = 0; f < fl; f++) { pf.push(r() < .5); any = any || pf[f]; }
+        const top = r() < .55 || !any; house(L, x, fl, [pick(pool), pick(pool)], pf, top, king && top);
+      }
+    }
+  };
+  const types = n < 8 ? ["r", "y", "b"] : ["r", "y", "b", "k"], total = Math.min(6, 3 + Math.floor(n / 8) + (slots.length > 2 ? 1 : 0)); let birds = "r";
+  while (birds.length < total) birds += pick(types);
+  return { birds, build };
+}
+for (let i = 6; i < 25; i++) LEVELS.push(gen(i));
+
+/* ---------- game state ---------- */
+let scene = "title", cur = 0, state = "aim", queue = [], ready = null, drag = null, loadTimer = 0, flyBirds = [], settleT = 0, endT = 0, winT = -1, tickN = 0, thr = [0, 0];
+let result = null, stats = { pigs: 0, blocks: 0 }, hover = null, buttons = [], launchPos = { x: SX, y: SY };
+function pigsAlive() { return bodies.filter(b => b.kind === "pig" && !b.dead).length; }
+function loadLevel(i) {
+  cur = Math.max(0, Math.min(24, i)); bodies = []; particles = []; flyBirds = []; settling = true; score = 0; destroyed = 0;
+  addBody({ type: "box", kind: "ground", static: true, x: 0, y: G + 100, hw: 5000, hh: 100, fr: .8, rest: 0 });
+  const Lv = LEVELS[cur]; Lv.build(mats());
+  for (let k = 0; k < 150; k++) physStep(DT * 2); // settle without damage
+  for (const b of bodies) { b.vx = 0; b.vy = 0; b.w = 0; } bodies = bodies.filter(b => !b.dead);
+  settling = false; stats.pigs = pigsAlive(); stats.blocks = bodies.filter(b => b.kind === "block").length;
+  thr = [stats.pigs * 5000 + stats.blocks * 150, stats.pigs * 5000 + stats.blocks * 250 + 10000 * Math.floor(Lv.birds.length / 3)];
+  queue = Lv.birds.split(""); ready = null; drag = null; loadTimer = 20; state = "aim"; settleT = 0; winT = -1; endT = 0; result = null; scene = "play"; tickN = 0;
+  statusEl.textContent = "Level " + (cur + 1) + ": destroy all " + stats.pigs + " pigs!";
+}
+const BIRD = { r: { col: "#e53935", r: 16, d: 4 }, y: { col: "#fdd835", r: 15, d: 4 }, b: { col: "#42a5f5", r: 11, d: 5 }, k: { col: "#263238", r: 18, d: 6 } };
+function launch(vx, vy) {
+  const k = ready, def = BIRD[k]; ready = null; drag = null;
+  const b = addBody({ type: "circle", kind: "bird", bk: k, x: launchPos.x, y: launchPos.y, r: def.r, d: def.d, fr: .6, rest: .2, hp: 1e9 });
+  b.vx = vx; b.vy = vy; b.age = 0; b.used = false; flyBirds.push(b); state = "fly"; sfx.launch();
+}
+function fire(angle, power) {
+  if (scene !== "play" || state !== "aim" || !ready) return false; const p = Math.max(.15, Math.min(1, power)) * MAXPULL;
+  launchPos = { x: SX - Math.cos(angle) * p, y: SY + Math.sin(angle) * p }; launch(Math.cos(angle) * p * POWER, -Math.sin(angle) * p * POWER); return true;
+}
+function tapAbility() {
+  if (scene !== "play" || state !== "fly") return;
+  for (const b of flyBirds.slice()) {
+    if (b.used || b.dead) continue; b.used = true;
+    if (b.bk === "y") { b.vx *= 2.1; b.vy *= 2.1; puff(b.x, b.y, "#fde047", 8, 120, 3); sfx.ability(); }
+    else if (b.bk === "b") {
+      sfx.ability(); const sp = Math.hypot(b.vx, b.vy), an = Math.atan2(b.vy, b.vx);
+      for (const da of [-.3, .3]) { const n = addBody({ type: "circle", kind: "bird", bk: "b", x: b.x, y: b.y, r: 10, d: 5, fr: .6, rest: .2, hp: 1e9 }); n.vx = Math.cos(an + da) * sp; n.vy = Math.sin(an + da) * sp; n.age = b.age; n.used = true; flyBirds.push(n); }
+    } else if (b.bk === "k") { b.fuse = 0; }
+  }
+}
+function removeBird(b) { b.dead = true; puff(b.x, b.y, BIRD[b.bk].col, 8, 120, 4); }
+function calm() { for (const b of bodies) if (!b.static && !b.dead && (b.vx * b.vx + b.vy * b.vy > 625 || Math.abs(b.w) > .4) && b.y < H + 50) return false; return true; }
+function tick() {
+  tickN++; if (scene !== "play") return;
+  for (let s = 0; s < SUB; s++) { physStep(DT); bodies = bodies.filter(b => !b.dead); }
+  for (const b of flyBirds.slice()) {
+    if (b.dead) continue; b.age++;
+    if (b.fuse !== undefined) { if (b.fuse-- <= 0) { b.dead = true; explode(b.x, b.y, b); } }
+    const sp = Math.hypot(b.vx, b.vy);
+    if (!b.dead && (b.x > W + 150 || b.x < -150 || b.y > H + 150 || (b.age > 150 && sp < 35) || b.age > 600)) removeBird(b);
+  }
+  bodies = bodies.filter(b => !b.dead); flyBirds = flyBirds.filter(b => !b.dead);
+  for (const b of bodies) if (!b.static && b.y > H + 200) { b.dead = true; if (b.kind === "pig") { score += 5000; puff(b.x, 600, "#86efac", 8); } }
+  bodies = bodies.filter(b => !b.dead);
+  for (const p of particles) { p.life -= 1 / 60; p.x += p.vx / 60; p.y += p.vy / 60; p.vy += 500 / 60; } particles = particles.filter(p => p.life > 0); if (shake > 0) shake *= .9;
+  if (result) return;
+  if (winT < 0 && stats.pigs > 0 && pigsAlive() === 0) winT = 75;
+  if (winT >= 0) { if (--winT <= 0) finish(true); return; }
+  if (state === "fly") { if (!flyBirds.length) { state = "settle"; settleT = 0; } }
+  else if (state === "settle") { settleT++; if ((settleT > 45 && calm()) || settleT > 360) state = "aim"; loadTimer = 20; }
+  else if (state === "aim" && !ready) {
+    if (queue.length) { if (--loadTimer <= 0) { ready = queue.shift(); sfx.pull(); } }
+    else if (!flyBirds.length && ++endT > 30) finish(false);
+  }
+}
+function finish(win) {
+  if (result) return; const left = queue.length + (ready ? 1 : 0);
+  if (win) {
+    const total = score + left * 10000, st = total >= thr[1] ? 3 : total >= thr[0] ? 2 : 1;
+    result = { win: true, total, stars: st, left }; if (st > starsOf(cur)) save.stars[cur] = st; if (total > (save.best[cur] || 0)) save.best[cur] = total; persist(); sfx.win();
+    statusEl.textContent = "Level " + (cur + 1) + " cleared! " + total + " points, " + st + " star" + (st > 1 ? "s" : "") + ".";
+  } else { result = { win: false, total: score, stars: 0, left }; sfx.lose(); statusEl.textContent = "Out of birds! Try again."; }
+}
+let acc = 0;
+function step(dt) { acc += dt; let n = 0; while (acc >= 1 / 60 && n < 600) { acc -= 1 / 60; tick(); n++; } }
+
+/* ---------- drawing ---------- */
+function rr(x, y, w, h, r) { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); }
+function drawBird(k, x, y, r) {
+  const d = BIRD[k]; g.save(); g.translate(x, y);
+  if (k === "y") { g.fillStyle = d.col; g.strokeStyle = "#a16207"; g.lineWidth = 2; g.beginPath(); g.moveTo(r * 1.2, 0); g.lineTo(-r, -r * 1.05); g.lineTo(-r * .7, r * .9); g.closePath(); g.fill(); g.stroke(); }
+  else { g.fillStyle = d.col; g.beginPath(); g.arc(0, 0, r, 0, 6.3); g.fill(); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 2; g.stroke(); if (k === "r") { g.fillStyle = "#b71c1c"; g.beginPath(); g.moveTo(-r, -r * .2); g.lineTo(-r * 1.5, -r * .5); g.lineTo(-r * 1.2, r * .1); g.fill(); } if (k === "k") { g.strokeStyle = "#a16207"; g.lineWidth = 3; g.beginPath(); g.moveTo(r * .2, -r); g.quadraticCurveTo(r * .6, -r * 1.5, r, -r * 1.3); g.stroke(); g.fillStyle = "#f97316"; g.beginPath(); g.arc(r, -r * 1.3, 3, 0, 6.3); g.fill(); } }
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(r * .25, -r * .25, r * .3, 0, 6.3); g.arc(r * .7, -r * .2, r * .26, 0, 6.3); g.fill();
+  g.fillStyle = "#111"; g.beginPath(); g.arc(r * .33, -r * .25, r * .12, 0, 6.3); g.arc(r * .76, -r * .2, r * .11, 0, 6.3); g.fill();
+  g.fillStyle = "#fb923c"; g.beginPath(); g.moveTo(r * .55, r * .05); g.lineTo(r * 1.25, r * .25); g.lineTo(r * .55, r * .5); g.fill();
+  g.strokeStyle = "#111"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(0, -r * .6); g.lineTo(r * .9, -r * .35); g.stroke(); g.restore();
+}
+function drawPig(b) {
+  const r = b.r, hurtF = 1 - b.hp / b.maxhp; g.save(); g.translate(b.x, b.y); g.rotate(b.a * .4);
+  g.fillStyle = hurtF > .5 ? "#6fbf6a" : "#7bd36f"; g.strokeStyle = "#2f7a2b"; g.lineWidth = 2.5; g.beginPath(); g.arc(0, 0, r, 0, 6.3); g.fill(); g.stroke();
+  g.beginPath(); g.arc(-r * .6, -r * .75, r * .25, 0, 6.3); g.arc(r * .6, -r * .75, r * .25, 0, 6.3); g.fill(); g.stroke();
+  g.fillStyle = "#a3e59b"; g.beginPath(); g.ellipse(0, r * .2, r * .42, r * .3, 0, 0, 6.3); g.fill(); g.stroke(); g.fillStyle = "#2f7a2b"; g.beginPath(); g.arc(-r * .15, r * .2, r * .07, 0, 6.3); g.arc(r * .15, r * .2, r * .07, 0, 6.3); g.fill();
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(-r * .38, -r * .22, r * .2, 0, 6.3); g.arc(r * .38, -r * .22, r * .2, 0, 6.3); g.fill(); g.fillStyle = "#111"; const ey = hurtF > .4 ? .05 : 0;
+  g.beginPath(); g.arc(-r * .38 + r * .04, -r * .2 + r * ey, r * .08, 0, 6.3); g.arc(r * .38 + r * .04, -r * .2 + r * ey, r * .08, 0, 6.3); g.fill();
+  if (b.king) { g.fillStyle = "#facc15"; g.beginPath(); g.moveTo(-r * .6, -r * .8); g.lineTo(-r * .6, -r * 1.3); g.lineTo(-r * .2, -r * 1.0); g.lineTo(0, -r * 1.4); g.lineTo(r * .2, -r * 1.0); g.lineTo(r * .6, -r * 1.3); g.lineTo(r * .6, -r * .8); g.fill(); }
+  if (hurtF > .4) { g.strokeStyle = "rgba(60,20,20,.6)"; g.lineWidth = 2; g.beginPath(); g.moveTo(-r * .5, r * .5); g.lineTo(-r * .1, r * .7); g.stroke(); } g.restore();
+}
+function drawBlock(b) {
+  const m = MAT[b.mat], w = b.hw * 2, h = b.hh * 2, f = b.hp / b.maxhp; g.save(); g.translate(b.x, b.y); g.rotate(b.a);
+  g.fillStyle = m.fill; g.strokeStyle = m.edge; g.lineWidth = 2; g.fillRect(-b.hw, -b.hh, w, h); g.strokeRect(-b.hw, -b.hh, w, h);
+  g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = 1;
+  if (b.mat === "wood") { g.beginPath(); if (w > h) { for (let y = -b.hh + 5; y < b.hh - 2; y += 5) { g.moveTo(-b.hw + 3, y); g.lineTo(b.hw - 3, y); } } else { for (let x = -b.hw + 5; x < b.hw - 2; x += 5) { g.moveTo(x, -b.hh + 3); g.lineTo(x, b.hh - 3); } } g.stroke(); }
+  else if (b.mat === "glass") { g.strokeStyle = "rgba(255,255,255,.8)"; g.beginPath(); g.moveTo(-b.hw + 3, -b.hh + 3); g.lineTo(-b.hw + 3 + Math.min(w, h) * .5, -b.hh + 3 + Math.min(w, h) * .5); g.stroke(); }
+  else { g.beginPath(); g.moveTo(-b.hw, 0); g.lineTo(b.hw, 0); g.moveTo(0, -b.hh); g.lineTo(0, b.hh); g.stroke(); }
+  if (f < .7) { g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-b.hw * .6, -b.hh * .7); g.lineTo(-b.hw * .1, 0); g.lineTo(-b.hw * .4, b.hh * .6); if (f < .4) { g.moveTo(b.hw * .7, -b.hh * .5); g.lineTo(b.hw * .2, b.hh * .1); g.lineTo(b.hw * .5, b.hh * .7); } g.stroke(); }
+  g.restore();
+}
+function drawWorld() {
+  const sky = g.createLinearGradient(0, 0, 0, G); sky.addColorStop(0, "#5ec3f5"); sky.addColorStop(1, "#d6f1ff"); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  g.fillStyle = "rgba(255,255,255,.85)"; for (const [x, y, s] of [[200, 90, 1], [620, 60, 1.3], [1000, 120, .9], [1180, 50, .7]]) { const dx = (tickN * .08 * s) % 1500, cx = (x + dx) % 1500 - 110; g.beginPath(); g.arc(cx, y, 28 * s, 0, 6.3); g.arc(cx + 30 * s, y - 12 * s, 34 * s, 0, 6.3); g.arc(cx + 64 * s, y, 26 * s, 0, 6.3); g.fill(); }
+  g.fillStyle = "#7cc77a"; g.beginPath(); g.moveTo(0, G); for (let x = 0; x <= W; x += 40) g.lineTo(x, G - 80 - 40 * Math.sin(x * .004 + 1)); g.lineTo(W, G); g.fill();
+  g.fillStyle = "#5fae5a"; g.beginPath(); g.moveTo(0, G); for (let x = 0; x <= W; x += 40) g.lineTo(x, G - 30 - 28 * Math.sin(x * .007)); g.lineTo(W, G); g.fill();
+  g.fillStyle = "#6b4a2a"; g.fillRect(0, G, W, H - G); g.fillStyle = "#4ea04a"; g.fillRect(0, G, W, 12); g.fillStyle = "#5a3d22"; for (let x = 0; x < W; x += 70) g.fillRect(x + 10, G + 30 + (x / 70 % 3) * 14, 30, 6);
+}
+function drawSling(front) {
+  if (!front) { g.fillStyle = "#6b3f1d"; g.beginPath(); g.moveTo(SX - 8, G); g.lineTo(SX - 5, SY + 40); g.lineTo(SX - 18, SY + 12); g.lineTo(SX - 10, SY + 10); g.lineTo(SX + 2, SY + 30); g.lineTo(SX + 8, G); g.fill(); return; }
+  g.fillStyle = "#8a5a2b"; g.beginPath(); g.moveTo(SX + 8, G); g.lineTo(SX + 2, SY + 42); g.lineTo(SX + 20, SY + 8); g.lineTo(SX + 28, SY + 12); g.lineTo(SX + 14, SY + 50); g.lineTo(SX + 20, G); g.fill();
+}
+function drawPlay() {
+  g.save(); if (shake > .5) g.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake); drawWorld(); drawSling(false);
+  const bp = ready ? (drag || { x: SX, y: SY }) : null;
+  if (bp) { g.strokeStyle = "#3b1f0b"; g.lineWidth = 6; g.beginPath(); g.moveTo(SX - 14, SY + 14); g.lineTo(bp.x - 8, bp.y); g.stroke(); }
+  if (drag && ready) { const vx = (SX - drag.x) * POWER, vy = (SY - drag.y) * POWER; for (let i = 1; i <= 16; i++) { const t = i * .055, x = drag.x + vx * t, y = drag.y + vy * t + .5 * GRAV * t * t; g.fillStyle = "rgba(255,255,255," + (.95 - i * .045) + ")"; g.beginPath(); g.arc(x, y, 5 - i * .15, 0, 6.3); g.fill(); } }
+  for (const b of bodies) if (b.kind === "block") drawBlock(b);
+  for (const b of bodies) if (b.kind === "pig") drawPig(b);
+  for (const b of bodies) if (b.kind === "bird") drawBird(b.bk, b.x, b.y, b.r);
+  if (bp) drawBird(ready, bp.x, bp.y, BIRD[ready].r);
+  if (bp) { g.strokeStyle = "#3b1f0b"; g.lineWidth = 6; g.beginPath(); g.moveTo(SX + 18, SY + 14); g.lineTo(bp.x + 8, bp.y); g.stroke(); } drawSling(true);
+  for (let i = 0; i < queue.length; i++) drawBird(queue[i], 120 - i * 38, G - BIRD[queue[i]].r, BIRD[queue[i]].r);
+  for (const p of particles) { g.globalAlpha = Math.max(0, p.life / p.max); g.fillStyle = p.col; g.fillRect(p.x - p.sz / 2, p.y - p.sz / 2, p.sz, p.sz); } g.globalAlpha = 1; g.restore();
+  g.fillStyle = "rgba(0,0,0,.45)"; rr(12, 12, 280, 62, 12); g.fill(); g.fillStyle = "#fff"; g.font = "bold 20px Arial"; g.textAlign = "left"; g.fillText("Level " + (cur + 1) + "   Pigs: " + pigsAlive(), 24, 38);
+  g.fillStyle = "#fde047"; g.fillText("Score " + score, 24, 62);
+  const pot = score + (queue.length + (ready ? 1 : 0)) * 10000; g.fillStyle = "#fde047"; g.fillText("★", 166, 62); g.fillStyle = pot >= thr[0] ? "#fde047" : "#94a3b8"; g.fillText("★", 190, 62); g.fillStyle = pot >= thr[1] ? "#fde047" : "#94a3b8"; g.fillText("★", 214, 62);
+  buttons = [];
+  if (state === "fly") { g.fillStyle = "rgba(0,0,0,.5)"; g.font = "bold 18px Arial"; g.textAlign = "center"; const k = flyBirds[0] && flyBirds[0].bk; g.fillText(k === "y" ? "Tap to dash!" : k === "b" ? "Tap to split!" : k === "k" ? "Tap to explode!" : "", W / 2, 40); }
+  if (result) overlay();
+}
+function btn(id, x, y, w, h, label, col = "#fde047", fg = "#0c4a6e", size = 26) {
+  buttons.push({ id, x, y, w, h }); g.fillStyle = hover === id ? "#fff" : col; rr(x, y, w, h, 14); g.fill(); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 3; g.stroke();
+  g.fillStyle = fg; g.font = "bold " + size + "px Arial"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(label, x + w / 2, y + h / 2 + 1); g.textBaseline = "alphabetic";
+}
+function overlay() {
+  g.fillStyle = "rgba(0,20,40,.6)"; g.fillRect(0, 0, W, H); g.fillStyle = "#0c4a6e"; rr(390, 150, 500, 400, 24); g.fill(); g.strokeStyle = "#7dd3fc"; g.lineWidth = 5; g.stroke();
+  g.textAlign = "center"; g.fillStyle = result.win ? "#fde047" : "#fca5a5"; g.font = "bold 44px Arial"; g.fillText(result.win ? "Level Cleared!" : "Pigs Win...", W / 2, 215);
+  if (result.win) { for (let i = 0; i < 3; i++) { g.fillStyle = i < result.stars ? "#fde047" : "#475569"; g.font = "bold 70px Arial"; g.fillText("★", W / 2 - 80 + i * 80, 300); } g.fillStyle = "#fff"; g.font = "bold 26px Arial"; g.fillText("Score " + result.total, W / 2, 345); g.font = "18px Arial"; g.fillStyle = "#bae6fd"; g.fillText("Best " + (save.best[cur] || 0) + (result.left ? "  ·  " + result.left + " bird" + (result.left > 1 ? "s" : "") + " left (+" + result.left * 10000 + ")" : ""), W / 2, 375); }
+  else { g.fillStyle = "#fff"; g.font = "22px Arial"; g.fillText("No birds left and pigs survived.", W / 2, 300); }
+  btn("retry", 420, 420, 200, 60, "Retry", "#fde047"); btn("levels", 660, 420, 200, 60, "Levels", "#bae6fd");
+  if (result.win && cur < 24) btn("next", 520, 490, 240, 50, "Next level ▶", "#86efac", "#14532d", 24);
+}
+function drawTitle() {
+  drawWorld(); drawBird("r", 300, 420, 44); drawBird("y", 220, 560, 40); drawBird("b", 400, 560, 30); drawBird("k", 980, 560, 44); drawPig({ x: 960, y: 420, r: 46, a: 0, hp: 30, maxhp: 30 });
+  g.textAlign = "center"; g.font = "bold 110px Arial"; g.lineJoin = "round"; g.strokeStyle = "#7c2d12"; g.lineWidth = 12; g.strokeText("BIRD SLINGER", W / 2, 220); g.fillStyle = "#fde047"; g.fillText("BIRD SLINGER", W / 2, 220);
+  g.fillStyle = "#fff"; g.font = "bold 26px Arial"; g.fillText("Fling the birds. Pop the pigs.", W / 2, 275); buttons = []; btn("play", W / 2 - 150, 340, 300, 80, "▶ Play", "#fde047", "#0c4a6e", 40);
+  let total = 0; for (let i = 0; i < 25; i++) total += starsOf(i); g.fillStyle = "#fff"; g.font = "bold 22px Arial"; g.fillText("★ " + total + " / 75", W / 2, 470);
+}
+function drawSelect() {
+  drawWorld(); g.fillStyle = "rgba(0,40,70,.55)"; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.fillStyle = "#fde047"; g.font = "bold 54px Arial"; g.fillText("Select Level", W / 2, 90); buttons = [];
+  btn("title", 24, 24, 130, 50, "◀ Back", "#bae6fd", "#0c4a6e", 22);
+  for (let i = 0; i < 25; i++) {
+    const x = 350 + (i % 5) * 120, y = 140 + Math.floor(i / 5) * 105, lk = !unlocked(i); buttons.push({ id: "lv" + i, x, y, w: 100, h: 92 });
+    g.fillStyle = lk ? "#475569" : hover === "lv" + i ? "#fff" : "#fde047"; rr(x, y, 100, 92, 14); g.fill(); g.strokeStyle = "rgba(0,0,0,.4)"; g.lineWidth = 3; g.stroke();
+    g.fillStyle = lk ? "#94a3b8" : "#0c4a6e"; g.font = "bold 34px Arial"; g.textAlign = "center"; g.fillText(lk ? "🔒" : String(i + 1), x + 50, y + 44);
+    if (!lk) { g.font = "bold 22px Arial"; for (let s = 0; s < 3; s++) { g.fillStyle = s < starsOf(i) ? "#d97706" : "rgba(12,74,110,.35)"; g.fillText("★", x + 24 + s * 26, y + 78); } }
+  }
+}
+function draw() { if (scene === "title") drawTitle(); else if (scene === "select") drawSelect(); else drawPlay(); }
+
+/* ---------- input ---------- */
+const pt = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
+const hit = p => buttons.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+function press(id) {
+  audio();
+  if (id === "play" || id === "levels") scene = "select"; else if (id === "title") scene = "title";
+  else if (id === "retry") loadLevel(cur); else if (id === "next") loadLevel(cur + 1);
+  else if (id.startsWith("lv")) { const i = +id.slice(2); if (unlocked(i)) loadLevel(i); }
+}
+cv.addEventListener("pointerdown", e => {
+  const p = pt(e); audio(); const h = hit(p);
+  if (h && (scene !== "play" || result)) { press(h.id); return; }
+  if (scene !== "play" || result) return;
+  if (state === "aim" && ready && Math.hypot(p.x - SX, p.y - SY) < 90) { drag = { x: SX, y: SY }; if (cv.setPointerCapture) cv.setPointerCapture(e.pointerId); moveDrag(p); }
+  else if (state === "fly") tapAbility();
+});
+function moveDrag(p) { let dx = p.x - SX, dy = p.y - SY; const d = Math.hypot(dx, dy); if (d > MAXPULL) { dx *= MAXPULL / d; dy *= MAXPULL / d; } if (dx > 0) dx = 0; if (SY + dy > G - 16) dy = G - 16 - SY; drag = { x: SX + dx, y: SY + dy }; }
+cv.addEventListener("pointermove", e => { const p = pt(e), h = hit(p); hover = h ? h.id : null; cv.style.cursor = h ? "pointer" : "default"; if (drag) moveDrag(p); });
+function release() { if (!drag || !ready) { drag = null; return; } const pull = Math.hypot(SX - drag.x, SY - drag.y); if (pull < 22) { drag = null; return; } launchPos = { x: drag.x, y: drag.y }; launch((SX - drag.x) * POWER, (SY - drag.y) * POWER); }
+cv.addEventListener("pointerup", release); cv.addEventListener("pointercancel", () => { drag = null; });
+document.addEventListener("keydown", e => { if (e.key === " " || e.key === "ArrowUp") { if (scene === "play" && state === "fly") { e.preventDefault(); tapAbility(); } } else if (e.key === "r" || e.key === "R") { if (scene === "play") loadLevel(cur); } else if (e.key === "m" || e.key === "M") toggleMute(); });
+document.getElementById("menu").onclick = () => { scene = "select"; };
+document.getElementById("restart").onclick = () => { if (scene === "play") loadLevel(cur); };
+const muteBtn = document.getElementById("mute");
+function toggleMute() { save.mute = !save.mute; muteBtn.textContent = save.mute ? "🔇 Sound off" : "🔊 Sound on"; persist(); }
+muteBtn.onclick = toggleMute; muteBtn.textContent = save.mute ? "🔇 Sound off" : "🔊 Sound on";
+
+let last = performance.now();
+function frame(t) { step(Math.min(.05, (t - last) / 1000)); last = t; draw(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+window.birdBot = {
+  step: dt => step(dt), draw, dump: () => bodies.map(b => [b.kind, b.mat || "", Math.round(b.x), Math.round(b.y), +b.a.toFixed(2)].join(",")), loadLevel, fire, tap: tapAbility, levels: LEVELS.length, save,
+  info: () => ({ scene, state, pigs: pigsAlive(), ready, queue: queue.length, result, score, flying: flyBirds.map(b => ({ k: b.bk, x: b.x, y: b.y })), bodies: bodies.length })
+};
+})();
+</script><script src="../ads.js"></script></body></html>
