@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Knife Hit | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #3b1d0f; color: #fff7ed; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #3b1d0f, #7c2d12); }
+    main { width: min(100%, 30rem); padding: 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(59 29 15 / 90%); text-align: center; } a { color: #fed7aa; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas#game { display: block; width: min(100%, 22rem); height: auto; margin: .75rem auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #2a1a2e; touch-action: none; cursor: pointer; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde047; color: #3b1d0f; cursor: pointer; font: inherit; font-weight: bold; margin: .15rem; }
+    #shop { display: none; grid-template-columns: repeat(5, 1fr); gap: .4rem; margin-top: .6rem; } #shop.open { display: grid; }
+    .skin { display: flex; flex-direction: column; align-items: center; margin: 0; padding: .3rem .1rem; border: .15rem solid #9a3412; border-radius: .5rem; background: #431407; color: #fff7ed; font-size: .72rem; }
+    .skin.sel { border-color: #fde047; background: #713f12; } .skin.locked canvas { filter: brightness(.35); } .skin canvas { width: 2rem; height: 4.4rem; }
+    #status { min-height: 1.4rem; color: #fde047; font-weight: bold; margin: .3rem 0 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🔪 Knife Hit</h1>
+  <p>Throw knives into the spinning log. Don't hit another knife!</p>
+  <canvas id="game" width="360" height="640" aria-label="Knife Hit game"></canvas>
+  <div><button id="shopBtn" type="button">🛒 Knife shop</button><button id="muteBtn" type="button">🔊 Sound on</button></div>
+  <div id="shop"></div>
+  <p id="status" aria-live="polite">Click, tap or press Space to throw.</p>
+</main><script>
+(() => {
+  const W = 360, H = 640, CX = 180, CY = 230, FLY = 1900, TAU = Math.PI * 2;
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d");
+  const SKINS = [
+    { n: "Steel", c: 0, b: "#e5e7eb", h: "#78350f", g: "#9ca3af" },
+    { n: "Gold", c: 10, b: "#fde047", h: "#a16207", g: "#facc15" },
+    { n: "Ruby", c: 25, b: "#fca5a5", h: "#b91c1c", g: "#ef4444" },
+    { n: "Ocean", c: 40, b: "#bae6fd", h: "#0369a1", g: "#38bdf8" },
+    { n: "Toxic", c: 60, b: "#bef264", h: "#3f6212", g: "#84cc16" },
+    { n: "Ninja", c: 80, b: "#94a3b8", h: "#0f172a", g: "#475569" },
+    { n: "Candy", c: 110, b: "#fbcfe8", h: "#db2777", g: "#f472b6" },
+    { n: "Amethyst", c: 150, b: "#ddd6fe", h: "#6d28d9", g: "#a78bfa" },
+    { n: "Flame", c: 200, b: "#fdba74", h: "#c2410c", g: "#fb923c" },
+    { n: "Rainbow", c: 300, b: "rainbow", h: "#1e1b4b", g: "#e879f9" }
+  ];
+  let save = { coins: 0, best: 0, owned: [0], sel: 0, muted: false };
+  try { Object.assign(save, JSON.parse(localStorage.getItem("knifeHit") || "{}")); } catch (e) {}
+  const persist = () => { try { localStorage.setItem("knifeHit", JSON.stringify(save)); } catch (e) {} };
+
+  let audio = null;
+  function beep(f, d, type, vol, slide) {
+    if (save.muted) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.type = type || "square"; o.frequency.setValueAtTime(f, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, slide), t + d);
+      g.gain.setValueAtTime(vol || .08, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d);
+    } catch (e) {}
+  }
+
+  const S = { mode: "title", stage: 1, log: null, flying: null, left: 0, total: 0, t: 0, rot: 0, parts: [], shake: 0, flash: 0, timer: 0, clearT: 0, runCoins: 0, rng: 1 };
+  const rand = () => { S.rng = (S.rng * 16807) % 2147483647; return S.rng / 2147483647; };
+  const norm = a => { a %= TAU; if (a > Math.PI) a -= TAU; if (a < -Math.PI) a += TAU; return a; };
+  const isBoss = s => s % 5 === 0;
+
+  function omega(t) {
+    const L = S.log, s = L.speed, p = L.pattern;
+    if (p === 0) return s;
+    if (p === 1) return s * (1 + .65 * Math.sin(t * 1.6 + L.ph));
+    if (p === 2) return s * 1.5 * Math.sin(t * 1.1 + L.ph);
+    if (p === 3) return s * 1.2 * Math.tanh(3 * Math.sin(Math.PI * t / L.per + L.ph));
+    return s * Math.min(2.2, .7 + t * .06) * (Math.sin(t * .7 + L.ph) < -.6 ? -1 : 1);
+  }
+  function predictRot(ahead) {
+    let r = S.rot, t = S.t; const n = Math.max(1, Math.ceil(ahead / .01)), h = ahead / n;
+    for (let i = 0; i < n; i++) { r += omega(t) * h; t += h; }
+    return r;
+  }
+
+  function newStage() {
+    const st = S.stage, boss = isBoss(st);
+    S.rng = st * 7919 + 13 + Math.floor(Math.random() * 1000);
+    const total = boss ? Math.min(14, 8 + Math.floor(st / 5)) : Math.min(11, 5 + Math.floor(st / 2));
+    const pre = st >= 3 ? Math.min(5, 1 + Math.floor((st - 3) / 2)) : 0;
+    let pattern = boss ? [3, 1, 4][(st / 5 - 1) % 3] : Math.floor(rand() * Math.min(5, 1 + Math.ceil(st / 2)));
+    S.log = { R: boss ? 92 : 75, boss, kind: boss ? (st / 5 - 1) % 3 : -1, speed: (boss ? 2.6 : 1.5) + Math.min(1.4, st * .08) + rand() * .5, pattern, ph: rand() * TAU, per: 2.2 + rand() * 1.5, knives: [], apples: [], hit: 0 };
+    if (rand() < .5 && !boss) S.log.speed *= -1;
+    for (let i = 0; i < pre; i++) {
+      let a, tries = 0;
+      do { a = rand() * TAU; tries++; } while (tries < 50 && S.log.knives.some(k => Math.abs(norm(k - a)) < .5));
+      S.log.knives.push(a);
+    }
+    const na = boss ? 2 : rand() < .65 ? 1 + (rand() < .3 ? 1 : 0) : 0;
+    for (let i = 0; i < na; i++) {
+      let a, tries = 0;
+      do { a = rand() * TAU; tries++; } while (tries < 50 && (S.log.knives.some(k => Math.abs(norm(k - a)) < .45) || S.log.apples.some(p => Math.abs(norm(p - a)) < .6)));
+      S.log.apples.push(a);
+    }
+    S.total = total; S.left = total; S.t = 0; S.rot = rand() * TAU; S.flying = null; S.clearT = 0; S.mode = "play";
+    setStatus(boss ? "BOSS stage " + st + "! Hit it with " + total + " knives." : "Stage " + st);
+  }
+
+  function startGame() { S.stage = 1; S.runCoins = 0; S.parts = []; newStage(); beep(440, .15, "triangle", .08, 880); }
+
+  function throwKnife() {
+    if (S.mode === "title") { startGame(); return; }
+    if (S.mode === "over") { if (S.timer <= 0) startGame(); return; }
+    if (S.mode !== "play" || S.flying || S.left <= 0 || S.clearT > 0) return;
+    S.flying = { y: 560 }; S.left--; beep(700, .08, "sawtooth", .04, 300);
+  }
+
+  function chips(x, y, n, cols, speed) {
+    for (let i = 0; i < n; i++) {
+      const a = rand() * TAU, v = (.3 + rand()) * (speed || 220);
+      S.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, r: rand() * TAU, vr: (rand() - .5) * 14, w: 3 + rand() * 6, h: 2 + rand() * 4, c: cols[Math.floor(rand() * cols.length)], life: .6 + rand() * .6 });
+    }
+  }
+  const WOOD = ["#a16207", "#854d0e", "#ca8a04", "#713f12"];
+
+  function land() {
+    const L = S.log, a = norm(Math.PI / 2 - S.rot), bx = CX, by = CY + L.R;
+    if (L.knives.some(k => Math.abs(norm(k - a)) < .17)) {
+      S.mode = "over"; S.timer = .9; S.flying = { y: by, bounce: true, vy: 500, vx: (rand() - .5) * 400, r: 0, x: CX };
+      S.shake = 16; S.flash = .5; beep(120, .35, "sawtooth", .12, 50);
+      chips(bx, by, 10, ["#e5e7eb", "#fde047"], 260);
+      if (S.stage > save.best) save.best = S.stage; persist();
+      setStatus("Game over at stage " + S.stage + ". Best: " + save.best);
+      return;
+    }
+    L.knives.push(a); L.hit = .25; S.flying = null; S.shake = Math.max(S.shake, 5);
+    chips(bx, by, 8, WOOD, 200); beep(220 + Math.random() * 40, .08, "square", .07, 110);
+    for (let i = L.apples.length - 1; i >= 0; i--) {
+      if (Math.abs(norm(L.apples[i] - a)) < .24) {
+        const ap = L.apples.splice(i, 1)[0], ang = ap + S.rot;
+        chips(CX + Math.cos(ang) * (L.R + 12), CY + Math.sin(ang) * (L.R + 12), 16, ["#ef4444", "#fca5a5", "#fff", "#22c55e"], 260);
+        save.coins++; S.runCoins++; S.shake = 8; persist(); renderShop(); beep(880, .12, "triangle", .09, 1500);
+      }
+    }
+    if (S.left <= 0) clearStage();
+  }
+
+  function clearStage() {
+    const L = S.log; S.clearT = 1.1; S.flying = null;
+    if (L.boss) { save.coins += 5; S.runCoins += 5; }
+    if (S.stage + 1 > save.best) save.best = S.stage + 1;
+    persist(); renderShop();
+    chips(CX, CY, 40, L.boss ? ["#f472b6", "#fde047", "#fff", "#fb923c"] : WOOD, 420);
+    L.knives.forEach(a => { const g = a + S.rot; S.parts.push({ x: CX + Math.cos(g) * (L.R + 20), y: CY + Math.sin(g) * (L.R + 20), vx: Math.cos(g) * 220, vy: Math.sin(g) * 220 - 100, r: g, vr: 8, w: 4, h: 30, c: SKINS[save.sel].g, life: 1 }); });
+    L.gone = true; S.shake = 14; beep(520, .35, "triangle", .1, 1040);
+    setStatus(L.boss ? "Boss defeated! +5 coins" : "Stage clear!");
+  }
+
+  function step(dt) {
+    dt = Math.min(dt, .05);
+    if (S.flash > 0) S.flash -= dt;
+    if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 30);
+    for (let i = S.parts.length - 1; i >= 0; i--) {
+      const p = S.parts[i]; p.life -= dt; if (p.life <= 0) { S.parts.splice(i, 1); continue; }
+      p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt;
+    }
+    if (S.log && S.log.hit > 0) S.log.hit -= dt;
+    if (S.mode === "over") {
+      if (S.timer > 0) S.timer -= dt;
+      const f = S.flying; if (f && f.bounce) { f.vy += 1800 * dt; f.y += f.vy * dt; f.r += 10 * dt; f.x += f.vx * dt; }
+    }
+    if (S.mode !== "play") return;
+    const L = S.log;
+    if (S.clearT > 0) {
+      S.clearT -= dt;
+      if (S.clearT <= 0) { S.stage++; newStage(); }
+      return;
+    }
+    S.t += dt; S.rot += omega(S.t) * dt;
+    if (S.flying) { S.flying.y -= FLY * dt; if (S.flying.y <= CY + L.R) land(); }
+  }
+
+  function setStatus(t) { document.getElementById("status").textContent = t; }
+
+  function drawKnife(c, skin, x, y, rot, scale) {
+    c.save(); c.translate(x, y); c.rotate(rot); c.scale(scale || 1, scale || 1);
+    let bl = skin.b;
+    if (bl === "rainbow") { bl = c.createLinearGradient(0, 0, 0, 46); ["#ef4444", "#facc15", "#22c55e", "#38bdf8", "#a855f7"].forEach((col, i) => bl.addColorStop(i / 4, col)); }
+    c.fillStyle = bl; c.beginPath(); c.moveTo(0, 0); c.lineTo(6, 14); c.lineTo(6, 46); c.lineTo(-6, 46); c.lineTo(-6, 14); c.closePath(); c.fill();
+    c.fillStyle = "rgba(0,0,0,.18)"; c.fillRect(0, 12, 6, 34);
+    c.fillStyle = skin.g; c.fillRect(-10, 46, 20, 5);
+    c.fillStyle = skin.h; c.fillRect(-4.5, 51, 9, 25);
+    c.restore();
+  }
+
+  function drawLogBody(c, L) {
+    const R = L.R;
+    if (L.boss) {
+      if (L.kind === 0) {
+        c.fillStyle = "#d97706"; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
+        c.fillStyle = "#f472b6"; c.beginPath(); c.arc(0, 0, R - 8, 0, TAU); c.fill();
+        const cols = ["#fff", "#fde047", "#38bdf8", "#22c55e", "#ef4444"];
+        for (let i = 0; i < 24; i++) { c.save(); c.rotate(i * 1.7); c.fillStyle = cols[i % 5]; c.fillRect(40 + (i * 13 % 36), 0, 10, 3); c.restore(); }
+        c.fillStyle = "#2a1a2e"; c.beginPath(); c.arc(0, 0, 24, 0, TAU); c.fill();
+      } else if (L.kind === 1) {
+        c.fillStyle = "#16a34a"; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
+        c.fillStyle = "#dcfce7"; c.beginPath(); c.arc(0, 0, R - 8, 0, TAU); c.fill();
+        c.fillStyle = "#ef4444"; c.beginPath(); c.arc(0, 0, R - 15, 0, TAU); c.fill();
+        c.fillStyle = "#111"; for (let i = 0; i < 12; i++) { c.save(); c.rotate(i * TAU / 12); c.beginPath(); c.ellipse(52, 0, 5, 2.5, 0, 0, TAU); c.fill(); c.restore(); }
+      } else {
+        c.fillStyle = "#d6a35c"; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
+        c.fillStyle = "#c28440"; c.beginPath(); c.arc(0, 0, R - 8, 0, TAU); c.fill();
+        c.fillStyle = "#3f2410"; for (let i = 0; i < 14; i++) { c.save(); c.rotate(i * 1.3); c.beginPath(); c.arc(18 + (i * 11 % 52), 0, 5, 0, TAU); c.fill(); c.restore(); }
+      }
+      return;
+    }
+    const g = c.createRadialGradient(0, 0, 8, 0, 0, R); g.addColorStop(0, "#d97706"); g.addColorStop(1, "#92400e");
+    c.fillStyle = "#5b2c0b"; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, R - 4, 0, TAU); c.fill();
+    c.strokeStyle = "rgba(60,25,5,.45)"; c.lineWidth = 2;
+    for (let r = 14; r < R - 6; r += 14) { c.beginPath(); c.arc(0, 0, r, 0, TAU); c.stroke(); }
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(R * .6, -R * .3); c.stroke();
+    c.fillStyle = "#facc15"; c.beginPath(); c.arc(0, 0, 4, 0, TAU); c.fill();
+  }
+
+  function drawApple(c, x, y, a) {
+    c.save(); c.translate(x, y); c.rotate(a + Math.PI / 2);
+    c.fillStyle = "#ef4444"; c.beginPath(); c.arc(-4, 0, 8, 0, TAU); c.arc(4, 0, 8, 0, TAU); c.fill();
+    c.fillStyle = "#fca5a5"; c.beginPath(); c.arc(-6, -3, 2.5, 0, TAU); c.fill();
+    c.strokeStyle = "#78350f"; c.lineWidth = 2; c.beginPath(); c.moveTo(0, -6); c.lineTo(1, -12); c.stroke();
+    c.fillStyle = "#22c55e"; c.beginPath(); c.ellipse(5, -11, 5, 2.5, -.4, 0, TAU); c.fill();
+    c.restore();
+  }
+
+  function draw() {
+    const c = ctx, L = S.log, skin = SKINS[save.sel];
+    c.save();
+    if (S.shake > 0) c.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake);
+    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#3b2a5a"); bg.addColorStop(1, "#1a1030");
+    c.fillStyle = bg; c.fillRect(-20, -20, W + 40, H + 40);
+    if (L && !L.gone) {
+      c.save(); c.translate(CX, CY + (L.hit > 0 ? L.hit * 14 : 0)); c.rotate(S.rot); drawLogBody(c, L);
+      L.apples.forEach(a => drawApple(c, Math.cos(a) * (L.R + 8), Math.sin(a) * (L.R + 8), a));
+      L.knives.forEach(a => drawKnife(c, skin, Math.cos(a) * (L.R - 16), Math.sin(a) * (L.R - 16), a - Math.PI / 2, 1));
+      c.restore();
+    }
+    if (S.flying) drawKnife(c, skin, S.flying.bounce ? S.flying.x : CX, S.flying.y, Math.PI + (S.flying.r || 0), 1);
+    else if (S.mode === "play" && S.left > 0 && S.clearT <= 0) drawKnife(c, skin, CX, 560, Math.PI, 1);
+    S.parts.forEach(p => { c.save(); c.globalAlpha = Math.max(0, Math.min(1, p.life / .4)); c.translate(p.x, p.y); c.rotate(p.r); c.fillStyle = p.c; c.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); c.restore(); });
+    if (S.mode === "play" || S.mode === "over") {
+      for (let i = 0; i < S.total; i++) drawKnife(c, i < S.left ? skin : { b: "#555", h: "#333", g: "#444" }, 22, 610 - i * 26, 0, .32);
+      c.fillStyle = "#fff"; c.font = "bold 22px Arial"; c.textAlign = "left"; c.fillText("Stage " + S.stage + (L && L.boss ? " · BOSS" : ""), 14, 30);
+      c.textAlign = "right"; c.fillStyle = "#fde047"; c.fillText("🍎 " + save.coins, W - 14, 30);
+    }
+    if (S.flash > 0) { c.fillStyle = "rgba(239,68,68," + S.flash + ")"; c.fillRect(0, 0, W, H); }
+    c.restore();
+    if (S.mode === "title") {
+      c.fillStyle = "rgba(0,0,0,.55)"; c.fillRect(0, 0, W, H);
+      c.textAlign = "center"; c.fillStyle = "#fde047"; c.font = "bold 46px Arial"; c.fillText("KNIFE HIT", CX, 200);
+      drawKnife(c, skin, CX, 250, Math.PI, 1.4);
+      c.fillStyle = "#fff"; c.font = "bold 20px Arial"; c.fillText("Click, tap or press Space", CX, 440); c.fillText("to throw", CX, 466);
+      c.font = "16px Arial"; c.fillStyle = "#fed7aa"; c.fillText("Best stage: " + save.best + "   🍎 " + save.coins, CX, 520);
+    } else if (S.mode === "over") {
+      c.fillStyle = "rgba(0,0,0,.6)"; c.fillRect(0, 0, W, H);
+      c.textAlign = "center"; c.fillStyle = "#f87171"; c.font = "bold 42px Arial"; c.fillText("GAME OVER", CX, 230);
+      c.fillStyle = "#fff"; c.font = "bold 24px Arial"; c.fillText("Stage " + S.stage, CX, 285);
+      c.font = "18px Arial"; c.fillStyle = "#fde047"; c.fillText("Best: " + save.best + "   🍎 +" + S.runCoins + " (total " + save.coins + ")", CX, 325);
+      if (S.timer <= 0) { c.fillStyle = "#fff"; c.font = "bold 20px Arial"; c.fillText("Click or Space to retry", CX, 400); }
+    }
+  }
+
+  const shopEl = document.getElementById("shop");
+  function renderShop() {
+    shopEl.innerHTML = "";
+    SKINS.forEach((s, i) => {
+      const owned = save.owned.includes(i), b = document.createElement("button");
+      b.type = "button"; b.className = "skin" + (save.sel === i ? " sel" : "") + (owned ? "" : " locked");
+      const cv = document.createElement("canvas"); cv.width = 40; cv.height = 88; drawKnife(cv.getContext("2d"), s, 20, 6, 0, 1); b.appendChild(cv);
+      const t = document.createElement("span"); t.textContent = s.n; b.appendChild(t);
+      const u = document.createElement("span"); u.textContent = save.sel === i ? "Equipped" : owned ? "Equip" : "🍎 " + s.c; b.appendChild(u);
+      b.onclick = () => {
+        if (!owned) { if (save.coins < s.c) { setStatus("Need " + (s.c - save.coins) + " more apples for " + s.n); return; } save.coins -= s.c; save.owned.push(i); beep(660, .15, "triangle", .08, 1200); }
+        save.sel = i; persist(); renderShop(); setStatus(s.n + " equipped");
+      };
+      shopEl.appendChild(b);
+    });
+  }
+  renderShop();
+  document.getElementById("shopBtn").onclick = () => shopEl.classList.toggle("open");
+  const muteBtn = document.getElementById("muteBtn");
+  const showMute = () => { muteBtn.textContent = save.muted ? "🔇 Sound off" : "🔊 Sound on"; };
+  muteBtn.onclick = () => { save.muted = !save.muted; persist(); showMute(); }; showMute();
+
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); throwKnife(); });
+  document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); if (!e.repeat) throwKnife(); } });
+
+  let last = 0;
+  function frame(ts) { if (last) step((ts - last) / 1000); last = ts; draw(); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+  window.knifeHit = { S, step, draw, throwKnife, predictRot, norm, save, FLY, CY };
+})();
+</script><script src="../ads.js"></script></body></html>

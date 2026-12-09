@@ -172,6 +172,7 @@ Keep a list of my games here.
 - Neon Dash (`neon-dash/`, A Geometry Dash-style auto-runner: jump neon spikes, gaps and blocks, bounce off pads, and fly through gravity-flip and ship portals across 10 levels. Each level has a progress bar and a practice mode with checkpoints.)
 - Dino Run (`dino-run/`, run a pixel dino across a desert, jumping cacti and ducking pterodactyls as day turns to night and speed climbs. Unlock 5 skins and hats by hi-score.)
 - Snake vs Block (`snake-vs-block/`, steer a snake of balls through falling numbered blocks, smash small ones, dodge big ones; +N balls, shields, bombs)
+- Knife Hit (`knife-hit/`, throw knives into a spinning log without hitting your own blades, apples for coins, boss every 5th stage, 10 knife skins in the shop)
 
 ## ads
 
