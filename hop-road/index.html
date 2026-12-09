@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hop Road | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 37rem); padding: 1.5rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .6rem 0; color: #fef08a; }
+    .stage { position: relative; width: min(100%, 24rem); margin: 1rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #86efac; border-radius: .6rem; background: #4ade80; touch-action: none; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; }
+    .overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; padding: 1rem; border-radius: .6rem; background: rgb(5 46 22 / 82%); }
+    .overlay.show { display: flex; } .overlay h2 { margin: 0; color: #fef08a; font-size: 1.8rem; } .overlay p { margin: 0; }
+    .chars { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; width: 100%; }
+    .chars button { padding: .3rem .1rem; background: #166534; color: #f0fdf4; border: .15rem solid #4ade80; font-size: .72rem; line-height: 1.2; }
+    .chars button span { display: block; font-size: 1.6rem; } .chars button.sel { background: #fef08a; color: #14532d; border-color: #fff; } .chars button.locked { opacity: .75; border-style: dashed; }
+    #mute { position: absolute; top: .4rem; right: .4rem; padding: .25rem .5rem; opacity: .8; } #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🐔 Hop Road</h1><p>Hop across roads, rivers and train tracks. Keep moving or the eagle gets you!</p>
+  <p>Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong> · Coins: <strong id="coins">0</strong></p>
+  <div class="stage"><canvas id="game" width="540" height="720" aria-label="Hop Road game"></canvas><button id="mute" type="button">🔊</button>
+    <div class="overlay show" id="title"><h2>Hop Road</h2><p>Pick your hopper (coins unlock more)</p><div class="chars" id="chars"></div><button id="play" type="button">Play</button><p style="font-size:.8rem">↑/W/Space/tap = forward · ←/A →/D ↓/S or swipe</p></div>
+    <div class="overlay" id="over"><h2>Game over</h2><p id="overText"></p><button id="again" type="button">Play again</button><button id="menu" type="button">Characters</button></div>
+  </div>
+  <p id="status" aria-live="polite">Cross as many lanes as you can.</p>
+</main><script src="../shared/profile.js"></script><script>
+"use strict";
+const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+const W = 540, H = 720, T = 60, LH = 40, BASE = 520, HS = 48, HOP = 0.11;
+const CHARS = [
+  { id: "chicken", name: "Chicken", icon: "🐔", cost: 0, body: "#f8fafc", head: "#f8fafc" },
+  { id: "frog", name: "Frog", icon: "🐸", cost: 25, body: "#4ade80", head: "#22c55e" },
+  { id: "penguin", name: "Penguin", icon: "🐧", cost: 50, body: "#1e293b", head: "#1e293b" },
+  { id: "robot", name: "Robot", icon: "🤖", cost: 75, body: "#94a3b8", head: "#cbd5e1" },
+  { id: "cat", name: "Cat", icon: "🐱", cost: 100, body: "#fb923c", head: "#fb923c" },
+  { id: "bunny", name: "Bunny", icon: "🐰", cost: 150, body: "#e2e8f0", head: "#f1f5f9" },
+  { id: "panda", name: "Panda", icon: "🐼", cost: 200, body: "#f8fafc", head: "#f8fafc" },
+  { id: "dino", name: "Dino", icon: "🦖", cost: 300, body: "#84cc16", head: "#a3e635" }
+];
+const saved = GameProfiles.getGame("hop-road", { bestScore: 0, coins: 0, owned: ["chicken"], selected: "chicken" });
+if (!saved.owned || !saved.owned.includes("chicken")) saved.owned = ["chicken"];
+if (!CHARS.some(c => c.id === saved.selected)) saved.selected = "chicken";
+const $ = s => document.querySelector(s);
+const save = () => GameProfiles.saveGame("hop-road", saved);
+
+let actx = null, muted = false;
+function tone(f, d, type = "square", vol = 0.05, slide = 0) {
+  if (muted) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d);
+  } catch (e) {}
+}
+const sfx = {
+  hop: () => tone(420, 0.08, "square", 0.04, 220), coin: () => { tone(880, 0.08, "triangle", 0.06); setTimeout(() => tone(1320, 0.12, "triangle", 0.06), 70); },
+  splash: () => tone(300, 0.4, "sawtooth", 0.05, -240), crash: () => tone(140, 0.35, "sawtooth", 0.07, -100), screech: () => tone(1500, 0.5, "sawtooth", 0.04, -700), horn: () => tone(220, 0.15, "square", 0.03)
+};
+
+const shadeCache = new Map();
+function shade(hex, f) {
+  const k = hex + f; if (shadeCache.has(k)) return shadeCache.get(k);
+  const n = parseInt(hex.slice(1), 16); const c = v => Math.max(0, Math.min(255, Math.round(v * f)));
+  const r = "#" + [c(n >> 16), c((n >> 8) & 255), c(n & 255)].map(v => v.toString(16).padStart(2, "0")).join(""); shadeCache.set(k, r); return r;
+}
+
+let lanes, runLeft, runType, chain, genZ, camZ, camX, forcedZ, time = 0, particles = [];
+let state = "title", px, pz, hop, queued, idle, bestZ, runCoins, face, deathKind, deathT, eagle, score;
+const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
+const CAR_COLORS = ["#ef4444", "#3b82f6", "#facc15", "#a855f7", "#f97316", "#14b8a6", "#ec4899"];
+
+function resetWorld() { lanes = new Map(); runLeft = 0; runType = "grass"; chain = 0; genZ = -5; }
+function ensure(z) { while (genZ <= z) { lanes.set(genZ, makeLane(genZ)); genZ++; } return lanes.get(z); }
+function makeLane(z) {
+  const L = { z, type: "grass", trees: new Set(), coins: [], items: [], pads: [], v: 0, span: 24 };
+  const diff = 1 + Math.min(Math.max(z, 0) / 120, 0.7);
+  if (z <= 2) {
+    for (let x = -8; x <= 8; x++) if (Math.abs(x) >= 2 && Math.random() < (z < 0 ? 0.5 : 0.18)) L.trees.add(x);
+    return L;
+  }
+  if (runLeft <= 0) {
+    const r = Math.random(), prev = runType;
+    runType = r < 0.24 ? "grass" : r < 0.6 ? "road" : r < 0.82 ? "river" : r < 0.92 ? "pads" : "rail";
+    if (runType === prev && runType !== "road" && runType !== "river") runType = "road";
+    runLeft = runType === "grass" ? 1 + Math.floor(Math.random() * 2) : runType === "pads" ? 2 + Math.floor(Math.random() * 3) : runType === "rail" ? 1 + Math.floor(Math.random() * 2) : 1 + Math.floor(Math.random() * 3);
+  }
+  runLeft--; L.type = runType;
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  if (L.type === "grass") {
+    for (let x = -8; x <= 8; x++) if (x !== chain && Math.random() < (Math.abs(x) > 4 ? 0.7 : 0.2)) L.trees.add(x);
+    for (let x = -4; x <= 4; x++) if (!L.trees.has(x) && Math.random() < 0.09) L.coins.push({ x, got: false });
+  } else if (L.type === "road") {
+    L.v = dir * rnd(1.6, 3.6) * diff;
+    let cur = rnd(-12, -8);
+    for (;;) {
+      const truck = Math.random() < 0.3, len = truck ? rnd(2.4, 3) : rnd(1.3, 1.6);
+      if (cur + len > 12 - 2.6) break;
+      L.items.push({ x: cur + len / 2, len, truck, col: pick(CAR_COLORS), col2: pick(["#f8fafc", "#e2e8f0", "#fde68a", "#bae6fd"]) });
+      cur += len + rnd(2.6, 5.5);
+    }
+    if (Math.random() < 0.15) L.coins.push({ x: Math.floor(rnd(-3, 4)), got: false });
+  } else if (L.type === "river") {
+    L.v = dir * rnd(0.8, 1.9) * diff;
+    let cur = rnd(-12, -9);
+    for (;;) {
+      const len = Math.floor(rnd(2, 4.5));
+      if (cur + len > 12 - 1.6) break;
+      L.items.push({ x: cur + len / 2, len });
+      cur += len + rnd(1.3, 2.4);
+    }
+  } else if (L.type === "pads") {
+    chain = Math.max(-3, Math.min(3, chain + pick([-1, 0, 1])));
+    L.pads.push(chain);
+    for (let x = -4; x <= 4; x++) if (x !== chain && Math.random() < 0.3) L.pads.push(x);
+    if (Math.random() < 0.3) L.coins.push({ x: chain, got: false });
+  } else if (L.type === "rail") {
+    L.dir = dir; L.t = rnd(1, 4); L.tx = null; L.len = 16; L.speed = 26;
+  }
+  if (L.type === "grass" || L.type === "road") { chain = Math.max(-3, Math.min(3, chain + pick([-1, 0, 0, 1]))); if (L.type === "grass") L.trees.delete(chain); }
+  return L;
+}
+function updateLane(L, dt) {
+  if (L.type === "road" || L.type === "river") {
+    const half = L.span / 2;
+    for (const it of L.items) { it.x += L.v * dt; if (it.x - it.len / 2 > half) it.x -= L.span; else if (it.x + it.len / 2 < -half) it.x += L.span; }
+  } else if (L.type === "rail") {
+    if (L.tx === null) { L.t -= dt; if (L.t <= 0) { L.tx = L.dir > 0 ? -12 - L.len / 2 : 12 + L.len / 2; sfx.horn(); } }
+    else { L.tx += L.dir * L.speed * dt; if ((L.dir > 0 && L.tx - L.len / 2 > 13) || (L.dir < 0 && L.tx + L.len / 2 < -13)) { L.tx = null; L.t = rnd(2.5, 6); } }
+  }
+}
+const railWarn = L => L.type === "rail" && (L.tx !== null || L.t < 1.5);
+const logUnder = (L, x) => L.items.find(l => Math.abs(l.x - x) <= l.len / 2 + 0.15);
+
+function startGame() {
+  resetWorld(); ensure(30);
+  px = 0; pz = 0; hop = null; queued = null; idle = 0; bestZ = 0; runCoins = 0; face = 1; score = 0; eagle = null; deathKind = null; deathT = 0;
+  camZ = 0; camX = 0; forcedZ = -1; particles = []; state = "play";
+  $("#title").classList.remove("show"); $("#over").classList.remove("show"); updateHud(); $("#status").textContent = "Hop forward!";
+}
+function updateHud() { $("#score").textContent = score; $("#best").textContent = saved.bestScore; $("#coins").textContent = saved.coins; }
+function tryMove(dx, dz) {
+  if (state !== "play") return;
+  if (hop) { queued = [dx, dz]; return; }
+  const tz = pz + dz; if (tz < -3 || tz < camZ - 4.2) return;
+  const lane = ensure(tz); let tx = px + dx;
+  if (lane.type !== "river") tx = Math.round(tx);
+  if (Math.abs(tx) > 4.6) return;
+  if (lane.type === "grass" && lane.trees.has(Math.round(tx))) return;
+  hop = { fx: px, fz: pz, tx, tz, t: 0 }; if (dx) face = dx; idle = 0; sfx.hop();
+  if (tz > bestZ) { bestZ = tz; score = tz; updateHud(); }
+}
+function land() {
+  px = hop.tx; pz = hop.tz; hop = null;
+  const L = ensure(pz);
+  for (const c of L.coins) if (!c.got && Math.abs(c.x - px) < 0.6) { c.got = true; saved.coins++; runCoins++; save(); updateHud(); sfx.coin(); burst(px, pz, 0.6, "#fde047", 8); }
+  if (L.type === "river") { if (!logUnder(L, px)) return die("water"); }
+  else if (L.type === "pads") { if (!L.pads.includes(Math.round(px))) return die("water"); px = Math.round(px); }
+  if (queued) { const q = queued; queued = null; tryMove(q[0], q[1]); }
+}
+function burst(x, z, h, col, n) { for (let i = 0; i < n; i++) particles.push({ x, z, h, vx: rnd(-2, 2), vz: rnd(-2, 2), vh: rnd(2, 5), life: rnd(0.4, 0.8), col }); }
+function die(kind) {
+  if (state !== "play") return; state = "dying"; deathKind = kind; deathT = 0; hop = null; queued = null;
+  if (kind === "water") { sfx.splash(); burst(px, pz, 0.1, "#bae6fd", 16); } else if (kind === "eagle") sfx.screech(); else { sfx.crash(); burst(px, pz, 0.3, "#fecaca", 10); }
+}
+function finish() {
+  state = "dead"; const newBest = score > saved.bestScore; if (newBest) saved.bestScore = score; save(); updateHud();
+  $("#overText").textContent = `Score ${score}${newBest ? " – new best!" : ""} · Best ${saved.bestScore} · Coins this run +${runCoins}`;
+  $("#over").classList.add("show"); $("#status").textContent = "Game over!";
+}
+function update(dt) {
+  time += dt;
+  const zMin = Math.floor(camZ) - 6, zMax = Math.ceil(camZ) + 16; ensure(zMax + 6);
+  for (let z = zMin; z <= zMax; z++) { const L = lanes.get(z); if (L) updateLane(L, dt); }
+  if (state === "play") {
+    const L = ensure(pz);
+    if (hop) { hop.t += dt / HOP; if (hop.t >= 1) land(); }
+    if (state === "play" && !hop) {
+      if (L.type === "river") { if (!logUnder(L, px)) die("water"); else { px += L.v * dt; if (Math.abs(px) > 5.2) die("water"); } }
+      else if (L.type === "pads" && !L.pads.includes(Math.round(px))) die("water");
+    }
+    if (state === "play") {
+      const vx = hop ? hop.fx + (hop.tx - hop.fx) * hop.t : px, cl = hop ? ensure(hop.t > 0.5 ? hop.tz : hop.fz) : L;
+      if (cl.type === "road") { for (const c of cl.items) if (Math.abs(vx - c.x) < c.len / 2 + 0.3) { die("car"); break; } }
+      else if (cl.type === "rail" && cl.tx !== null && Math.abs(vx - cl.tx) < cl.len / 2 + 0.3) die("train");
+    }
+    if (state === "play") {
+      if (bestZ > 0 || hop) { idle += dt; forcedZ += dt * 0.35; }
+      forcedZ = Math.max(forcedZ, bestZ - 1.5);
+      if (!eagle && (idle > 7 || pz < camZ - 3.7)) eagle = { t: 0, x0: px + 6, z0: pz + 9 };
+      if (eagle) { eagle.t += dt; if (eagle.t >= 1) { eagle.t = 1; die("eagle"); } }
+    }
+  } else if (state === "dying") {
+    deathT += dt; if (deathT > 1.1) finish();
+  }
+  if (state === "play" || state === "dying") camZ += (Math.max(forcedZ, pz, hop ? hop.tz : -9) - camZ) * Math.min(1, dt * 5);
+  camX += (px * 0.4 - camX) * Math.min(1, dt * 4);
+  for (const p of particles) { p.x += p.vx * dt; p.z += p.vz * dt; p.h += p.vh * dt; p.vh -= 14 * dt; p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+}
+
+const X = x => W / 2 + (x - camX) * T, Y = z => BASE - (z - camZ) * LH;
+function box(x, z, w, d, h, y0, col) {
+  const sx = X(x), by = Y(z) - y0 * HS, fy = by + d * LH / 2, bk = by - d * LH / 2, Ht = h * HS, xl = sx - w * T / 2;
+  ctx.fillStyle = shade(col, 0.82); ctx.fillRect(xl, fy - Ht, w * T, Ht);
+  ctx.fillStyle = shade(col, 1.12); ctx.fillRect(xl, bk - Ht, w * T, d * LH);
+  ctx.fillStyle = shade(col, 0.65); ctx.fillRect(xl + w * T - 3, fy - Ht, 3, Ht);
+}
+function drawLane(L) {
+  const yt = Y(L.z) - LH / 2, y = Y(L.z);
+  if (L.type === "grass") {
+    ctx.fillStyle = L.z % 2 ? "#6ee7a0" : "#5fd68f"; ctx.fillRect(0, yt, W, LH); ctx.fillStyle = "#3a9d5d"; ctx.fillRect(0, yt + LH - 5, W, 5);
+  } else if (L.type === "road") {
+    ctx.fillStyle = "#4b5563"; ctx.fillRect(0, yt, W, LH); ctx.fillStyle = "#374151"; ctx.fillRect(0, yt + LH - 4, W, 4);
+    ctx.fillStyle = "#e5e7eb"; for (let x = -10; x < 10; x++) ctx.fillRect(X(x) + 10, y - 1, 24, 3);
+  } else if (L.type === "river" || L.type === "pads") {
+    ctx.fillStyle = L.z % 2 ? "#38bdf8" : "#0ea5e9"; ctx.fillRect(0, yt, W, LH);
+    ctx.fillStyle = "rgba(255,255,255,.3)"; for (let i = 0; i < 7; i++) { const wx = (((i * 97 + time * 20 * (L.z % 2 ? 1 : -1) + L.z * 31) % (W + 60)) + W + 60) % (W + 60) - 30; ctx.fillRect(wx, yt + 8 + (i * 13) % 24, 22, 3); }
+  } else if (L.type === "rail") {
+    ctx.fillStyle = "#a8a29e"; ctx.fillRect(0, yt, W, LH); ctx.fillStyle = "#78716c"; for (let x = -10; x < 10; x += 0.5) ctx.fillRect(X(x), yt + 4, 8, LH - 8);
+    ctx.fillStyle = "#1f2937"; ctx.fillRect(0, y - 9, W, 4); ctx.fillRect(0, y + 5, W, 4);
+  }
+}
+function drawLaneObjects(L) {
+  const z = L.z;
+  for (const c of L.coins) if (!c.got) { const sp = Math.abs(Math.cos(time * 4 + c.x)), cx = X(c.x), cy = Y(z) - 18 - Math.sin(time * 3 + c.x) * 3; ctx.fillStyle = "#b45309"; ctx.fillRect(cx - 8 * sp - 1, cy - 9, 16 * sp + 2, 20); ctx.fillStyle = "#fde047"; ctx.fillRect(cx - 8 * sp, cy - 10, 16 * sp, 20); }
+  if (L.type === "grass") {
+    for (const x of [...L.trees].sort((a, b) => a - b)) { box(x, z, 0.3, 0.3, 0.5, 0, "#92400e"); box(x, z, 0.85, 0.8, 0.5, 0.5, "#16a34a"); box(x, z, 0.55, 0.55, 0.45, 1.0, "#22c55e"); }
+  } else if (L.type === "pads") {
+    for (const x of L.pads) { ctx.fillStyle = "#15803d"; ctx.beginPath(); ctx.ellipse(X(x), Y(z) + 2, 24, 13, 0, 0, 7); ctx.fill(); ctx.fillStyle = "#22c55e"; ctx.beginPath(); ctx.ellipse(X(x), Y(z) - 1, 22, 11, 0, 0, 7); ctx.fill(); if (x === L.pads[0]) { ctx.fillStyle = "#f9a8d4"; ctx.fillRect(X(x) - 4, Y(z) - 8, 8, 6); } }
+  } else if (L.type === "river") {
+    for (const l of L.items) for (const off of [-L.span, 0, L.span]) { const x = l.x + off; if (Math.abs(x - camX) > 8 + l.len) continue; box(x, z, l.len, 0.7, 0.22, -0.02, "#a16207"); box(x - l.len / 2 + 0.05, z, 0.1, 0.5, 0.24, -0.02, "#d6a05a"); }
+  } else if (L.type === "road") {
+    for (const c of L.items) for (const off of [-L.span, 0, L.span]) {
+      const x = c.x + off; if (Math.abs(x - camX) > 8 + c.len) continue; const d = Math.sign(L.v);
+      if (c.truck) { box(x - d * 0.35, z, c.len - 0.8, 0.7, 0.8, 0.1, c.col2); box(x + d * (c.len / 2 - 0.4), z, 0.8, 0.66, 0.55, 0.1, c.col); box(x + d * (c.len / 2 - 0.15), z, 0.3, 0.55, 0.22, 0.3, "#bae6fd"); }
+      else { box(x, z, c.len, 0.66, 0.3, 0.12, c.col); box(x - d * 0.05, z, c.len * 0.5, 0.58, 0.28, 0.42, "#e0f2fe"); box(x + d * (c.len / 2 - 0.05), z, 0.1, 0.4, 0.08, 0.2, "#fef08a"); }
+      box(x, z, c.len * 0.9, 0.6, 0.1, 0, "#111827");
+    }
+  } else if (L.type === "rail") {
+    const w = railWarn(L), lit = w && Math.floor(time * 6) % 2 === 0, p0 = X(-4.7);
+    ctx.fillStyle = "#374151"; ctx.fillRect(p0 - 3, Y(z) - 62, 6, 64); ctx.fillStyle = "#111827"; ctx.fillRect(p0 - 14, Y(z) - 74, 28, 14);
+    ctx.fillStyle = w ? (lit ? "#ef4444" : "#7f1d1d") : "#450a0a"; ctx.fillRect(p0 - 11, Y(z) - 71, 9, 8); ctx.fillStyle = w ? (lit ? "#7f1d1d" : "#ef4444") : "#450a0a"; ctx.fillRect(p0 + 2, Y(z) - 71, 9, 8);
+    if (L.tx !== null) {
+      const d = L.dir; box(L.tx, z, L.len, 0.74, 0.95, 0.05, "#64748b"); box(L.tx, z, L.len - 0.2, 0.6, 0.1, 1.0, "#334155");
+      box(L.tx + d * (L.len / 2 - 0.9), z, 1.8, 0.76, 1.0, 0.05, "#dc2626");
+      for (let i = -3; i <= 3; i++) box(L.tx + i * 2, z, 1.2, 0.76, 0.3, 0.45, "#bae6fd");
+    }
+  }
+}
+function drawChar(vx, vz, y0, sy, ch) {
+  const id = ch.id, sx = 1 / Math.sqrt(sy);
+  const b = (dx, dz, w, d, h, yy, c) => box(vx + dx * sx, vz + dz, w * sx, d, h * sy, y0 + yy * sy, c);
+  const eye = "#0f172a";
+  b(0, 0, 0.62, 0.5, 0.45, 0, ch.body); b(0, 0, 0.52, 0.46, 0.4, 0.45, ch.head);
+  if (id !== "robot" && id !== "frog" && id !== "panda" && id !== "penguin") { b(-0.12, -0.25, 0.1, 0.04, 0.1, 0.62, eye); b(0.12, -0.25, 0.1, 0.04, 0.1, 0.62, eye); }
+  if (id === "chicken") { b(0, -0.29, 0.16, 0.12, 0.09, 0.52, "#f59e0b"); b(0, 0.03, 0.1, 0.22, 0.12, 0.85, "#ef4444"); b(-0.35, 0, 0.07, 0.32, 0.25, 0.1, "#e2e8f0"); b(0.35, 0, 0.07, 0.32, 0.25, 0.1, "#e2e8f0"); }
+  else if (id === "frog") { for (const s of [-1, 1]) { b(s * 0.17, 0.02, 0.17, 0.17, 0.15, 0.82, "#86efac"); b(s * 0.17, -0.1, 0.09, 0.05, 0.1, 0.84, eye); } b(0, -0.25, 0.3, 0.04, 0.05, 0.52, "#166534"); }
+  else if (id === "penguin") { b(0, -0.27, 0.4, 0.04, 0.4, 0.03, "#f8fafc"); b(0, -0.29, 0.16, 0.12, 0.08, 0.52, "#f59e0b"); b(-0.15, -0.2, 0.15, 0.2, 0.05, -0.02, "#f59e0b"); b(0.15, -0.2, 0.15, 0.2, 0.05, -0.02, "#f59e0b"); b(-0.12, -0.27, 0.1, 0.04, 0.1, 0.62, "#f8fafc"); b(0.12, -0.27, 0.1, 0.04, 0.1, 0.62, "#f8fafc"); b(-0.12, -0.29, 0.05, 0.04, 0.05, 0.64, eye); b(0.12, -0.29, 0.05, 0.04, 0.05, 0.64, eye); }
+  else if (id === "robot") { b(0, -0.25, 0.38, 0.04, 0.11, 0.6, "#ef4444"); b(0, 0, 0.05, 0.05, 0.25, 0.85, "#64748b"); b(0, 0, 0.12, 0.12, 0.12, 1.08, "#fbbf24"); b(-0.34, 0, 0.07, 0.3, 0.12, 0.2, "#475569"); b(0.34, 0, 0.07, 0.3, 0.12, 0.2, "#475569"); b(0, -0.26, 0.3, 0.04, 0.1, 0.12, "#22d3ee"); }
+  else if (id === "cat") { for (const s of [-1, 1]) { b(s * 0.17, 0, 0.13, 0.13, 0.15, 0.85, "#fb923c"); b(s * 0.17, -0.07, 0.07, 0.03, 0.08, 0.86, "#f9a8d4"); } b(0, -0.25, 0.08, 0.04, 0.06, 0.55, "#f472b6"); b(0, 0.32, 0.1, 0.3, 0.1, 0.1, "#ea580c"); b(0, 0, 0.5, 0.1, 0.06, 0.2, "#ea580c"); }
+  else if (id === "bunny") { for (const s of [-1, 1]) { b(s * 0.13, 0, 0.11, 0.1, 0.42, 0.85, "#f1f5f9"); b(s * 0.13, -0.06, 0.06, 0.03, 0.3, 0.9, "#f9a8d4"); } b(0, -0.25, 0.08, 0.04, 0.06, 0.55, "#f472b6"); b(0, 0.3, 0.16, 0.14, 0.16, 0.1, "#fff"); }
+  else if (id === "panda") { for (const s of [-1, 1]) { b(s * 0.2, 0, 0.14, 0.12, 0.13, 0.82, "#111827"); b(s * 0.13, -0.25, 0.13, 0.04, 0.13, 0.58, "#111827"); b(s * 0.13, -0.27, 0.05, 0.04, 0.05, 0.62, "#f8fafc"); b(s * 0.3, -0.05, 0.1, 0.2, 0.3, 0.1, "#111827"); } b(0, -0.26, 0.08, 0.04, 0.06, 0.52, "#111827"); }
+  else if (id === "dino") { for (let i = 0; i < 3; i++) b(0, 0.12 - i * 0.12, 0.08, 0.08, 0.14, 0.86, "#facc15"); b(0, -0.29, 0.3, 0.1, 0.18, 0.45, "#bef264"); b(0, 0.3, 0.14, 0.4, 0.12, 0.08, "#65a30d"); b(0, 0.12, 0.3, 0.05, 0.1, 0.4, "#65a30d"); }
+}
+function drawPlayer() {
+  const ch = CHARS.find(c => c.id === saved.selected);
+  let vx = px, vz = pz, y0 = 0, sy = 1;
+  if (hop) { const t = Math.min(1, hop.t), s = Math.sin(Math.PI * t); vx = hop.fx + (hop.tx - hop.fx) * t; vz = hop.fz + (hop.tz - hop.fz) * t; y0 = s * 0.6; sy = 1 + 0.15 * s; }
+  const L = lanes.get(Math.round(vz)); if (L && L.type === "river" && !hop) y0 += 0.12;
+  if (state === "dying") {
+    if (deathKind === "car" || deathKind === "train") sy = 0.12;
+    else if (deathKind === "water") { y0 = -deathT * 0.8; sy = Math.max(0.2, 1 - deathT); if (deathT > 0.7) return; }
+    else if (deathKind === "eagle") { y0 = 0.3 + deathT * 7; vx += deathT * 3; }
+  }
+  ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(X(vx), Y(vz) + 6, 22 * Math.max(0.3, 1 - y0 * 0.3), 9, 0, 0, 7); ctx.fill();
+  drawChar(vx, vz, y0, sy, ch);
+}
+function drawEagle() {
+  if (!eagle) return;
+  let ex, ez, eh; const tp = Math.min(eagle.t, 1);
+  if (state === "dying") { ex = px + deathT * 3; ez = pz; eh = 1.2 + deathT * 7; }
+  else { ex = eagle.x0 + (px - eagle.x0) * tp * tp; ez = eagle.z0 + (pz - eagle.z0) * tp * tp; eh = 6 * (1 - tp * tp) + 1.2; }
+  const flap = Math.sin(time * 25) * 0.25;
+  box(ex, ez, 0.5, 0.7, 0.35, eh, "#7c2d12"); box(ex, ez - 0.35, 0.3, 0.3, 0.3, eh + 0.1, "#f8fafc"); box(ex, ez - 0.55, 0.12, 0.14, 0.08, eh + 0.15, "#facc15");
+  box(ex - 0.8, ez, 1.1, 0.5, 0.07, eh + 0.15 + flap, "#431407"); box(ex + 0.8, ez, 1.1, 0.5, 0.07, eh + 0.15 + flap, "#431407");
+}
+function render() {
+  ctx.fillStyle = "#6ee7a0"; ctx.fillRect(0, 0, W, H);
+  const zMin = Math.floor(camZ) - 6, zMax = Math.ceil(camZ) + 16, pl = Math.round(hop ? (hop.t > 0.5 ? hop.tz : hop.fz) : pz);
+  for (let z = zMax; z >= zMin; z--) {
+    const L = lanes.get(z); if (!L) continue; drawLane(L); drawLaneObjects(L);
+    if (z === pl && state !== "dead") { if (state === "title") drawChar(0, 0, 0, 1, CHARS.find(c => c.id === saved.selected)); else drawPlayer(); }
+  }
+  if (state === "play" && idle > 4.5 && idle < 7 && !eagle) { const k = (idle - 4.5) / 2.5; ctx.strokeStyle = `rgba(239,68,68,${0.4 + 0.4 * Math.sin(time * 14)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(X(px), Y(pz) + 6, 20 + 40 * (1 - k), 10 + 20 * (1 - k), 0, 0, 7); ctx.stroke(); }
+  drawEagle();
+  for (const p of particles) { ctx.fillStyle = p.col; ctx.fillRect(X(p.x) - 3, Y(p.z) - p.h * HS - 3, 6, 6); }
+  ctx.lineJoin = "round";
+  if (state !== "title") {
+    ctx.textAlign = "center"; ctx.font = "bold 56px Arial"; ctx.lineWidth = 8; ctx.strokeStyle = "#14532d"; ctx.strokeText(score, W / 2, 62); ctx.fillStyle = "#fff"; ctx.fillText(score, W / 2, 62);
+    ctx.font = "bold 24px Arial"; ctx.textAlign = "left"; ctx.lineWidth = 5; ctx.strokeText("🪙 " + saved.coins, 14, 34); ctx.fillStyle = "#fde047"; ctx.fillText("🪙 " + saved.coins, 14, 34);
+    if (state === "play" && idle > 4.5 && !eagle) { ctx.textAlign = "center"; ctx.font = "bold 28px Arial"; ctx.strokeStyle = "#7f1d1d"; ctx.strokeText("Keep hopping!", W / 2, 110); ctx.fillStyle = "#fecaca"; ctx.fillText("Keep hopping!", W / 2, 110); }
+  }
+}
+
+function buildChars() {
+  const grid = $("#chars"); grid.innerHTML = "";
+  for (const c of CHARS) {
+    const own = saved.owned.includes(c.id), b = document.createElement("button"); b.type = "button";
+    b.className = (saved.selected === c.id ? "sel " : "") + (own ? "" : "locked");
+    b.innerHTML = `<span>${c.icon}</span>${c.name}<br>${own ? (saved.selected === c.id ? "Selected" : "Owned") : "🪙 " + c.cost}`;
+    b.onclick = () => {
+      if (!own) { if (saved.coins < c.cost) { $("#status").textContent = `Need ${c.cost - saved.coins} more coins for ${c.name}.`; return; } saved.coins -= c.cost; saved.owned.push(c.id); sfx.coin(); }
+      saved.selected = c.id; save(); updateHud(); buildChars(); $("#status").textContent = `${c.name} ready!`;
+    };
+    grid.appendChild(b);
+  }
+}
+function showTitle() { resetWorld(); ensure(30); camZ = 0; camX = 0; px = 0; pz = 0; hop = null; eagle = null; score = 0; idle = 0; state = "title"; $("#over").classList.remove("show"); $("#title").classList.add("show"); buildChars(); updateHud(); }
+$("#play").onclick = startGame; $("#again").onclick = startGame; $("#menu").onclick = showTitle;
+$("#mute").onclick = () => { muted = !muted; $("#mute").textContent = muted ? "🔇" : "🔊"; };
+document.addEventListener("keydown", e => {
+  const k = e.key; let m = null;
+  if (k === "ArrowUp" || k === "w" || k === "W" || k === " ") m = [0, 1]; else if (k === "ArrowDown" || k === "s" || k === "S") m = [0, -1]; else if (k === "ArrowLeft" || k === "a" || k === "A") m = [-1, 0]; else if (k === "ArrowRight" || k === "d" || k === "D") m = [1, 0];
+  if (m) { e.preventDefault(); if (state === "play") tryMove(m[0], m[1]); else if (k === " " && state === "dead") startGame(); }
+  else if (k === "Enter" && (state === "title" || state === "dead")) startGame();
+});
+let sw = null;
+canvas.addEventListener("pointerdown", e => { sw = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener("pointerup", e => {
+  if (!sw) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y; sw = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) tryMove(0, 1); else if (Math.abs(dx) > Math.abs(dy)) tryMove(dx > 0 ? 1 : -1, 0); else tryMove(0, dy > 0 ? -1 : 1);
+});
+canvas.addEventListener("pointercancel", () => { sw = null; });
+let last = performance.now();
+function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); render(); requestAnimationFrame(frame); }
+showTitle(); requestAnimationFrame(frame);
+</script><script src="../ads.js"></script></body></html>

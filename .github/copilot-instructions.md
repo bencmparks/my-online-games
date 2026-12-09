@@ -164,6 +164,7 @@ Keep a list of my games here.
 - Stick Duel (`stick-duel/`, Duel a rival stickman in best-of-3 rounds across four arenas, including a lava pit, spikes and open ledges. Grab dropped swords, spears and bats, and build a special move by landing hits. Play a friend or a robot.)
 - Worm Zone (`worm-zone/`, Slither-style worm battle in a big circular arena: eat glowing pellets, boost, and make 15 robot worms crash into your body. Unlock skins by best length.)
 - Ragdoll Archers (`ragdoll-archers/`, Duel a ragdoll stick archer from a hilltop. Drag back to aim into wind, land headshots and unlock fire, triple and poison arrows with coins. Play a robot on Easy, Normal or Hard or a friend on one screen, best of 3.)
+- Hop Road (`hop-road/`, Hop a blocky voxel animal across endless roads, rivers and train tracks while an eagle hunts anyone who dawdles. Collect coins to unlock 8 characters.)
 
 ## ads
 
