@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Worm Zone | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0f172a; color: #e0f2fe; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0f172a, #1e1b4b); }
+    main { width: min(100%, 62rem); padding: 1.25rem; border: .2rem solid #67e8f9; border-radius: 1.25rem; background: rgb(15 23 42 / 90%); text-align: center; } a { color: #a5f3fc; } h1 { margin: .4rem 0; color: #a3e635; }
+    p { margin: .4rem 0; }
+    #wrap { position: relative; width: 100%; margin: .6rem auto; }
+    canvas#game { display: block; width: 100%; height: auto; border: .2rem solid #67e8f9; border-radius: .6rem; background: #020617; touch-action: none; cursor: crosshair; }
+    .overlay { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: .6rem; padding: 1rem; border-radius: .6rem; background: rgb(2 6 23 / 82%); }
+    .overlay[hidden] { display: none; }
+    .overlay h2 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.6rem); color: #a3e635; }
+    button { padding: .65rem 1.2rem; border: 0; border-radius: .5rem; background: #a3e635; color: #1a2e05; cursor: pointer; font: inherit; font-weight: bold; }
+    input { padding: .55rem .8rem; border: .15rem solid #67e8f9; border-radius: .5rem; background: #0f172a; color: #e0f2fe; font: inherit; text-align: center; }
+    #skins { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; max-width: 34rem; }
+    .skin { padding: .3rem; background: #1e293b; color: #e0f2fe; font-size: .75rem; border: .15rem solid transparent; border-radius: .5rem; } .skin canvas { display: block; margin: 0 auto .2rem; }
+    .skin.sel { border-color: #a3e635; } .skin.locked { opacity: .45; cursor: not-allowed; }
+    #boost { position: absolute; right: .6rem; bottom: .6rem; display: none; width: 4.5rem; height: 4.5rem; border-radius: 50%; background: #f59e0b; touch-action: none; }
+    @media (pointer: coarse) { #boost { display: block; } }
+    .small { color: #94a3b8; font-size: .85rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🪱 Worm Zone</h1>
+  <p class="small">Steer with the mouse, touch drag or arrow keys · hold mouse / Space to boost · eat pellets, make rivals hit your body.</p>
+  <div id="wrap">
+    <canvas id="game" width="960" height="600" aria-label="Worm Zone game"></canvas>
+    <div id="title" class="overlay">
+      <h2>Worm Zone</h2>
+      <input id="name" maxlength="12" placeholder="Your name" aria-label="Your name">
+      <div id="skins"></div>
+      <p class="small" id="skinHint"></p>
+      <button id="play" type="button">Play</button>
+      <p class="small">Best length: <strong id="bestTitle">0</strong></p>
+    </div>
+    <div id="over" class="overlay" hidden>
+      <h2>Game over</h2>
+      <p id="overText"></p>
+      <button id="again" type="button">Play again</button>
+      <button id="menu" type="button">Menu</button>
+    </div>
+    <button id="boost" type="button" aria-label="Boost">⚡</button>
+  </div>
+</main><script>
+(() => {
+  const W = 960, H = 600, R = 2500, TAU = Math.PI * 2;
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const store = { get(k, d) { try { const v = localStorage.getItem("wormzone-" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("wormzone-" + k, JSON.stringify(v)); } catch (e) {} } };
+  let best = store.get("best", 0), skinId = store.get("skin", 0), playerName = store.get("name", "");
+
+  const SKINS = [
+    { name: "Neon Green", at: 0, f: i => i % 2 ? "#84cc16" : "#a3e635" },
+    { name: "Sunset", at: 50, f: i => ["#f97316", "#fb7185", "#facc15"][Math.floor(i / 2) % 3] },
+    { name: "Ocean", at: 100, f: i => ["#0ea5e9", "#22d3ee", "#2563eb"][Math.floor(i / 3) % 3] },
+    { name: "Candy", at: 200, f: i => Math.floor(i / 3) % 2 ? "#f9a8d4" : "#ffffff" },
+    { name: "Rainbow", at: 350, f: i => `hsl(${(i * 14) % 360} 90% 60%)` },
+    { name: "Gold", at: 600, f: i => i % 4 < 2 ? "#fbbf24" : "#f59e0b" },
+    { name: "Galaxy", at: 1000, f: i => `hsl(${250 + 40 * Math.sin(i * 0.3)} 85% ${45 + 20 * Math.sin(i * 0.7)}%)` }
+  ];
+  const NAMES = ["Wriggles", "Slinky", "Noodle", "Zigzag", "Gus", "Viper Vic", "Coily", "Sir Squirm", "Mossy", "Inkling", "Tango", "Blaze", "Pixel", "Wormzilla", "Dot"];
+  const unlocked = id => best >= SKINS[id].at;
+
+  const input = { ang: 0, boost: false, key: 0 };
+  let worms = [], pellets = [], player = null, state = "title", cam = { x: 0, y: 0, s: 1 }, time = 0, overTimer = 0, last = 0;
+
+  const rad = w => 6 + Math.sqrt(w.mass) * 0.55;
+  const spacing = w => Math.max(5, rad(w) * 0.55);
+  const segCount = w => Math.floor(8 + w.mass * 0.5);
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  function randPos(f) { const a = rnd(0, TAU), d = Math.sqrt(Math.random()) * R * f; return { x: Math.cos(a) * d, y: Math.sin(a) * d }; }
+  function makeWorm(name, mass, skin, isPlayer) {
+    let p = randPos(isPlayer ? 0.6 : 0.85);
+    for (let t = 0; t < 20 && worms.some(o => o.alive && o.segs.some((s, i) => i % 4 === 0 && Math.hypot(s.x - p.x, s.y - p.y) < 250)); t++) p = randPos(isPlayer ? 0.6 : 0.85);
+    const w = { name, mass, skin, isPlayer, alive: true, ang: rnd(0, TAU), segs: [], boosting: false, boostWant: false, drop: 0, tgt: 0, thinkT: Math.random() * 0.2, aggr: rnd(0.2, 1), respawn: 0 };
+    w.tgt = w.ang;
+    const sp = spacing(w);
+    for (let i = 0; i < segCount(w); i++) w.segs.push({ x: p.x - Math.cos(w.ang) * sp * i, y: p.y - Math.sin(w.ang) * sp * i });
+    return w;
+  }
+  function addPellet(x, y, v, hue) { pellets.push({ x, y, v, r: v >= 2.5 ? 7 : v > 1 ? 5.5 : 4, h: hue === undefined ? Math.floor(rnd(0, 360)) : hue }); }
+  function spawnAmbient() { const p = randPos(0.98), big = Math.random() < 0.08; addPellet(p.x, p.y, big ? 3 : 1); }
+
+  function startGame() {
+    worms = []; pellets = [];
+    for (let i = 0; i < 2600; i++) spawnAmbient();
+    player = makeWorm(playerName || "You", 10, skinId, true);
+    worms.push(player);
+    NAMES.forEach(n => worms.push(makeWorm(n, rnd(10, 40), Math.floor(rnd(0, SKINS.length)), false)));
+    cam = { x: player.segs[0].x, y: player.segs[0].y, s: 1 };
+    input.ang = player.ang; input.boost = false; input.key = 0;
+    state = "play"; $("title").hidden = true; $("over").hidden = true;
+  }
+
+  function kill(w) {
+    if (!w.alive) return;
+    w.alive = false;
+    const n = w.segs.length;
+    for (let i = 0; i < n; i += 2) { const s = w.segs[i]; addPellet(s.x + rnd(-6, 6), s.y + rnd(-6, 6), Math.max(1, w.mass * 0.8 / (n / 2)), Math.floor(rnd(0, 360))); }
+    if (pellets.length > 4500) pellets.splice(0, pellets.length - 4500);
+    if (w.isPlayer) {
+      state = "dying"; overTimer = 1;
+      const len = Math.floor(w.mass);
+      if (len > best) { best = len; store.set("best", best); }
+    } else w.respawn = 2.5;
+  }
+
+  function steer(w, target, dt) {
+    let d = target - w.ang; d = Math.atan2(Math.sin(d), Math.cos(d));
+    const max = 4.6 / (1 + w.mass / 900) * dt;
+    w.ang += Math.max(-max, Math.min(max, d));
+  }
+
+  function think(w) {
+    const h = w.segs[0], r = rad(w);
+    w.boostWant = false;
+    const fx = Math.cos(w.ang), fy = Math.sin(w.ang);
+    let threat = null, td = 1e9;
+    const reach = 150 + r * 3;
+    for (const o of worms) {
+      if (o === w || !o.alive) continue;
+      const oh = o.segs[0];
+      if (Math.hypot(oh.x - h.x, oh.y - h.y) > reach + o.segs.length * spacing(o) + 200) continue;
+      const lim = r + rad(o) * 0.8 + 45;
+      for (let i = 0; i < o.segs.length; i += 2) {
+        const s = o.segs[i], dx = s.x - h.x, dy = s.y - h.y, d = Math.hypot(dx, dy);
+        if (d > reach) continue;
+        const along = dx * fx + dy * fy, side = fx * dy - fy * dx;
+        if (along > -r && Math.abs(side) < lim && d < td) { td = d; threat = side; }
+      }
+      if (o.mass > w.mass * 1.2) {
+        const d = Math.hypot(oh.x - h.x, oh.y - h.y);
+        if (d < 260 && d < td) { td = d; threat = fx * (oh.y - h.y) - fy * (oh.x - h.x); }
+      }
+    }
+    const fromC = Math.hypot(h.x, h.y);
+    if (threat !== null) {
+      w.tgt = w.ang + (threat > 0 ? -1.6 : 1.6);
+      w.boostWant = td < 90 && w.mass > 30;
+      return;
+    }
+    if (fromC > R - 260) { w.tgt = Math.atan2(-h.y, -h.x) + rnd(-0.3, 0.3); return; }
+    if (w.aggr > 0.45) {
+      let prey = null, pd = 650;
+      for (const o of worms) {
+        if (o === w || !o.alive || o.mass > w.mass * 0.8) continue;
+        const d = Math.hypot(o.segs[0].x - h.x, o.segs[0].y - h.y);
+        if (d < pd) { pd = d; prey = o; }
+      }
+      if (prey) {
+        const ph = prey.segs[0], lead = Math.min(pd * 0.7, 220);
+        w.tgt = Math.atan2(ph.y + Math.sin(prey.ang) * lead - h.y, ph.x + Math.cos(prey.ang) * lead - h.x);
+        w.boostWant = pd < 330 && w.mass > 25;
+        return;
+      }
+    }
+    let bp = null, bs = 0;
+    for (const p of pellets) {
+      const dx = p.x - h.x, dy = p.y - h.y, d2 = dx * dx + dy * dy;
+      if (d2 > 450 * 450) continue;
+      const sc = p.v / (30 + Math.sqrt(d2));
+      if (sc > bs) { bs = sc; bp = p; }
+    }
+    if (bp) w.tgt = Math.atan2(bp.y - h.y, bp.x - h.x);
+    else w.tgt = w.ang + rnd(-0.8, 0.8);
+  }
+
+  function updateWorm(w, dt) {
+    if (!w.isPlayer) {
+      w.thinkT -= dt;
+      if (w.thinkT <= 0) { w.thinkT = 0.12; think(w); }
+      steer(w, w.tgt, dt); w.boosting = w.boostWant && w.mass > 14;
+    } else {
+      if (input.key) { w.ang += input.key * 4.6 / (1 + w.mass / 900) * dt; input.ang = w.ang; } else steer(w, input.ang, dt);
+      w.boosting = input.boost && w.mass > 12;
+    }
+    const sp = w.boosting ? 280 : 150, h = w.segs[0];
+    if (w.boosting) {
+      w.mass -= 6 * dt; w.drop += dt;
+      if (w.drop > 0.12) { w.drop = 0; const t = w.segs[w.segs.length - 1]; addPellet(t.x, t.y, 0.6, 50); }
+    }
+    h.x += Math.cos(w.ang) * sp * dt; h.y += Math.sin(w.ang) * sp * dt;
+    const s = spacing(w), n = segCount(w);
+    while (w.segs.length < n) { const t = w.segs[w.segs.length - 1]; w.segs.push({ x: t.x, y: t.y }); }
+    while (w.segs.length > n) w.segs.pop();
+    for (let i = 1; i < w.segs.length; i++) {
+      const a = w.segs[i - 1], b = w.segs[i], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+      if (d > s) { const k = (d - s) / d; b.x += dx * k; b.y += dy * k; }
+    }
+    const r = rad(w), mr = r + 12;
+    for (let i = pellets.length - 1; i >= 0; i--) {
+      const p = pellets[i], dx = p.x - h.x, dy = p.y - h.y, d2 = dx * dx + dy * dy;
+      if (d2 < (mr + 40) * (mr + 40) && d2 > mr * mr) { const d = Math.sqrt(d2); p.x -= dx / d * 120 * dt; p.y -= dy / d * 120 * dt; }
+      if (d2 < mr * mr) { w.mass += p.v; pellets[i] = pellets[pellets.length - 1]; pellets.pop(); }
+    }
+  }
+
+  function checkDeaths() {
+    for (const w of worms) {
+      if (!w.alive) continue;
+      const h = w.segs[0], r = rad(w);
+      if (Math.hypot(h.x, h.y) > R - r * 0.3) { kill(w); continue; }
+      for (const o of worms) {
+        if (o === w || !o.alive) continue;
+        const oh = o.segs[0], lim = r * 0.85 + rad(o) * 0.8;
+        if (Math.hypot(oh.x - h.x, oh.y - h.y) > lim + o.segs.length * spacing(o) + 50) continue;
+        let hit = false;
+        for (let i = 2; i < o.segs.length; i++) { const s = o.segs[i], dx = s.x - h.x, dy = s.y - h.y; if (dx * dx + dy * dy < lim * lim) { hit = true; break; } }
+        if (hit) { kill(w); break; }
+      }
+    }
+  }
+
+  function update(dt) {
+    time += dt;
+    if (state === "play" || state === "dying") {
+      for (let i = 0; i < worms.length; i++) {
+        const w = worms[i];
+        if (w.alive) updateWorm(w, dt);
+        else if (!w.isPlayer) { w.respawn -= dt; if (w.respawn <= 0) worms[i] = makeWorm(w.name, rnd(10, 30), Math.floor(rnd(0, SKINS.length)), false); }
+      }
+      checkDeaths();
+      for (let i = 0; i < 6 && pellets.length < 2600; i++) spawnAmbient();
+    }
+    if (state === "dying") { overTimer -= dt; if (overTimer <= 0) showOver(); }
+    if (player && player.alive) {
+      const h = player.segs[0], target = Math.max(0.38, 1.05 - Math.sqrt(player.mass) * 0.022);
+      cam.x = h.x; cam.y = h.y; cam.s += (target - cam.s) * Math.min(1, dt * 2);
+    }
+  }
+
+  function showOver() {
+    state = "over";
+    $("overText").textContent = `You reached length ${Math.floor(player.mass)}. Best: ${best}.`;
+    $("over").hidden = false; refreshSkins();
+  }
+
+  function drawWorm(w, vx0, vy0, vx1, vy1) {
+    const f = SKINS[w.skin].f, r = rad(w);
+    if (w.boosting) { ctx.globalAlpha = 0.25; ctx.fillStyle = "#fff"; for (let i = w.segs.length - 1; i >= 0; i -= 2) { const s = w.segs[i]; ctx.beginPath(); ctx.arc(s.x, s.y, r * 1.5, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1; }
+    for (let i = w.segs.length - 1; i >= 0; i--) {
+      const s = w.segs[i];
+      if (s.x < vx0 - r || s.x > vx1 + r || s.y < vy0 - r || s.y > vy1 + r) continue;
+      ctx.fillStyle = f(i); ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, TAU); ctx.fill();
+    }
+    const h = w.segs[0], ex = Math.cos(w.ang), ey = Math.sin(w.ang);
+    for (const sd of [-1, 1]) {
+      const px = h.x + ex * r * 0.4 - ey * sd * r * 0.5, py = h.y + ey * r * 0.4 + ex * sd * r * 0.5;
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(px, py, r * 0.38, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(px + ex * r * 0.12, py + ey * r * 0.12, r * 0.19, 0, TAU); ctx.fill();
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = "#020617"; ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(W / 2, H / 2); ctx.scale(cam.s, cam.s); ctx.translate(-cam.x, -cam.y);
+    const vx0 = cam.x - W / 2 / cam.s, vx1 = cam.x + W / 2 / cam.s, vy0 = cam.y - H / 2 / cam.s, vy1 = cam.y + H / 2 / cam.s;
+    ctx.fillStyle = "#0b1226"; ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#16213f";
+    const g = 120;
+    for (let x = Math.floor(vx0 / g) * g; x < vx1; x += g) for (let y = Math.floor(vy0 / g) * g; y < vy1; y += g) if (x * x + y * y < R * R) { ctx.beginPath(); ctx.arc(x, y, 3, 0, TAU); ctx.fill(); }
+    ctx.strokeStyle = "#ef4444"; ctx.lineWidth = 14; ctx.beginPath(); ctx.arc(0, 0, R + 7, 0, TAU); ctx.stroke();
+    for (const p of pellets) {
+      if (p.x < vx0 - 20 || p.x > vx1 + 20 || p.y < vy0 - 20 || p.y > vy1 + 20) continue;
+      const pr = p.r * (1 + 0.12 * Math.sin(time * 4 + p.x));
+      ctx.globalAlpha = 0.25; ctx.fillStyle = `hsl(${p.h} 100% 60%)`; ctx.beginPath(); ctx.arc(p.x, p.y, pr * 2, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1; ctx.fillStyle = `hsl(${p.h} 100% 70%)`; ctx.beginPath(); ctx.arc(p.x, p.y, pr, 0, TAU); ctx.fill();
+    }
+    for (const w of worms) if (w.alive && w !== player) drawWorm(w, vx0, vy0, vx1, vy1);
+    if (player && player.alive) drawWorm(player, vx0, vy0, vx1, vy1);
+    ctx.font = "bold 14px Arial"; ctx.textAlign = "center"; ctx.fillStyle = "#e2e8f0";
+    for (const w of worms) if (w.alive) { const h = w.segs[0]; ctx.fillText(w.name, h.x, h.y - rad(w) - 8); }
+    ctx.restore();
+    drawHud();
+  }
+
+  function drawHud() {
+    ctx.textAlign = "left"; ctx.font = "bold 22px Arial"; ctx.fillStyle = "#fff";
+    if (player) ctx.fillText("Length " + Math.floor(player.mass), 16, H - 40);
+    ctx.font = "14px Arial"; ctx.fillStyle = "#94a3b8"; ctx.fillText("Best " + best, 16, H - 18);
+    const alive = worms.filter(w => w.alive).sort((a, b) => b.mass - a.mass);
+    ctx.fillStyle = "rgb(2 6 23 / 60%)"; ctx.fillRect(W - 200, 10, 190, 130);
+    ctx.font = "bold 15px Arial"; ctx.fillStyle = "#a3e635"; ctx.fillText("Leaderboard", W - 190, 30);
+    ctx.font = "14px Arial";
+    const row = (w, i, rank) => { ctx.fillStyle = w === player ? "#fde047" : "#e2e8f0"; ctx.textAlign = "left"; ctx.fillText(`${rank}. ${w.name}`.slice(0, 18), W - 190, 52 + i * 18); ctx.textAlign = "right"; ctx.fillText(Math.floor(w.mass), W - 18, 52 + i * 18); ctx.textAlign = "left"; };
+    alive.slice(0, 5).forEach((w, i) => row(w, i, i + 1));
+    if (player && player.alive) { const rk = alive.indexOf(player); if (rk > 4) row(player, 5, rk + 1); }
+    const mx = W - 70, my = H - 70, mr = 56;
+    ctx.fillStyle = "rgb(2 6 23 / 70%)"; ctx.beginPath(); ctx.arc(mx, my, mr, 0, TAU); ctx.fill();
+    ctx.strokeStyle = "#ef4444"; ctx.lineWidth = 2; ctx.stroke();
+    for (const w of worms) { if (!w.alive) continue; const h = w.segs[0]; ctx.fillStyle = w === player ? "#fde047" : "#94a3b8"; ctx.beginPath(); ctx.arc(mx + h.x / R * mr, my + h.y / R * mr, w === player ? 3.5 : 2, 0, TAU); ctx.fill(); }
+    if (player && player.alive) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.strokeRect(mx + (cam.x - W / 2 / cam.s) / R * mr, my + (cam.y - H / 2 / cam.s) / R * mr, W / cam.s / R * mr, H / cam.s / R * mr); }
+  }
+
+  function setMouse(e) {
+    const rc = canvas.getBoundingClientRect();
+    const x = (e.clientX - rc.left) * W / rc.width - W / 2, y = (e.clientY - rc.top) * H / rc.height - H / 2;
+    if (Math.hypot(x, y) > 8) { input.ang = Math.atan2(y, x); input.key = 0; }
+  }
+  canvas.addEventListener("pointermove", e => { if (e.pointerType !== "touch" || e.buttons) setMouse(e); });
+  canvas.addEventListener("pointerdown", e => { setMouse(e); if (e.pointerType === "mouse" && e.button === 0) input.boost = true; });
+  window.addEventListener("pointerup", e => { if (e.pointerType === "mouse") input.boost = false; });
+  const bb = $("boost");
+  bb.addEventListener("pointerdown", e => { e.preventDefault(); input.boost = true; });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(n => bb.addEventListener(n, () => { input.boost = false; }));
+  addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.code === "Space") { e.preventDefault(); input.boost = true; }
+    if (e.key === "ArrowLeft") { e.preventDefault(); input.key = -1; }
+    if (e.key === "ArrowRight") { e.preventDefault(); input.key = 1; }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+  });
+  addEventListener("keyup", e => {
+    if (e.code === "Space") input.boost = false;
+    if ((e.key === "ArrowLeft" && input.key === -1) || (e.key === "ArrowRight" && input.key === 1)) input.key = 0;
+  });
+
+  function refreshSkins() {
+    if (!unlocked(skinId)) skinId = 0;
+    const box = $("skins"); box.innerHTML = "";
+    SKINS.forEach((s, id) => {
+      const b = document.createElement("button"), c = document.createElement("canvas");
+      c.width = 90; c.height = 20; const x = c.getContext("2d");
+      for (let i = 8; i >= 0; i--) { x.fillStyle = s.f(i); x.beginPath(); x.arc(10 + i * 9, 10, 8, 0, TAU); x.fill(); }
+      b.type = "button"; b.className = "skin" + (id === skinId ? " sel" : "") + (unlocked(id) ? "" : " locked");
+      b.appendChild(c); b.appendChild(document.createTextNode(unlocked(id) ? s.name : `🔒 ${s.at}`));
+      b.onclick = () => { if (!unlocked(id)) { $("skinHint").textContent = `${s.name} unlocks at best length ${s.at}.`; return; } skinId = id; store.set("skin", id); $("skinHint").textContent = ""; refreshSkins(); };
+      box.appendChild(b);
+    });
+    $("bestTitle").textContent = best;
+  }
+  function begin() { playerName = $("name").value.trim().slice(0, 12); store.set("name", playerName); startGame(); }
+  $("name").value = playerName;
+  $("play").onclick = begin; $("again").onclick = begin;
+  $("menu").onclick = () => { $("over").hidden = true; $("title").hidden = false; state = "title"; refreshSkins(); };
+  $("name").addEventListener("keydown", e => { if (e.key === "Enter") begin(); });
+  refreshSkins();
+
+  function frame(t) {
+    const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+    update(dt); draw();
+    requestAnimationFrame(frame);
+  }
+  for (let i = 0; i < 600; i++) spawnAmbient();
+  window.wz = { input, get worms() { return worms; }, get pellets() { return pellets; }, get player() { return player; }, get state() { return state; }, start: begin };
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

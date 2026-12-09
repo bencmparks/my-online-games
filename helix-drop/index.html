@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Helix Drop | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #312e81; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #4c1d95); }
+    main { width: min(100%, 31rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .5rem 0; color: #fde047; } p { margin: .4rem 0; }
+    canvas { display: block; width: min(100%, 25rem); height: auto; margin: .75rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #1e1b4b; touch-action: none; cursor: pointer; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #312e81; cursor: pointer; font: inherit; font-weight: bold; margin: 0 .2rem; } #status { min-height: 1.4rem; color: #fde047; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🌀 Helix Drop</h1>
+  <p>Level: <strong id="lvl">1</strong> · Best level: <strong id="best">1</strong></p>
+  <canvas id="game" width="400" height="600" aria-label="Helix Drop game"></canvas>
+  <button id="newgame" type="button">New game</button><button id="mute" type="button">Sound: on</button>
+  <p id="status" aria-live="polite">Hold to smash, release to bounce, drag to turn.</p>
+  <p><small>Hold mouse / touch / Space to smash · Drag or ←/→ or A/D to rotate · Black kills when smashing</small></p>
+</main><script>
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), lvlEl = document.querySelector("#lvl"), bestEl = document.querySelector("#best"), statusEl = document.querySelector("#status"), muteBtn = document.querySelector("#mute");
+  const W = 400, H = 600, CX = 200, R = 95, RI = 40, RY = 30, TH = 13, N = 12, STEP = Math.PI * 2 / N, SP = 70, BR = 9, RMID = 0.72, TAU = Math.PI * 2;
+  const THEMES = [
+    { bg: ["#4c1d95", "#db2777"], h: 190 }, { bg: ["#0c4a6e", "#0d9488"], h: 335 }, { bg: ["#7c2d12", "#f59e0b"], h: 210 },
+    { bg: ["#14532d", "#65a30d"], h: 20 }, { bg: ["#1e1b4b", "#3b82f6"], h: 50 }, { bg: ["#831843", "#f97316"], h: 150 }
+  ];
+  const mod = (a, n) => ((a % n) + n) % n, rand = (a, b) => a + Math.random() * (b - a);
+  let best = Math.max(1, parseInt(localStorage.getItem("helixDropBest")) || 1), muted = false, audio = null;
+  let state = "title", level = 1, rings = [], rot = 0, time = 0, b = 0, vy = 0, camY = 0, streak = 0, score = 0, hold = false, keyL = false, keyR = false;
+  let squash = 0, stateT = 0, particles = [], fireOn = false, shake = 0, theme = THEMES[0];
+  bestEl.textContent = best;
+
+  function beep(f, d, type = "sine", v = .08, slide = 0) {
+    if (muted) return; try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)(); const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d);
+      g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + d);
+    } catch (e) { }
+  }
+
+  function genLevel(lv) {
+    const n = Math.min(10 + lv * 2, 34), frac = Math.min(.06 + lv * .045, .5), out = [];
+    for (let i = 0; i < n; i++) {
+      const segs = Array(N).fill(1), gw = lv < 3 ? 3 : lv < 8 ? 2 : (Math.random() < .5 ? 2 : 1), gs = Math.floor(Math.random() * N);
+      for (let j = 0; j < gw; j++) segs[(gs + j) % N] = 0;
+      const nonGap = N - gw; let target = Math.min(Math.round(nonGap * frac * rand(.6, 1.25)), nonGap - 3), placed = 0, tries = 0;
+      while (placed < target && tries++ < 40) { const s = Math.floor(Math.random() * N), len = 1 + Math.floor(Math.random() * 3); for (let j = 0; j < len && placed < target; j++) { const k = (s + j) % N; if (segs[k] === 1) { segs[k] = 2; placed++; } } }
+      out.push({ y: 260 + i * SP, segs, off: rand(0, TAU), spin: lv >= 3 && Math.random() < Math.min(.7, lv * .07) ? rand(.5, 1.5) * (Math.random() < .5 ? -1 : 1) : 0, ang: 0, broken: false, passed: false, finish: false, idx: i });
+    }
+    out.push({ y: 260 + n * SP, segs: Array(N).fill(3), off: 0, spin: 0, ang: 0, broken: false, passed: false, finish: true, idx: n });
+    return out;
+  }
+
+  function startLevel(lv) {
+    level = lv; theme = THEMES[(lv - 1) % THEMES.length]; rings = genLevel(lv); rot = 0; time = 0; b = 170; vy = 0; camY = b - 200; streak = 0; score = 0; squash = 0; particles = []; hold = false; state = "play"; stateT = 0;
+    if (lv > best) { best = lv; localStorage.setItem("helixDropBest", best); bestEl.textContent = best; }
+    lvlEl.textContent = lv; statusEl.textContent = `Level ${lv}: smash down to the gold platform!`;
+  }
+
+  const segAtFront = ring => Math.floor(mod(Math.PI / 2 - rot - ring.ang, TAU) / STEP);
+  function spawnRing(ring) {
+    const base = rot + ring.ang; ring.segs.forEach((s, k) => { if (!s) return; const a = base + (k + .5) * STEP, c = segColor(s, ring, k, 0);
+      particles.push({ x: CX + Math.cos(a) * R * .7, y: ring.y + Math.sin(a) * RY * .7, vx: Math.cos(a) * rand(90, 240), vy: rand(-260, -60) + Math.sin(a) * 60, r: rand(0, TAU), vr: rand(-8, 8), c, life: 1.2, size: rand(7, 12) }); });
+  }
+  function burst(x, y, c, n, sp = 260) { for (let i = 0; i < n; i++) { const a = rand(0, TAU), s = rand(40, sp); particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 80, r: 0, vr: rand(-8, 8), c: typeof c === "function" ? c() : c, life: rand(.6, 1.2), size: rand(3, 7) }); } }
+  function die() {
+    state = "dead"; stateT = 0; shake = .4; burst(CX, b + RY * RMID - BR, "#f8fafc", 20); burst(CX, b + RY * RMID - BR, "#ef4444", 20); beep(200, .5, "sawtooth", .12, -150); statusEl.textContent = "Boom! Tap or press Space to retry the level.";
+  }
+  function win() {
+    state = "win"; stateT = 0; hold = false; burst(CX, b - 60, () => `hsl(${Math.random() * 360},90%,60%)`, 60, 380); beep(523, .15, "square", .08); setTimeout(() => beep(784, .25, "square", .08), 130); statusEl.textContent = `Level ${level} complete!`;
+  }
+  function bounce(ring) { b = ring.y - .01; vy = -490; streak = 0; squash = 1; beep(330 + Math.random() * 60, .09, "sine", .07); }
+
+  function update(dt) {
+    shake = Math.max(0, shake - dt);
+    for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 1200 * dt; p.r += p.vr * dt; p.life -= dt; }
+    particles = particles.filter(p => p.life > 0);
+    squash = Math.max(0, squash - dt * 5);
+    if (state === "title") { rot += dt * .6; time += dt; rings.forEach(r => r.ang = r.off + r.spin * time); b = rings[0].y - Math.abs(Math.sin(time * 4)) * 55; vy = 0; camY = rings[0].y - 400; return; }
+    stateT += dt;
+    if (state === "dead") return;
+    time += dt; rot += (keyL - keyR) * 3.2 * dt;
+    rings.forEach(r => r.ang = r.off + r.spin * time);
+    const h = state === "play" && hold; fireOn = h && streak >= 3;
+    if (h) vy = Math.min(vy + 9000 * dt, 900); else vy = Math.min(vy + 2200 * dt, 1000);
+    const prev = b; b += vy * dt;
+    if (vy > 0) for (const ring of rings) {
+      if (ring.broken || ring.passed || !(prev <= ring.y && b >= ring.y)) continue;
+      if (ring.finish) { b = ring.y - .01; vy = -380; squash = 1; if (state === "play") win(); break; }
+      const seg = ring.segs[segAtFront(ring)];
+      if (seg === 0) { ring.passed = true; streak++; score++; if (h) beep(600 + streak * 40, .05, "triangle", .04); continue; }
+      if (h && (seg === 1 || fireOn)) { spawnRing(ring); ring.broken = true; streak++; score += fireOn ? 3 : 1; shake = fireOn ? .15 : .06; beep(fireOn ? 140 : 220, .14, "square", .07, -60); continue; }
+      if (seg === 2 && h) { die(); break; }
+      bounce(ring); break;
+    }
+    if (state === "play" && streak === 3 && h) beep(880, .25, "sawtooth", .06, 400);
+    const tgt = b - 200; if (tgt > camY) camY += (tgt - camY) * Math.min(1, dt * 12);
+    if (state === "win" && stateT > 1.6) startLevel(level + 1);
+  }
+
+  function segColor(s, ring, k, kind) {
+    if (s === 3) return kind === 1 ? "#a16207" : (k % 2 ? "#ffffff" : "#fde047");
+    if (s === 2) return kind === 1 ? "#050507" : "#17171e";
+    const l = 50 + (ring.idx % 2) * 7; return kind === 1 ? `hsl(${theme.h},70%,${l - 20}%)` : `hsl(${theme.h},78%,${l}%)`;
+  }
+  const P = (a, r, sy) => [CX + Math.cos(a) * r, sy + Math.sin(a) * r * RY / R];
+  function drawRing(ring) {
+    const sy = ring.y - camY; if (ring.broken || sy < -80 || sy > H + 80) return;
+    const base = rot + ring.ang, order = ring.segs.map((s, k) => ({ k, m: Math.sin(base + (k + .5) * STEP) })).sort((x, y) => x.m - y.m);
+    for (const { k, m } of order) {
+      const s = ring.segs[k]; if (!s) continue; const a0 = base + k * STEP + .012, a1 = base + (k + 1) * STEP - .012, sub = 4;
+      for (let j = 0; j < sub; j++) {
+        const aa = a0 + (a1 - a0) * j / sub, bb = a0 + (a1 - a0) * (j + 1) / sub; if (Math.sin((aa + bb) / 2) < -.05) continue;
+        const p1 = P(aa, R, sy), p2 = P(bb, R, sy); ctx.fillStyle = segColor(s, ring, k, 1); ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p2[0], p2[1] + TH); ctx.lineTo(p1[0], p1[1] + TH); ctx.fill();
+      }
+      ctx.beginPath(); let q = P(a0, R, sy); ctx.moveTo(q[0], q[1]);
+      for (let j = 1; j <= sub; j++) { q = P(a0 + (a1 - a0) * j / sub, R, sy); ctx.lineTo(q[0], q[1]); }
+      for (let j = sub; j >= 0; j--) { q = P(a0 + (a1 - a0) * j / sub, RI, sy); ctx.lineTo(q[0], q[1]); }
+      ctx.closePath(); ctx.fillStyle = segColor(s, ring, k, 0); ctx.fill();
+      if (s !== 2 && m > -.2) { ctx.fillStyle = `rgba(255,255,255,${.12 * Math.max(0, m)})`; ctx.fill(); }
+      ctx.strokeStyle = s === 2 ? "#ef4444" : "rgba(0,0,0,.25)"; ctx.lineWidth = s === 2 ? 1.5 : 1; ctx.stroke();
+    }
+  }
+
+  function drawBall() {
+    const sy = b - camY + RY * RMID, sq = squash * .35, rx = BR * (1 + sq), ryy = BR * (1 - sq), cy = sy - ryy;
+    if (fireOn && state === "play") {
+      for (let i = 0; i < 5; i++) { const g = ctx.createLinearGradient(0, cy - 50, 0, cy); g.addColorStop(0, "rgba(251,146,60,0)"); g.addColorStop(1, "rgba(251,146,60,.6)"); ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(CX + (i - 2) * 3, cy - 20 - i * 3, 4, 28 + Math.sin(time * 30 + i) * 6, 0, 0, TAU); ctx.fill(); }
+      ctx.fillStyle = "rgba(255,140,0,.45)"; ctx.beginPath(); ctx.arc(CX, cy, BR + 7, 0, TAU); ctx.fill();
+    } else if (state === "play" && hold && vy > 300) { ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 3; for (const o of [-5, 0, 5]) { ctx.beginPath(); ctx.moveTo(CX + o, cy - 12); ctx.lineTo(CX + o, cy - 38); ctx.stroke(); } }
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(CX, sy + 1, BR, 3, 0, 0, TAU); ctx.fill();
+    const g = ctx.createRadialGradient(CX - 3, cy - 3, 1, CX, cy, BR + 2); g.addColorStop(0, fireOn && state === "play" ? "#fff7ed" : "#fff"); g.addColorStop(1, fireOn && state === "play" ? "#f97316" : "#ef4444");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(CX, cy, rx, ryy, 0, 0, TAU); ctx.fill();
+  }
+
+  function text(t, x, y, size, color = "#fff", align = "center") { ctx.font = `bold ${size}px Arial`; ctx.textAlign = align; ctx.lineWidth = size / 6; ctx.strokeStyle = "rgba(0,0,0,.5)"; ctx.strokeText(t, x, y); ctx.fillStyle = color; ctx.fillText(t, x, y); }
+
+  function draw() {
+    ctx.save(); ctx.clearRect(0, 0, W, H);
+    const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, theme.bg[0]); bg.addColorStop(1, theme.bg[1]); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    if (shake > 0) ctx.translate(rand(-4, 4), rand(-4, 4));
+    const last = rings[rings.length - 1], rp = RI * .85, top = Math.max(-10, rings[0].y - 260 - camY), bot = Math.min(H + 10, last.y + TH + 30 - camY);
+    const pg = ctx.createLinearGradient(CX - rp, 0, CX + rp, 0); pg.addColorStop(0, "#1f2937"); pg.addColorStop(.35, "#9ca3af"); pg.addColorStop(1, "#111827"); ctx.fillStyle = pg; ctx.fillRect(CX - rp, top, rp * 2, bot - top);
+    for (let i = rings.length - 1; i >= 0; i--) drawRing(rings[i]);
+    if (state !== "dead") drawBall();
+    for (const p of particles) { ctx.save(); ctx.translate(p.x, p.y - camY); ctx.rotate(p.r); ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillStyle = p.c; ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * .66); ctx.restore(); }
+    ctx.restore();
+    if (state === "title") {
+      ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 0, W, H); text("HELIX DROP", CX, 150, 44, "#fde047"); text("Hold to smash, release to bounce", CX, 190, 17); text("Drag / ← → / A D to rotate the tower", CX, 215, 15); text("Avoid the black. Build a streak for FIREBALL!", CX, 240, 15, "#fdba74");
+      text("Tap or press Space to start", CX, 520, 22, "#fff"); text(`Best level: ${best}`, CX, 550, 16, "#a5b4fc");
+    } else {
+      const pr = Math.max(0, Math.min(1, (b - rings[0].y) / (last.y - rings[0].y))), x0 = 60, x1 = 340;
+      ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(x0, 18, x1 - x0, 10); ctx.fillStyle = "#fde047"; ctx.fillRect(x0, 18, (x1 - x0) * pr, 10);
+      for (const [x, n, c] of [[x0 - 18, level, "#fde047"], [x1 + 18, level + 1, "#fff"]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, 23, 14, 0, TAU); ctx.fill(); text(n, x, 29, 15, "#1e1b4b"); }
+      text(String(score), CX, 62, 30); if (fireOn && state === "play") text("🔥 FIREBALL", CX, 88, 20, "#fb923c"); else if (streak > 0 && hold) text(`Smash x${streak}`, CX, 88, 17, "#fde68a");
+      if (state === "win") text(`LEVEL ${level} COMPLETE!`, CX, 300, 30, "#fde047");
+      if (state === "dead") { ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(0, 0, W, H); text("GAME OVER", CX, 230, 44, "#ef4444"); text(`Level ${level} · Score ${score}`, CX, 280, 22); text(`Best level: ${best}`, CX, 312, 18, "#a5b4fc"); if (stateT > .4) text("Tap or Space: retry level", CX, 380, 20, "#fde047"); }
+    }
+  }
+
+  function press() {
+    if (state === "title") { startLevel(1); hold = true; } else if (state === "dead") { if (stateT > .4) startLevel(level); } else hold = true;
+  }
+  let drag = null;
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); canvas.setPointerCapture(e.pointerId); drag = e.clientX; press(); });
+  canvas.addEventListener("pointermove", e => { if (drag === null) return; rot -= (e.clientX - drag) * (W / canvas.getBoundingClientRect().width) * .014; drag = e.clientX; });
+  ["pointerup", "pointercancel"].forEach(n => canvas.addEventListener(n, () => { drag = null; hold = false; }));
+  document.addEventListener("keydown", e => {
+    if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault();
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keyL = true; else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keyR = true;
+    else if ((e.key === " " || e.key === "ArrowDown") && !e.repeat) press(); else if (e.key === "m" || e.key === "M") muteBtn.click();
+  });
+  document.addEventListener("keyup", e => { if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keyL = false; else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keyR = false; else if (e.key === " " || e.key === "ArrowDown") hold = false; });
+  document.querySelector("#newgame").addEventListener("click", () => startLevel(1));
+  muteBtn.addEventListener("click", () => { muted = !muted; muteBtn.textContent = `Sound: ${muted ? "off" : "on"}`; });
+
+  rings = genLevel(1); let lastTs = 0;
+  function frame(ts) { const dt = Math.min(.033, (ts - lastTs) / 1000 || .016); lastTs = ts; update(dt); draw(); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+</script><script src="../ads.js"></script></body></html>

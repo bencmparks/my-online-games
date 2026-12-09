@@ -35,7 +35,7 @@
   <canvas id="game" width="900" height="500" aria-label="Head Soccer game"></canvas>
   <div class="touch"><div class="pad" data-p="0"><button data-a="l" type="button">◀</button><button data-a="r" type="button">▶</button><button data-a="j" type="button">⤒</button><button data-a="k" type="button">⚽</button></div><div class="pad" data-p="1" id="pad2" hidden><button data-a="l" type="button">◀</button><button data-a="r" type="button">▶</button><button data-a="j" type="button">⤒</button><button data-a="k" type="button">⚽</button></div></div>
   <p id="status" aria-live="polite">Score more goals than your rival in 90 seconds!</p>
-  <small>P1: A/D move, W jump, S or F kick · P2: ←/→ move, ↑ jump, Space or Enter kick · P pauses · Grab power-ups: 🟣 big head, ⚡ speed, ❄ freeze, 🔵 giant ball</small>
+  <small>2 vs 2: each player controls both of their heads at once (defender and forward) · P1: A/D move, W jump, S or F kick · P2: ←/→ move, ↑ jump, Space or Enter kick · P pauses · Grab power-ups: 🟣 big head, ⚡ speed, ❄ freeze, 🔵 giant ball</small>
 </main><script>
 (() => {
   "use strict";
@@ -149,25 +149,30 @@
   const down = (map, t) => { const o = {}; for (const a in map) o[a] = map[a].some(k => keys.has(k)) || !!t[a]; return o; };
 
   let S = null;
+  // role 0 = defender near own goal, role 1 = forward
+  const startX = (side, role) => side ? (role ? 610 : 760) : (role ? 290 : 140);
   const rnd = (a, b) => a + Math.random() * (b - a);
-  function mkPlayer(side) {
-    return { side, x: side ? 680 : 220, y: G, vx: 0, vy: 0, dir: side ? -1 : 1, hr: 38, big: 0, spd: 0, frozen: 0, kt: 0, kcd: 0, hit: false, ph: 0, ctl: { l: 0, r: 0, j: 0, k: 0 }, ai: null, aiT: 0, tx: 0, col: "#fff", flag: FLAGS[0], mood: 0 };
+  function mkPlayer(side, role) {
+    return { side, role, x: startX(side, role), y: G, vx: 0, vy: 0, dir: side ? -1 : 1, hr: 38, big: 0, spd: 0, frozen: 0, kt: 0, kcd: 0, hit: false, ph: 0, ctl: { l: 0, r: 0, j: 0, k: 0 }, ai: null, aiT: 0, tx: 0, col: "#fff", flag: FLAGS[0], mood: 0 };
   }
   function start(opts) {
     opts = opts || {};
     const m = opts.mode || mode, lv = opts.lv ?? +$("lv").value;
-    const p1 = mkPlayer(0), p2 = mkPlayer(1);
-    p1.col = $("c1").value; p1.flag = FLAGS[$("f1").value]; p2.col = $("c2").value; p2.flag = FLAGS[$("f2").value];
-    if (m === "bot" || m === "bots") p2.ai = LV[lv];
-    if (m === "bots") p1.ai = LV[opts.lv1 ?? lv];
-    S = { mode: m, lv, p: [p1, p2], ball: { x: W / 2, y: 180, vx: 0, vy: 0, r: 20, giant: 0, rot: 0, still: 0 }, score: [0, 0], time: opts.time || 90, ot: false, over: false, goalT: 0, ready: 1.2, scorer: -1, pw: [], spawnT: rnd(4, 7), parts: [], paused: false, tick: 0 };
+    const ps = [mkPlayer(0, 0), mkPlayer(0, 1), mkPlayer(1, 0), mkPlayer(1, 1)];
+    for (const q of ps) {
+      const s = q.side + 1;
+      q.col = $("c" + s).value; q.flag = FLAGS[$("f" + s).value];
+      if (q.side === 1 && (m === "bot" || m === "bots")) q.ai = LV[lv];
+      if (q.side === 0 && m === "bots") q.ai = LV[opts.lv1 ?? lv];
+    }
+    S = { mode: m, lv, p: ps, ball: { x: W / 2, y: 180, vx: 0, vy: 0, r: 20, giant: 0, rot: 0, still: 0 }, score: [0, 0], time: opts.time || 90, ot: false, over: false, goalT: 0, ready: 1.2, scorer: -1, pw: [], spawnT: rnd(4, 7), parts: [], paused: false, tick: 0 };
     $("pause").textContent = "Pause";
     $("status").textContent = m === "bot" ? "You are P1 — attack the right goal!" : m === "2p" ? "P1 attacks right, P2 attacks left." : "Bots playing";
     try { localStorage.setItem("head-soccer-pref", JSON.stringify({ f1: $("f1").value, f2: $("f2").value, c1: $("c1").value, c2: $("c2").value, lv: $("lv").value, mode })); } catch (e) { }
   }
   function resetKick() {
-    const [a, b] = S.p; a.x = 220; b.x = 680; a.y = b.y = G; a.vx = a.vy = b.vx = b.vy = 0; a.dir = 1; b.dir = -1; a.kt = b.kt = 0;
-    Object.assign(S.ball, { x: W / 2, y: 180, vx: 0, vy: 0, still: 0 }); S.ready = 1; S.goalT = 0; S.scorer = -1; a.mood = b.mood = 0;
+    for (const q of S.p) { q.x = startX(q.side, q.role); q.y = G; q.vx = q.vy = 0; q.dir = q.side ? -1 : 1; q.kt = 0; q.mood = 0; }
+    Object.assign(S.ball, { x: W / 2, y: 180, vx: 0, vy: 0, still: 0 }); S.ready = 1; S.goalT = 0; S.scorer = -1;
   }
   function togglePause() { if (S && !S.over) { S.paused = !S.paused; $("pause").textContent = S.paused ? "Resume" : "Pause"; } }
   $("pause").onclick = togglePause; $("start").onclick = () => start(); cv.addEventListener("click", () => { if (S && S.over) start(); });
@@ -177,7 +182,12 @@
     const bx = b.x + b.vx * lv.look;
     const ahead = (bx - p.x) * d > 0, rel = (b.x - p.x) * d;
     let tx;
-    if (ahead) {
+    // defender hangs back near own goal unless the ball is in its half
+    const ownX = d > 0 ? 0 : W, ballOwn = Math.abs(b.x - ownX) < 380;
+    if (p.role === 0 && !ballOwn) {
+      tx = ownX + d * 190 + (b.x - W / 2) * .1;
+      if (b.y < G - 135 && Math.abs(b.x - p.x) < 80 && b.vy > -50) c.j = 1;
+    } else if (ahead) {
       tx = bx - d * 66;
       if (rel > 8 && rel < 100 && b.y > G - 125 && Math.random() < lv.kp) c.k = 1;
       if (b.y < G - 135 && Math.abs(b.x - p.x) < 95 && b.vy > -50) c.j = 1;
@@ -236,11 +246,15 @@
       if (c.k && q.kcd <= 0 && q.kt <= 0 && can) { q.kt = .22; q.kcd = .4; q.hit = false; }
       if (q.kt > 0) q.kt -= dt; if (q.kcd > 0) q.kcd -= dt;
     }
-    const [a, d] = p, dx = d.x - a.x, dy = (d.y - d.hr) - (a.y - a.hr), m = a.hr + d.hr, dd = Math.hypot(dx, dy);
-    if (dd < m && dd > .01) {
-      const o = (m - dd) / 2, nx = dx / dd;
-      a.x -= nx * o; d.x += nx * o;
-      const av = (a.vx + d.vx) / 2; a.vx = av - 60; d.vx = av + 60;
+    // teammates pass through each other; opponents bump
+    for (const a of p) for (const d of p) {
+      if (a.side !== 0 || d.side !== 1) continue;
+      const dx = d.x - a.x, dy = (d.y - d.hr) - (a.y - a.hr), m = a.hr + d.hr, dd = Math.hypot(dx, dy);
+      if (dd < m && dd > .01) {
+        const o = (m - dd) / 2, nx = dx / dd;
+        a.x -= nx * o; d.x += nx * o;
+        const av = (a.vx + d.vx) / 2; a.vx = av - 60; d.vx = av + 60;
+      }
     }
     if (S.ready > 0) return;
     b.vy += 1250 * dt; b.vx *= 1 - .12 * dt; b.x += b.vx * dt; b.y += b.vy * dt;
@@ -275,7 +289,7 @@
     }
   }
   function goal(who) {
-    S.score[who]++; S.goalT = 2.2; S.scorer = who; S.p[who].mood = 1; S.p[1 - who].mood = -1;
+    S.score[who]++; S.goalT = 2.2; S.scorer = who; for (const q of S.p) q.mood = q.side === who ? 1 : -1;
     for (let i = 0; i < 70; i++) S.parts.push({ x: who ? W - 40 : 40, y: GTOP + 40, vx: (who ? -1 : 1) * rnd(50, 500), vy: rnd(-600, 100), c: `hsl(${rnd(0, 360)},90%,60%)`, t: rnd(1, 2) });
     sfx(520, .3); setTimeout(() => sfx(660, .3), 120);
     if (S.ot || S.time <= 0) { S.over = true; finish(); }
@@ -293,17 +307,20 @@
     if (S.spawnT <= 0) { if (S.pw.length < 2) { S.pw.push({ x: rnd(260, 640), y: -20, vy: 0, t: PW[Math.floor(Math.random() * 4)], life: 9 }); S.spawnT = rnd(7, 11); } else S.spawnT = 3; }
     for (const o of S.pw) {
       o.vy = Math.min(o.vy + 300 * dt, 160); o.y = Math.min(o.y + o.vy * dt, G - 28); o.life -= dt;
-      for (let i = 0; i < 2; i++) {
-        const q = S.p[i];
-        if (o.life > 0 && (Math.hypot(q.x - o.x, q.y - q.hr - 36 - o.y) < q.hr + 18 || Math.hypot(q.x - o.x, q.y - 22 - o.y) < 40)) { o.life = 0; apply(o.t.k, q, S.p[1 - i]); burst(o.x, o.y, o.t.c, 16); sfx(780, .15); }
+      for (const q of S.p) {
+        if (o.life > 0 && (Math.hypot(q.x - o.x, q.y - q.hr - 36 - o.y) < q.hr + 18 || Math.hypot(q.x - o.x, q.y - 22 - o.y) < 40)) { o.life = 0; apply(o.t.k, q.side); burst(o.x, o.y, o.t.c, 16); sfx(780, .15); }
       }
     }
     S.pw = S.pw.filter(o => o.life > 0);
     for (const q of S.p) { if (q.big > 0) q.big -= dt; if (q.spd > 0) q.spd -= dt; if (q.frozen > 0) q.frozen -= dt; }
     if (S.ball.giant > 0) S.ball.giant -= dt;
   }
-  function apply(k, q, o) {
-    if (k === "big") q.big = 9; else if (k === "spd") q.spd = 9; else if (k === "frz") o.frozen = 2; else if (k === "giant") S.ball.giant = 9;
+  function apply(k, side) {
+    for (const q of S.p) {
+      if (q.side === side) { if (k === "big") q.big = 9; else if (k === "spd") q.spd = 9; }
+      else if (k === "frz") q.frozen = 2;
+    }
+    if (k === "giant") S.ball.giant = 9;
   }
   function burst(x, y, c, n) { for (let i = 0; i < n; i++) S.parts.push({ x, y, vx: rnd(-200, 200), vy: rnd(-250, 50), c, t: rnd(.3, .7) }); }
 
@@ -315,10 +332,14 @@
   function step(dt) {
     if (!S || S.paused) return;
     S.tick++;
-    const [a, b] = S.p;
-    if (!a.ai) { const t = down(K1, touch[0]), t2 = down(K2, touch[0]); a.ctl = S.mode === "bot" ? { l: t.l || t2.l, r: t.r || t2.r, j: t.j || t2.j, k: t.k || t2.k } : t; }
-    else aiControl(a, 1, dt);
-    if (!b.ai) b.ctl = down(K2, touch[1]); else aiControl(b, -1, dt);
+    let h0 = null, h1 = null;
+    for (const q of S.p) {
+      if (q.ai) { aiControl(q, q.side ? -1 : 1, dt); continue; }
+      if (q.side === 0) {
+        if (!h0) { const t = down(K1, touch[0]), t2 = down(K2, touch[0]); h0 = S.mode === "bot" ? { l: t.l || t2.l, r: t.r || t2.r, j: t.j || t2.j, k: t.k || t2.k } : t; }
+        q.ctl = h0;
+      } else { if (!h1) h1 = down(K2, touch[1]); q.ctl = h1; }
+    }
     if (S.ready > 0) S.ready = Math.max(0, S.ready - dt);
     else if (!S.over && S.goalT <= 0 && !S.ot) {
       S.time -= dt;
@@ -359,7 +380,7 @@
     cx.beginPath(); cx.ellipse(W / 2, G + 30, 60, 22, 0, 0, 7); cx.stroke();
   }
   function hud() {
-    const [a, b] = S.p;
+    const a = S.p[0], b = S.p[2];
     cx.fillStyle = "rgba(15,23,42,.8)"; cx.beginPath(); cx.roundRect(W / 2 - 120, 8, 240, 56, 14); cx.fill();
     drawFlag(cx, a.flag, W / 2 - 112, 16, 30, 20); drawFlag(cx, b.flag, W / 2 + 82, 16, 30, 20);
     txt(S.score[0] + " – " + S.score[1], W / 2, 52, 34, "#fde047");

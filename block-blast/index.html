@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Block Blast | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 31rem); padding: 1.25rem; border: .2rem solid #818cf8; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; position: relative; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: min(100%, 24rem); height: auto; margin: .5rem auto; border: .2rem solid #818cf8; border-radius: .6rem; background: #0f0d33; touch-action: none; user-select: none; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #312e81; cursor: pointer; font: inherit; font-weight: bold; margin: 0 .2rem; }
+    #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🧩 Block Blast</h1>
+  <p>Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong></p>
+  <canvas id="game" width="440" height="620" aria-label="Block Blast game"></canvas>
+  <button id="new" type="button">New game</button><button id="mute" type="button">🔊 Sound on</button>
+  <p id="status" aria-live="polite">Drag a piece onto the board.</p>
+</main><script>
+(() => {
+  const cv = document.querySelector("#game"), g = cv.getContext("2d"), N = 8, CS = 50, BX = 20, BY = 20, TY = 450, SLOT = 133, TCS = 26;
+  const scoreEl = document.querySelector("#score"), bestEl = document.querySelector("#best"), statusEl = document.querySelector("#status"), muteBtn = document.querySelector("#mute");
+  const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#ec4899"];
+  const SHAPES = [
+    ["1"], ["11"], ["1", "1"], ["111"], ["1", "1", "1"], ["1111"], ["1", "1", "1", "1"], ["11111"], ["1", "1", "1", "1", "1"],
+    ["11", "11"], ["111", "111", "111"], ["11", "10"], ["11", "01"], ["10", "11"], ["01", "11"],
+    ["111", "100", "100"], ["111", "001", "001"], ["100", "100", "111"], ["001", "001", "111"],
+    ["111", "010"], ["010", "111"], ["10", "11", "10"], ["01", "11", "01"], ["110", "011"], ["011", "110"], ["01", "11", "10"], ["10", "11", "01"],
+    ["11", "11", "11"], ["111", "111"], ["101", "111"]
+  ].map(rows => rows.map(r => [...r].map(Number)));
+  const WEIGHT = s => { const n = s.flat().reduce((a, b) => a + b, 0); return n <= 2 ? 2 : n <= 4 ? 3 : n <= 5 ? 2.5 : 1.5; };
+  let board, pieces, score, best = +localStorage.getItem("blockBlastBest") || 0, streak, over, screen = "title", drag = null, pops = [], parts = [], floats = [], shake = 0, mouse = { x: 0, y: 0 }, muted = localStorage.getItem("blockBlastMute") === "1", actx;
+  bestEl.textContent = best; muteBtn.textContent = muted ? "🔇 Sound off" : "🔊 Sound on";
+
+  function tone(f, d, type = "sine", v = .08, slide = 0) {
+    if (muted) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), gn = actx.createGain(), t = actx.currentTime;
+      o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+      gn.gain.setValueAtTime(v, t); gn.gain.exponentialRampToValueAtTime(.001, t + d);
+      o.connect(gn); gn.connect(actx.destination); o.start(t); o.stop(t + d);
+    } catch (e) { }
+  }
+  const sfx = {
+    place: () => tone(300, .1, "triangle", .1, -80), bad: () => tone(120, .15, "sawtooth", .05),
+    clear: n => { for (let i = 0; i < Math.min(n + 2, 6); i++) setTimeout(() => tone(440 + i * 110, .18, "triangle", .09), i * 70); },
+    over: () => { tone(330, .3, "sawtooth", .08, -200); setTimeout(() => tone(200, .5, "sawtooth", .08, -120), 250); }
+  };
+
+  const cells = p => p.shape.flatMap((row, r) => row.map((v, c) => v ? [r, c] : null).filter(Boolean));
+  const fits = (p, r, c, b = board) => cells(p).every(([dr, dc]) => { const y = r + dr, x = c + dc; return y >= 0 && y < N && x >= 0 && x < N && !b[y][x]; });
+  const canFitAnywhere = (p, b = board) => { for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (fits(p, r, c, b)) return true; return false; };
+  function simulate(b, p, r, c) {
+    const nb = b.map(row => row.slice()); cells(p).forEach(([dr, dc]) => nb[r + dr][c + dc] = 1);
+    const rows = [], cols = [];
+    for (let i = 0; i < N; i++) { if (nb[i].every(Boolean)) rows.push(i); if (nb.every(row => row[i])) cols.push(i); }
+    rows.forEach(i => nb[i].fill(0)); cols.forEach(i => nb.forEach(row => row[i] = 0));
+    return { nb, rows, cols };
+  }
+  function solvable(b, ps) {
+    if (!ps.length) return true;
+    for (let i = 0; i < ps.length; i++) {
+      const rest = ps.filter((_, j) => j !== i);
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (fits(ps[i], r, c, b) && solvable(simulate(b, ps[i], r, c).nb, rest)) return true;
+    }
+    return false;
+  }
+  function randPiece() {
+    const total = SHAPES.reduce((a, s) => a + WEIGHT(s), 0); let x = Math.random() * total, shape = SHAPES[0];
+    for (const s of SHAPES) { x -= WEIGHT(s); if (x <= 0) { shape = s; break; } }
+    return { shape, color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+  }
+  // Fair generation: prefer a set that can all be placed in some order, else one where at least one fits.
+  function dealPieces() {
+    let fallback = null;
+    for (let i = 0; i < 60; i++) {
+      const ps = [randPiece(), randPiece(), randPiece()];
+      if (solvable(board, ps)) return ps;
+      if (!fallback && ps.some(p => canFitAnywhere(p))) fallback = ps;
+    }
+    if (fallback) return fallback;
+    const fit = SHAPES.filter(s => canFitAnywhere({ shape: s }));
+    const ps = [randPiece(), randPiece(), randPiece()];
+    if (fit.length) ps[0] = { shape: fit[Math.floor(Math.random() * fit.length)], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+    return ps;
+  }
+
+  function newGame() {
+    board = Array.from({ length: N }, () => Array(N).fill(0)); board.col = Array.from({ length: N }, () => Array(N).fill(""));
+    score = 0; streak = 0; over = false; drag = null; pops = []; parts = []; floats = [];
+    pieces = dealPieces(); screen = "play"; scoreEl.textContent = 0; statusEl.textContent = "Drag a piece onto the board.";
+  }
+  function setScore(v) { score = v; scoreEl.textContent = v; if (v > best) { best = v; bestEl.textContent = v; localStorage.setItem("blockBlastBest", v); } }
+
+  function place(slot, r, c) {
+    const p = pieces[slot];
+    if (over || !p || !fits(p, r, c)) return false;
+    cells(p).forEach(([dr, dc]) => { board[r + dr][c + dc] = 1; board.col[r + dr][c + dc] = p.color; });
+    const n = cells(p).length; let gain = n; pieces[slot] = null; sfx.place();
+    const rows = [], cols = [];
+    for (let i = 0; i < N; i++) { if (board[i].every(Boolean)) rows.push(i); if (board.every(row => row[i])) cols.push(i); }
+    const lines = rows.length + cols.length;
+    if (lines) {
+      streak++;
+      const mult = 1 + (streak - 1) * .5, base = 10 * lines * lines;
+      gain += Math.round(base * mult);
+      const clearSet = new Set();
+      rows.forEach(y => { for (let x = 0; x < N; x++) clearSet.add(y * N + x); });
+      cols.forEach(x => { for (let y = 0; y < N; y++) clearSet.add(y * N + x); });
+      clearSet.forEach(k => {
+        const y = Math.floor(k / N), x = k % N, col = board.col[y][x] || "#fff";
+        pops.push({ x, y, col, t: 0, delay: (rows.includes(y) ? x : y) * .025 });
+        for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28, s = 80 + Math.random() * 200; parts.push({ x: BX + x * CS + 25, y: BY + y * CS + 25, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life: .7 + Math.random() * .5, max: 1.2, col, sz: 3 + Math.random() * 4 }); }
+        board[y][x] = 0; board.col[y][x] = "";
+      });
+      const label = lines > 1 ? `${lines} LINES!` : "CLEAR!";
+      floats.push({ text: label + (streak > 1 ? ` x${mult.toFixed(1)}` : ""), x: 220, y: 200, t: 0, big: lines > 1 });
+      statusEl.textContent = `${lines} line${lines > 1 ? "s" : ""}! Streak ${streak} (x${mult.toFixed(1)}) +${gain}`;
+      shake = Math.min(.5, .15 + lines * .08); sfx.clear(lines + streak - 1);
+      if (board.every(row => row.every(v => !v))) { gain += 100; floats.push({ text: "PERFECT +100", x: 220, y: 250, t: 0, big: true }); }
+    } else { streak = 0; }
+    setScore(score + gain);
+    if (pieces.every(x => !x)) pieces = dealPieces();
+    if (!pieces.some(x => x && canFitAnywhere(x))) {
+      over = true; sfx.over(); statusEl.textContent = `Game over! Score: ${score}.`;
+    }
+    return true;
+  }
+
+  // Input
+  const pos = e => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * 440 / b.width, y: (e.clientY - b.top) * 620 / b.height, touch: e.pointerType === "touch" }; };
+  const LIFT = 60;
+  function dragOrigin(d) { const rows = d.p.shape.length, cols = d.p.shape[0].length, lift = d.touch ? LIFT : 30; return { x: mouse.x - cols * CS / 2, y: mouse.y - rows * CS / 2 - lift }; }
+  function dropCell(d) { const o = dragOrigin(d); return { r: Math.round((o.y - BY) / CS), c: Math.round((o.x - BX) / CS) }; }
+  cv.addEventListener("pointerdown", e => {
+    const m = pos(e); mouse = m;
+    if (screen === "title") { newGame(); return; }
+    if (over) { if (m.y > 300 && m.y < 380 && m.x > 120 && m.x < 320) newGame(); return; }
+    for (let i = 0; i < 3; i++) {
+      const p = pieces[i], x0 = 10 + i * SLOT;
+      if (p && m.x >= x0 && m.x < x0 + SLOT && m.y >= TY - 20 && m.y < TY + 150) { drag = { slot: i, p, touch: m.touch }; cv.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+    }
+  });
+  cv.addEventListener("pointermove", e => { mouse = pos(e); });
+  const end = e => {
+    if (!drag) return; mouse = pos(e); const d = drag; drag = null;
+    const { r, c } = dropCell(d);
+    if (!place(d.slot, r, c)) sfx.bad();
+  };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", () => { drag = null; });
+  document.querySelector("#new").addEventListener("click", newGame);
+  muteBtn.addEventListener("click", () => { muted = !muted; localStorage.setItem("blockBlastMute", muted ? "1" : "0"); muteBtn.textContent = muted ? "🔇 Sound off" : "🔊 Sound on"; });
+
+  // Rendering
+  function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+  function tile(x, y, s, col, alpha = 1) {
+    g.save(); g.globalAlpha = alpha;
+    g.fillStyle = col; rr(x + 1, y + 1, s - 2, s - 2, s * .18); g.fill();
+    g.fillStyle = "rgba(0,0,0,.25)"; rr(x + 1, y + s * .6, s - 2, s * .4 - 1, s * .18); g.fill();
+    g.fillStyle = "rgba(255,255,255,.45)"; rr(x + s * .12, y + s * .1, s * .76, s * .28, s * .12); g.fill();
+    g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.5; rr(x + 1.5, y + 1.5, s - 3, s - 3, s * .18); g.stroke();
+    g.restore();
+  }
+  function ghostInfo() {
+    if (!drag) return null; const { r, c } = dropCell(drag);
+    if (!fits(drag.p, r, c)) return { r, c, ok: false };
+    const sim = simulate(board, drag.p, r, c); return { r, c, ok: true, rows: sim.rows, cols: sim.cols };
+  }
+  function draw(dt) {
+    g.save();
+    if (shake > 0) { shake -= dt; g.translate((Math.random() - .5) * 8 * shake, (Math.random() - .5) * 8 * shake); }
+    g.clearRect(-10, -10, 460, 640);
+    const bg = g.createLinearGradient(0, 0, 0, 620); bg.addColorStop(0, "#1e1b4b"); bg.addColorStop(1, "#0f0d33"); g.fillStyle = bg; g.fillRect(-10, -10, 460, 640);
+    if (screen === "title") { drawTitle(); g.restore(); return; }
+    g.fillStyle = "#0b0a2a"; rr(BX - 6, BY - 6, N * CS + 12, N * CS + 12, 10); g.fill();
+    const gi = ghostInfo(), hl = new Set();
+    if (gi && gi.ok) { gi.rows.forEach(y => { for (let x = 0; x < N; x++) hl.add(y * N + x); }); gi.cols.forEach(x => { for (let y = 0; y < N; y++) hl.add(y * N + x); }); }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const px = BX + x * CS, py = BY + y * CS;
+      g.fillStyle = (x + y) % 2 ? "#1c1a52" : "#232063"; rr(px + 1, py + 1, CS - 2, CS - 2, 6); g.fill();
+      if (board[y][x]) tile(px, py, CS, board.col[y][x]);
+    }
+    if (gi && gi.ok) {
+      const mine = cells(drag.p).map(([dr, dc]) => (gi.r + dr) * N + gi.c + dc);
+      hl.forEach(k => { if (!mine.includes(k)) { const y = Math.floor(k / N), x = k % N; g.fillStyle = "rgba(255,255,255,.35)"; rr(BX + x * CS + 1, BY + y * CS + 1, CS - 2, CS - 2, 6); g.fill(); } });
+      cells(drag.p).forEach(([dr, dc]) => tile(BX + (gi.c + dc) * CS, BY + (gi.r + dr) * CS, CS, drag.p.color, .5));
+    } else if (gi) {
+      cells(drag.p).forEach(([dr, dc]) => { const y = gi.r + dr, x = gi.c + dc; if (y >= 0 && y < N && x >= 0 && x < N) { g.fillStyle = "rgba(239,68,68,.45)"; rr(BX + x * CS + 1, BY + y * CS + 1, CS - 2, CS - 2, 6); g.fill(); } });
+    }
+    pops.forEach(p => {
+      const t = p.t - p.delay; if (t < 0) { tile(BX + p.x * CS, BY + p.y * CS, CS, p.col); return; }
+      const k = t / .35, s = CS * (k < .25 ? 1 + k : Math.max(0, 1.25 * (1 - (k - .25) / .75)));
+      if (k < 1) { tile(BX + p.x * CS + (CS - s) / 2, BY + p.y * CS + (CS - s) / 2, s, p.col, 1 - k * .5); g.fillStyle = `rgba(255,255,255,${.7 * (1 - k)})`; rr(BX + p.x * CS, BY + p.y * CS, CS, CS, 8); g.fill(); }
+    });
+    for (let i = 0; i < 3; i++) {
+      const p = pieces[i], x0 = 10 + i * SLOT;
+      g.fillStyle = "rgba(255,255,255,.06)"; rr(x0 + 4, TY - 10, SLOT - 8, 140, 12); g.fill();
+      if (!p || (drag && drag.slot === i)) continue;
+      const w = p.shape[0].length * TCS, h = p.shape.length * TCS, ok = !over && canFitAnywhere(p);
+      const ox = x0 + (SLOT - w) / 2, oy = TY + (130 - 20 - h) / 2 + 5;
+      cells(p).forEach(([dr, dc]) => tile(ox + dc * TCS, oy + dr * TCS, TCS, ok ? p.color : "#64748b", ok ? 1 : .6));
+    }
+    if (drag) { const o = dragOrigin(drag); cells(drag.p).forEach(([dr, dc]) => tile(o.x + dc * CS, o.y + dr * CS, CS, drag.p.color, gi && gi.ok ? .95 : .8)); }
+    parts.forEach(p => { g.globalAlpha = Math.max(0, p.life / p.max); g.fillStyle = p.col; g.fillRect(p.x - p.sz / 2, p.y - p.sz / 2, p.sz, p.sz); }); g.globalAlpha = 1;
+    floats.forEach(f => { const a = 1 - f.t / 1.2; g.globalAlpha = Math.max(0, a); g.textAlign = "center"; g.font = `bold ${f.big ? 40 : 30}px Arial`; g.lineWidth = 6; g.strokeStyle = "#312e81"; g.strokeText(f.text, f.x, f.y - f.t * 50); g.fillStyle = "#fde68a"; g.fillText(f.text, f.x, f.y - f.t * 50); }); g.globalAlpha = 1;
+    if (streak > 1) { g.textAlign = "left"; g.font = "bold 14px Arial"; g.fillStyle = "#fde68a"; g.fillText(`Streak x${streak}`, 20, 440); }
+    if (over) {
+      g.fillStyle = "rgba(15,13,51,.82)"; g.fillRect(0, 0, 440, 620); g.textAlign = "center";
+      g.font = "bold 44px Arial"; g.fillStyle = "#fde68a"; g.fillText("Game Over", 220, 220);
+      g.font = "bold 24px Arial"; g.fillStyle = "#fff"; g.fillText(`Score ${score}`, 220, 265); g.fillText(`Best ${best}`, 220, 298);
+      g.fillStyle = "#fde68a"; rr(120, 320, 200, 56, 12); g.fill(); g.fillStyle = "#312e81"; g.fillText("Play again", 220, 357);
+    }
+    g.restore();
+  }
+  function drawTitle() {
+    g.textAlign = "center"; const t = performance.now() / 1000;
+    for (let i = 0; i < 8; i++) { const x = 40 + i * 52, y = 330 + Math.sin(t * 2 + i) * 14; tile(x - 20, y, 40, COLORS[i]); }
+    g.font = "bold 56px Arial"; g.lineWidth = 8; g.strokeStyle = "#312e81"; g.strokeText("BLOCK", 220, 140); g.strokeText("BLAST", 220, 205);
+    g.fillStyle = "#fde68a"; g.fillText("BLOCK", 220, 140); g.fillStyle = "#f472b6"; g.fillText("BLAST", 220, 205);
+    g.font = "18px Arial"; g.fillStyle = "#c7d2fe"; g.fillText("Drag pieces onto the 8x8 board.", 220, 260); g.fillText("Fill rows and columns to blast them!", 220, 285);
+    g.font = "bold 24px Arial"; g.fillStyle = "#fff"; g.fillText(`Best: ${best}`, 220, 440);
+    g.fillStyle = "#fde68a"; rr(120, 480, 200, 60, 14); g.fill(); g.fillStyle = "#312e81"; g.fillText("▶ Play", 220, 519);
+  }
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    pops.forEach(p => p.t += dt); pops = pops.filter(p => p.t - p.delay < .4);
+    parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 500 * dt; p.life -= dt; }); parts = parts.filter(p => p.life > 0);
+    floats.forEach(f => f.t += dt); floats = floats.filter(f => f.t < 1.2);
+    draw(dt); requestAnimationFrame(frame);
+  }
+  window.__bb = { newGame, place, get board() { return board; }, get pieces() { return pieces; }, get score() { return score; }, get over() { return over; }, get streak() { return streak; }, fits, simulate };
+  board = Array.from({ length: N }, () => Array(N).fill(0)); board.col = board.map(r => r.map(() => "")); pieces = [null, null, null]; streak = 0; score = 0;
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Soccer Physics | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .4rem 0; color: #fef08a; }
+    .wrap { position: relative; width: 100%; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #86efac; border-radius: .6rem; background: #7dd3fc; touch-action: none; }
+    #menu { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; background: rgb(5 46 22 / 82%); border-radius: .6rem; }
+    #menu.hidden { display: none; }
+    #menu h2 { margin: 0; color: #fef08a; font-size: 1.6rem; } #menu p { margin: .1rem 0; font-size: .9rem; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; }
+    .row { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; }
+    .pad { display: flex; justify-content: space-between; gap: .5rem; margin-top: .6rem; } .pad .grp { display: flex; gap: .35rem; } .pad button { min-width: 4rem; min-height: 3rem; touch-action: none; user-select: none; }
+    #p2pad.off { visibility: hidden; }
+    #status { min-height: 1.4rem; color: #fef08a; font-weight: bold; margin: .5rem 0 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>⚽ Soccer Physics</h1>
+  <div class="wrap"><canvas id="game" width="800" height="450" aria-label="Soccer Physics game"></canvas>
+    <div id="menu"><h2>⚽ Soccer Physics</h2><p>First to 5 goals or most after 90 seconds. Wobbly legs, wobbly rules!</p>
+      <p>P1: A/D lean, W jump-kick · P2: ←/→ lean, ↑ jump-kick</p>
+      <div class="row"><button data-mode="2p" type="button">2 Players</button></div>
+      <div class="row"><button data-mode="easy" type="button">Robot: Easy</button><button data-mode="normal" type="button">Robot: Normal</button><button data-mode="hard" type="button">Robot: Hard</button></div>
+      <p id="record"></p></div></div>
+  <div class="pad"><div class="grp" id="p1pad"><button data-k="l1" type="button">◀</button><button data-k="r1" type="button">▶</button><button data-k="j1" type="button">Kick</button></div>
+    <div class="grp" id="p2pad"><button data-k="l2" type="button">◀</button><button data-k="r2" type="button">▶</button><button data-k="j2" type="button">Kick</button></div></div>
+  <p id="status" aria-live="polite">Pick a mode to play.</p>
+</main><script>
+(() => {
+  const W = 800, H = 450, GY = 380, BAR = 255, GW = 60, BR = 16, HR = 22, LEG = 52, WIN = 5, TIME = 90;
+  const cv = document.getElementById("game"), cx = cv.getContext("2d"), menu = document.getElementById("menu"), status = document.getElementById("status"), recEl = document.getElementById("record");
+  let wins; try { wins = JSON.parse(localStorage.getItem("soccerPhysicsWins")) || {}; } catch { wins = {}; }
+  wins = Object.assign({ p1: 0, p2: 0, robot: 0, robotLost: 0 }, wins);
+  const saveWins = () => { try { localStorage.setItem("soccerPhysicsWins", JSON.stringify(wins)); } catch {} };
+  const showRec = () => { recEl.textContent = `Wins saved — Player 1: ${wins.p1} · Player 2: ${wins.p2} · You vs robot: ${wins.robot} (robot won ${wins.robotLost})`; };
+  const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const keys = {}, touch = {};
+  const DIFF = { easy: { react: .32, speed: .6, err: 60, kickCd: .7, range: 70 }, normal: { react: .15, speed: .85, err: 28, kickCd: .35, range: 85 }, hard: { react: .05, speed: 1, err: 8, kickCd: .18, range: 100 } };
+  const isRobot = m => m === "easy" || m === "normal" || m === "hard";
+  let S = { phase: "title", mode: "2p", players: [], ball: null, score: [0, 0], time: TIME, t: 0, slow: 1, confetti: [], msg: "", msgT: 0, scorer: -1, sudden: false, over: false, winner: -1 };
+
+  function mkPlayer(i) {
+    const f = i === 0 ? 1 : -1;
+    return { i, f, x: i === 0 ? 220 : W - 220, y: GY - 62, vx: 0, vy: 0, ground: true, tilt: 0, tv: 0, la: -.4, lv: 0, kick: 0, prevJ: false, bx: 0, by: 0, bvx: 0, bvy: 0, bot: null };
+  }
+  function resetBall(dir) { S.ball = { x: W / 2, y: 120, vx: dir * 60, vy: 0, r: BR, a: 0, av: 0 }; }
+  function resetPlayers() { S.players = [mkPlayer(0), mkPlayer(1)]; setBots(); S.players.forEach(footPos); }
+  function setBots() {
+    const m = S.mode, mk = d => ({ d: DIFF[d], timer: 0, lean: 0, jump: false, cd: 0, off: 0 });
+    if (isRobot(m)) S.players[1].bot = mk(m);
+    if (m.startsWith("demo-")) { const d = m.slice(5); S.players[0].bot = mk(d); S.players[1].bot = mk(d); }
+  }
+  function startMatch(mode) {
+    S.mode = mode; S.score = [0, 0]; S.time = TIME; S.sudden = false; S.over = false; S.winner = -1; S.confetti = []; S.msg = ""; S.msgT = 0; S.slow = 1;
+    resetPlayers(); resetBall(Math.random() < .5 ? 1 : -1); S.phase = "play";
+    menu.classList.add("hidden"); document.getElementById("p2pad").classList.toggle("off", mode !== "2p");
+    status.textContent = mode === "2p" ? "P1: A/D + W · P2: ←/→ + ↑" : "You: A/D (or ←/→) lean, W/↑/Space jump-kick";
+  }
+  function footPos(p) { p.bx = p.x + p.f * Math.sin(p.la) * LEG; p.by = p.y + 10 + Math.cos(p.la) * LEG; }
+
+  function input(p) {
+    let lean = 0, jump = false;
+    if (p.bot) { lean = p.bot.lean; jump = p.bot.jump; }
+    else if (p.i === 0) {
+      lean = (keys.KeyD || touch.r1 ? 1 : 0) - (keys.KeyA || touch.l1 ? 1 : 0); jump = !!(keys.KeyW || touch.j1);
+      if (S.mode !== "2p") { lean += (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0); jump = jump || !!(keys.ArrowUp || keys.Space); lean = clamp(lean, -1, 1); }
+    } else { lean = (keys.ArrowRight || touch.r2 ? 1 : 0) - (keys.ArrowLeft || touch.l2 ? 1 : 0); jump = !!(keys.ArrowUp || touch.j2); }
+    return { lean, jump };
+  }
+
+  function think(p, dt) {
+    const B = p.bot, d = B.d; B.timer -= dt; B.cd -= dt;
+    if (B.timer > 0) return;
+    B.timer = d.react * rnd(.7, 1.3);
+    const att = p.f, ownGoalX = p.f === 1 ? 0 : W;
+    const bx = S.ball.x + S.ball.vx * .25;
+    B.off = rnd(-d.err, d.err);
+    const behind = (bx - p.x) * att < 0;
+    let tx = behind ? bx - att * 70 + B.off * .3 : bx - att * 40 + B.off;
+    if (behind && Math.abs(bx - ownGoalX) < 160) tx = bx + att * 50;
+    if (S.ball.vx * att < -120 && Math.abs(S.ball.x - ownGoalX) < 330 && !behind) tx = ownGoalX + att * 90;
+    const dx = tx - p.x;
+    B.lean = Math.abs(dx) < 10 ? 0 : Math.sign(dx);
+    if (Math.random() > d.speed + .15) B.lean = 0;
+    const rx = (S.ball.x - p.x) * att, ry = S.ball.y - p.y;
+    B.jump = false;
+    if (B.cd <= 0 && rx > -20 && rx < d.range && ry > -140 && ry < 120 && Math.random() < .35 + d.speed * .6) { B.jump = true; B.cd = d.kickCd; B.timer = .08; }
+  }
+
+  function circleHit(b, cxp, cyp, r, vx, vy, bounce, push) {
+    const dx = b.x - cxp, dy = b.y - cyp, dist = Math.hypot(dx, dy), min = b.r + r;
+    if (dist >= min || dist === 0) return;
+    const nx = dx / dist, ny = dy / dist;
+    b.x = cxp + nx * min; b.y = cyp + ny * min;
+    const vn = (b.vx - vx) * nx + (b.vy - vy) * ny;
+    if (vn < 0) {
+      const j = -(1 + bounce) * vn;
+      b.vx += nx * j + rnd(-push, push); b.vy += ny * j + rnd(-push, push);
+      b.av += (nx * vy - ny * vx) * .002 + rnd(-1, 1);
+    }
+  }
+  function rectHit(b, x0, y0, x1, y1, bounce) {
+    const px = clamp(b.x, x0, x1), py = clamp(b.y, y0, y1), dx = b.x - px, dy = b.y - py, dist = Math.hypot(dx, dy);
+    if (dist >= b.r) return;
+    const nx = dist === 0 ? 0 : dx / dist, ny = dist === 0 ? -1 : dy / dist;
+    b.x = px + nx * b.r; b.y = py + ny * b.r;
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn < 0) { b.vx -= (1 + bounce) * vn * nx; b.vy -= (1 + bounce) * vn * ny; }
+  }
+
+  function stepPlayer(p, dt) {
+    if (p.bot) think(p, dt);
+    const inp = input(p);
+    p.vx += (inp.lean * 290 - p.vx) * Math.min(1, (p.ground ? 7 : 2.5) * dt);
+    p.vy += 1900 * dt;
+    if (inp.jump && !p.prevJ) {
+      if (p.ground) { p.vy = -760; p.ground = false; }
+      p.lv = 26; p.kick = .3; p.tv += -p.f * rnd(1, 4);
+    }
+    p.prevJ = inp.jump;
+    p.kick = Math.max(0, p.kick - dt);
+    const rest = p.kick > 0 ? 1.7 : -.5 + inp.lean * .25 * p.f + Math.sin(S.t * 3 + p.i) * .12;
+    p.lv += ((rest - p.la) * 140 - p.lv * 7) * dt;
+    p.la = clamp(p.la + p.lv * dt, -1.2, 2.1);
+    if (p.la >= 2.1 || p.la <= -1.2) p.lv *= -.3;
+    p.tv += (-p.tilt * 60 - p.tv * 4 + (p.vx / 290) * 6 * (p.ground ? 1 : .5)) * dt;
+    if (Math.random() < dt * 1.2) p.tv += rnd(-5, 5);
+    p.tilt = clamp(p.tilt + p.tv * dt, -1.1, 1.1);
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    const floor = GY - 62;
+    if (p.y >= floor) { p.y = floor; if (p.vy > 200) p.tv += rnd(-4, 4); p.vy = 0; p.ground = true; } else p.ground = false;
+    p.x = clamp(p.x, 28, W - 28);
+    const ox = p.bx, oy = p.by; footPos(p);
+    p.bvx = (p.bx - ox) / dt; p.bvy = (p.by - oy) / dt;
+    if (!isFinite(p.bvx) || !isFinite(p.bvy) || Math.abs(p.bvx) > 3000 || Math.abs(p.bvy) > 3000) { p.bvx = 0; p.bvy = 0; }
+  }
+
+  function confetti(n, spreadX, life) {
+    for (let i = 0; i < n; i++) S.confetti.push({ x: W / 2 + rnd(-spreadX, spreadX), y: rnd(-60, 60), vx: rnd(-80, 80), vy: rnd(40, 200), c: `hsl(${Math.floor(rnd(0, 360))} 90% 60%)`, r: rnd(0, 6), s: rnd(4, 9), life });
+  }
+  function goal(side) {
+    S.score[side]++; S.phase = "goal"; S.goalT = 2.4; S.slow = .3; S.scorer = side;
+    S.msg = "GOAL! SLOW-MO REPLAY"; S.msgT = 2.4; confetti(90, 300, 3.5);
+  }
+  function endMatch(winner) {
+    S.phase = "over"; S.over = true; S.winner = winner;
+    const k = S.mode === "2p" ? ["p1", "p2"] : isRobot(S.mode) ? ["robot", "robotLost"] : null;
+    if (k) { wins[k[winner]]++; saveWins(); }
+    confetti(160, 400, 6);
+    S.msg = winner === 0 ? (S.mode === "2p" ? "Player 1 wins!" : isRobot(S.mode) ? "You win!" : "Left bot wins!") : (S.mode === "2p" ? "Player 2 wins!" : isRobot(S.mode) ? "The robot wins!" : "Right bot wins!");
+    status.textContent = `${S.msg} ${S.score[0]}–${S.score[1]}`; S.msgT = 99;
+    showRec(); S.endT = 3;
+  }
+
+  function step(rdt) {
+    const dt = rdt * S.slow;
+    S.t += dt;
+    for (const c of S.confetti) { c.x += c.vx * dt; c.y += c.vy * dt; c.vy += 120 * dt; c.r += dt * 6; c.life -= rdt; }
+    S.confetti = S.confetti.filter(c => c.life > 0);
+    if (S.msgT > 0 && S.phase !== "over") S.msgT -= rdt;
+    if (S.phase === "over") { S.endT -= rdt; if (S.endT <= 0) menu.classList.remove("hidden"); return; }
+    if (S.phase !== "play" && S.phase !== "goal") return;
+    if (S.phase === "goal") {
+      S.goalT -= rdt;
+      if (S.goalT <= 0) {
+        S.slow = 1;
+        if (S.score[S.scorer] >= WIN || S.sudden) { endMatch(S.score[0] === S.score[1] ? (Math.random() < .5 ? 0 : 1) : S.score[0] > S.score[1] ? 0 : 1); return; }
+        resetPlayers(); resetBall(S.scorer === 0 ? -1 : 1); S.phase = "play"; return;
+      }
+    } else {
+      S.time -= rdt;
+      if (S.time <= 0) {
+        S.time = 0;
+        if (S.score[0] !== S.score[1]) { endMatch(S.score[0] > S.score[1] ? 0 : 1); return; }
+        if (!S.sudden) { S.sudden = true; S.msg = "Sudden death! Next goal wins"; S.msgT = 3; }
+      }
+    }
+    const SUB = 3, h = dt / SUB;
+    for (let k = 0; k < SUB; k++) {
+      for (const p of S.players) stepPlayer(p, h);
+      const [a, c] = S.players, dx = c.x - a.x;
+      if (Math.abs(dx) < 46 && Math.abs(c.y - a.y) < 60) { const push = (46 - Math.abs(dx)) / 2 * Math.sign(dx || 1); a.x -= push; c.x += push; a.vx -= push * 4; c.vx += push * 4; }
+      const b = S.ball;
+      b.vy += 1300 * h; b.vx *= 1 - .12 * h; b.vy *= 1 - .05 * h;
+      b.x += b.vx * h; b.y += b.vy * h; b.a += b.av * h; b.av *= 1 - .3 * h;
+      if (b.y > GY - b.r) { b.y = GY - b.r; if (b.vy > 0) b.vy *= -.72; b.vx *= 1 - 3.6 * h; if (Math.abs(b.vy) < 25) b.vy = 0; b.av += b.vx * .003; }
+      if (b.y < b.r) { b.y = b.r; if (b.vy < 0) b.vy *= -.8; }
+      rectHit(b, -60, BAR - 6, GW, BAR, .6); rectHit(b, W - GW, BAR - 6, W + 60, BAR, .6);
+      if (b.y < BAR) { if (b.x < b.r) { b.x = b.r; b.vx *= -.8; } if (b.x > W - b.r) { b.x = W - b.r; b.vx *= -.8; } }
+      else { if (b.x < -60 + b.r) { b.x = -60 + b.r; b.vx *= -.4; } if (b.x > W + 60 - b.r) { b.x = W + 60 - b.r; b.vx *= -.4; } }
+      for (const p of S.players) {
+        circleHit(b, p.x + Math.sin(p.tilt) * 4, p.y - 14 - Math.cos(p.tilt) * 4, HR, p.vx, p.vy, .75, 12);
+        circleHit(b, p.bx, p.by, 12, p.bvx * 1.15, p.bvy * 1.15, .9, 25);
+      }
+      const sp = Math.hypot(b.vx, b.vy); if (sp > 1500) { b.vx *= 1500 / sp; b.vy *= 1500 / sp; }
+      if (S.phase === "play" && b.y > BAR) {
+        if (b.x < -b.r * .2) { goal(1); break; }
+        if (b.x > W + b.r * .2) { goal(0); break; }
+      }
+    }
+  }
+
+  const COL = ["#ef4444", "#3b82f6"];
+  function drawPlayer(p) {
+    const c = COL[p.i], f = p.f;
+    cx.save(); cx.lineCap = "round";
+    const hipx = p.x, hipy = p.y + 12;
+    cx.strokeStyle = "#1f2937"; cx.lineWidth = 9;
+    const footy = Math.min(GY, hipy + 50), sway = Math.sin(S.t * 5 + p.i) * 3 * (p.ground ? Math.abs(p.vx) / 290 : 1);
+    cx.beginPath(); cx.moveTo(hipx, hipy); cx.lineTo(hipx - f * 10 + sway + (p.ground ? 0 : -f * 8), footy); cx.stroke();
+    cx.strokeStyle = "#111827"; cx.lineWidth = 10; cx.beginPath(); cx.moveTo(hipx, hipy); cx.lineTo(p.bx, p.by); cx.stroke();
+    cx.fillStyle = "#fde047"; cx.beginPath(); cx.ellipse(p.bx + f * 5, p.by + 2, 15, 9, p.la * f * .5, 0, 7); cx.fill();
+    cx.strokeStyle = "#a16207"; cx.lineWidth = 2; cx.stroke();
+    cx.translate(p.x, p.y + 12); cx.rotate(p.tilt);
+    cx.fillStyle = c; cx.beginPath(); cx.roundRect(-14, -34, 28, 40, 9); cx.fill();
+    cx.fillStyle = "#fcd9b6"; cx.beginPath(); cx.arc(0, -44, 17, 0, 7); cx.fill();
+    cx.fillStyle = c; cx.beginPath(); cx.arc(0, -50, 17, Math.PI, 0); cx.fill();
+    cx.fillStyle = "#111"; cx.beginPath(); cx.arc(f * 7, -44, 2.6, 0, 7); cx.fill();
+    cx.strokeStyle = "#111"; cx.lineWidth = 2; cx.beginPath(); cx.arc(f * 5, -38, 5, .2, 2.9); cx.stroke();
+    cx.strokeStyle = "#fcd9b6"; cx.lineWidth = 6; const sw = Math.sin(S.t * 6 + p.i * 2) * 8 + p.tv * 3;
+    cx.beginPath(); cx.moveTo(-12, -26); cx.lineTo(-24, -10 + sw); cx.moveTo(12, -26); cx.lineTo(24, -10 - sw); cx.stroke();
+    cx.restore();
+  }
+  function drawGoal(left) {
+    const x0 = left ? 0 : W - GW;
+    cx.fillStyle = "rgb(255 255 255 / 25%)"; cx.fillRect(x0, BAR, GW, GY - BAR);
+    cx.strokeStyle = "#fff"; cx.lineWidth = 1;
+    for (let x = 0; x <= GW; x += 10) { cx.beginPath(); cx.moveTo(x0 + x, BAR); cx.lineTo(x0 + x, GY); cx.stroke(); }
+    for (let y = BAR; y <= GY; y += 12) { cx.beginPath(); cx.moveTo(x0, y); cx.lineTo(x0 + GW, y); cx.stroke(); }
+    cx.fillStyle = "#fff"; cx.fillRect(x0, BAR - 6, GW, 6); cx.fillRect(left ? GW - 5 : W - GW, BAR - 6, 5, GY - BAR + 6);
+  }
+  function draw() {
+    const g = cx.createLinearGradient(0, 0, 0, GY); g.addColorStop(0, "#38bdf8"); g.addColorStop(1, "#bae6fd");
+    cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+    cx.fillStyle = "#e0f2fe"; for (let i = 0; i < 3; i++) { const x = (i * 300 + S.t * 8) % (W + 200) - 100; cx.beginPath(); cx.ellipse(x, 70 + i * 30, 60, 18, 0, 0, 7); cx.fill(); }
+    cx.fillStyle = "#16a34a"; cx.fillRect(0, GY, W, H - GY);
+    cx.fillStyle = "#15803d"; for (let i = 0; i < 8; i++) cx.fillRect(i * 100, GY, 50, H - GY);
+    drawGoal(true); drawGoal(false);
+    const b = S.ball;
+    if (b) {
+      cx.fillStyle = "rgb(0 0 0 / 22%)"; cx.beginPath(); cx.ellipse(b.x, GY + 6, b.r * (1 - Math.min(.5, Math.max(0, GY - b.y) / 600)), 4, 0, 0, 7); cx.fill();
+      cx.save(); cx.translate(b.x, b.y); cx.rotate(b.a); cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(0, 0, b.r, 0, 7); cx.fill();
+      cx.fillStyle = "#111"; cx.beginPath(); for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 - Math.PI / 2; cx.lineTo(Math.cos(a) * 8, Math.sin(a) * 8); } cx.fill();
+      cx.beginPath(); cx.arc(0, 0, b.r, 0, 7); cx.strokeStyle = "#111"; cx.lineWidth = 2; cx.stroke(); cx.restore();
+    }
+    S.players.forEach(drawPlayer);
+    for (const c of S.confetti) { cx.save(); cx.translate(c.x, c.y); cx.rotate(c.r); cx.fillStyle = c.c; cx.fillRect(-c.s / 2, -c.s / 4, c.s, c.s / 2); cx.restore(); }
+    cx.fillStyle = "rgb(0 0 0 / 45%)"; cx.beginPath(); cx.roundRect(W / 2 - 110, 8, 220, 66, 10); cx.fill();
+    cx.textAlign = "center"; cx.fillStyle = "#fff"; cx.font = "bold 28px Arial"; cx.fillText(`${S.score[0]} : ${S.score[1]}`, W / 2, 38);
+    cx.font = "bold 16px Arial"; cx.fillStyle = "#fef08a"; cx.fillText(S.sudden ? "SUDDEN DEATH" : `${Math.ceil(S.time)}s`, W / 2, 64);
+    const demo = S.mode.startsWith("demo");
+    cx.font = "bold 14px Arial"; cx.textAlign = "left"; cx.fillStyle = COL[0]; cx.fillText(S.mode === "2p" ? "P1" : demo ? "BOT" : "YOU", 14, 24);
+    cx.textAlign = "right"; cx.fillStyle = COL[1]; cx.fillText(S.mode === "2p" ? "P2" : demo ? "BOT" : "ROBOT", W - 14, 24);
+    if (S.msgT > 0 && S.msg) { cx.textAlign = "center"; cx.font = "bold 44px Arial"; cx.lineWidth = 6; cx.strokeStyle = "#14532d"; cx.strokeText(S.msg, W / 2, 190); cx.fillStyle = "#fef08a"; cx.fillText(S.msg, W / 2, 190); }
+  }
+
+  let last = 0, acc = 0;
+  function frame(ts) {
+    const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; acc += dt;
+    while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
+    draw(); requestAnimationFrame(frame);
+  }
+  addEventListener("keydown", e => { if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault(); keys[e.code] = true; });
+  addEventListener("keyup", e => { keys[e.code] = false; });
+  addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+  document.querySelectorAll("[data-k]").forEach(btn => { const k = btn.dataset.k; btn.addEventListener("pointerdown", e => { e.preventDefault(); touch[k] = true; }); ["pointerup", "pointerleave", "pointercancel"].forEach(n => btn.addEventListener(n, () => { touch[k] = false; })); });
+  document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => startMatch(b.dataset.mode)));
+  showRec(); resetPlayers(); resetBall(1);
+  requestAnimationFrame(frame);
+  window.SoccerPhysics = { startMatch, step, state: () => S, draw };
+})();
+</script><script src="../ads.js"></script></body></html>

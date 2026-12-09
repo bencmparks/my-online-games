@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fish Eater | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #082f49; color: #e0f2fe; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #082f49, #0c4a6e); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #38bdf8; border-radius: 1.25rem; background: rgb(8 47 73 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: 100%; height: auto; margin: .8rem auto; border: .2rem solid #38bdf8; border-radius: .6rem; background: #0369a1; touch-action: none; cursor: crosshair; }
+    button { padding: .65rem 1.2rem; border: 0; border-radius: .5rem; background: #fde68a; color: #082f49; cursor: pointer; font: inherit; font-weight: bold; }
+    #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; margin: .3rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🐟 Fish Eater</h1>
+  <p>Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong></p>
+  <canvas id="game" width="800" height="520" aria-label="Fish Eater game"></canvas>
+  <button id="dash" type="button">⚡ Dash (touch)</button>
+  <p id="status" aria-live="polite">Mouse / touch or WASD / arrows to swim · Space or click to dash.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 800, H = 520, WORLD_W = 4400, WORLD_H = 3200;
+  const cv = document.getElementById("game"), c = cv.getContext("2d");
+  const scoreEl = document.getElementById("score"), bestEl = document.getElementById("best"), statusEl = document.getElementById("status");
+  const saved = (window.GameProfiles ? GameProfiles.getGame("fish-eater", { bestScore: 0 }) : { bestScore: +localStorage.getItem("fish-eater-best") || 0 });
+  function saveBest() { if (window.GameProfiles) GameProfiles.saveGame("fish-eater", saved); else localStorage.setItem("fish-eater-best", saved.bestScore); }
+  bestEl.textContent = saved.bestScore;
+
+  const STAGES = [
+    { name: "Minnow", min: 0, body: "#fb923c", fin: "#fdba74", belly: "#fed7aa", len: 1.0 },
+    { name: "Trout", min: 24, body: "#2dd4bf", fin: "#5eead4", belly: "#ccfbf1", len: 1.15 },
+    { name: "Barracuda", min: 40, body: "#60a5fa", fin: "#93c5fd", belly: "#e0f2fe", len: 1.5 },
+    { name: "Shark", min: 62, body: "#94a3b8", fin: "#64748b", belly: "#f1f5f9", len: 1.6 },
+    { name: "Megalodon", min: 95, body: "#334155", fin: "#1e293b", belly: "#94a3b8", len: 1.75 }
+  ];
+  const stageOf = r => { let s = 0; STAGES.forEach((st, i) => { if (r >= st.min) s = i; }); return s; };
+  const PAL = ["#f87171", "#facc15", "#a78bfa", "#4ade80", "#f472b6", "#38bdf8", "#fb923c", "#c084fc"];
+  const rand = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  let state = "title", p, fish, hazards, orbs, bubbles, parts, texts, score, combo, comboT, cam, time, shake, mouse, keys = {}, dashHeld = false, newStage = 0;
+  mouse = { x: W / 2, y: H / 2, active: false };
+  const input = { auto: null }; // test/bot override {x,y,dash}
+
+  function reset() {
+    p = { x: WORLD_W / 2, y: WORLD_H / 2, vx: 0, vy: 0, r: 14, ang: 0, hp: 3, inv: 0, stamina: 100, dashing: 0, speedT: 0, magT: 0, shieldT: 0, eaten: 0, bite: 0, stun: 0 };
+    fish = []; hazards = []; orbs = []; bubbles = []; parts = []; texts = [];
+    score = 0; combo = 0; comboT = 0; time = 0; shake = 0; newStage = 0;
+    cam = { x: p.x, y: p.y, z: 1.3 };
+    for (let i = 0; i < 70; i++) spawnFish(true);
+    for (let i = 0; i < 26; i++) spawnHazard(true);
+    for (let i = 0; i < 8; i++) spawnOrb(true);
+    for (let i = 0; i < 60; i++) bubbles.push({ x: rand(0, WORLD_W), y: rand(0, WORLD_H), r: rand(2, 6), s: rand(15, 40) });
+    scoreEl.textContent = 0;
+  }
+  function spawnPos(anywhere) {
+    for (let t = 0; t < 12; t++) {
+      let x, y;
+      if (anywhere) { x = rand(80, WORLD_W - 80); y = rand(80, WORLD_H - 80); }
+      else { const a = rand(0, 6.283), d = rand(560, 1100) / cam.z * 0.8 + 300; x = p.x + Math.cos(a) * d; y = p.y + Math.sin(a) * d; }
+      if (x < 40 || y < 40 || x > WORLD_W - 40 || y > WORLD_H - 40) continue;
+      if (Math.hypot(x - p.x, y - p.y) < 350) continue;
+      return { x, y };
+    }
+    return null;
+  }
+  function spawnFish(anywhere) {
+    const pos = spawnPos(anywhere); if (!pos) return;
+    const roll = Math.random(); let f;
+    if (roll < 0.62) f = rand(0.4, 0.85); else if (roll < 0.82) f = rand(0.9, 1.2); else f = rand(1.3, 2.4);
+    const r = clamp(p.r * f, 8, 240);
+    const col = PAL[Math.floor(Math.random() * PAL.length)];
+    fish.push({ x: pos.x, y: pos.y, r, ang: rand(0, 6.283), turn: rand(1, 4), col, speed: 55 + 30 / Math.sqrt(r / 10) + rand(-10, 10) });
+  }
+  function spawnHazard(anywhere) {
+    const pos = spawnPos(anywhere); if (!pos) return;
+    if (Math.random() < 0.5) hazards.push({ type: "mine", x: pos.x, y: pos.y, r: rand(18, 26), ph: rand(0, 6) });
+    else hazards.push({ type: "jelly", x: pos.x, y: pos.y, r: rand(20, 36), ph: rand(0, 6), vx: rand(-14, 14), vy: rand(-14, 14) });
+  }
+  function spawnOrb(anywhere) {
+    const pos = spawnPos(anywhere); if (!pos) return;
+    orbs.push({ x: pos.x, y: pos.y, type: ["speed", "magnet", "shield"][Math.floor(Math.random() * 3)], ph: rand(0, 6) });
+  }
+
+  function addText(x, y, s, col) { texts.push({ x, y, s, col, t: 1 }); }
+  function burst(x, y, n, col, sp) { for (let i = 0; i < n; i++) { const a = rand(0, 6.283), v = rand(20, sp); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: rand(.4, .9), col, r: rand(2, 5) }); } }
+
+  function eat(f) {
+    comboT = 2.6; combo++;
+    const mult = Math.min(5, 1 + Math.floor(combo / 3) * 0.5);
+    const pts = Math.round(f.r * 2 * mult);
+    score += pts; scoreEl.textContent = score;
+    const before = stageOf(p.r);
+    p.r += Math.max(0.5, f.r * (0.13 + 0.05 / (1 + p.r / 30)));
+    p.eaten++; p.bite = 0.25;
+    p.stamina = Math.min(100, p.stamina + 8);
+    burst(f.x, f.y, 10, f.col, 140);
+    addText(f.x, f.y - f.r, "+" + pts + (mult > 1 ? " x" + mult.toFixed(1) : ""), "#fde68a");
+    const after = stageOf(p.r);
+    if (after > before) { newStage = 3; statusEl.textContent = "You grew into a " + STAGES[after].name + "!"; burst(p.x, p.y, 40, "#fde68a", 260); shake = 0.4; }
+  }
+  function hurt(dx, dy) {
+    if (p.inv > 0) return;
+    if (p.shieldT > 0) { p.shieldT = 0; p.inv = 1; burst(p.x, p.y, 20, "#7dd3fc", 200); addText(p.x, p.y - 30, "Shield!", "#7dd3fc"); return; }
+    p.hp--; p.inv = 1.6; combo = 0; shake = 0.35;
+    const d = Math.hypot(dx, dy) || 1; p.vx = dx / d * 380; p.vy = dy / d * 380;
+    burst(p.x, p.y, 16, "#ef4444", 200);
+    if (p.hp <= 0) gameOver();
+  }
+  function gameOver() {
+    state = "over";
+    if (score > saved.bestScore) { saved.bestScore = score; bestEl.textContent = score; saveBest(); }
+    statusEl.textContent = "Game over! Score " + score + " as a " + STAGES[stageOf(p.r)].name + ".";
+  }
+
+  function update(dt) {
+    time += dt;
+    let tx = 0, ty = 0, wantDash = dashHeld || !!keys[" "];
+    const kx = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0), ky = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
+    if (input.auto) { tx = input.auto.x - p.x; ty = input.auto.y - p.y; wantDash = !!input.auto.dash; }
+    else if (kx || ky) { tx = kx; ty = ky; }
+    else if (mouse.active) { tx = (mouse.x - W / 2) / cam.z; ty = (mouse.y - H / 2) / cam.z; }
+    const td = Math.hypot(tx, ty);
+    const stg = stageOf(p.r);
+    let max = 230 - Math.min(70, p.r * 0.5) + stg * 8;
+    if (p.speedT > 0) max *= 1.35;
+    const dashing = wantDash && p.stamina > 4 && td > 4 && p.stun <= 0;
+    if (dashing) { max *= 1.8; p.stamina = Math.max(0, p.stamina - 38 * dt); } else p.stamina = Math.min(100, p.stamina + 14 * dt);
+    p.dashing = dashing ? 1 : 0;
+    if (td > 4 && p.stun <= 0) {
+      const want = Math.min(1, td / 60) * max;
+      p.vx += (tx / td * want - p.vx) * Math.min(1, dt * 4);
+      p.vy += (ty / td * want - p.vy) * Math.min(1, dt * 4);
+      p.ang = Math.atan2(p.vy, p.vx);
+    } else { p.vx *= 1 - Math.min(1, dt * 2); p.vy *= 1 - Math.min(1, dt * 2); }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.x = clamp(p.x, p.r, WORLD_W - p.r); p.y = clamp(p.y, p.r, WORLD_H - p.r);
+    p.inv = Math.max(0, p.inv - dt); p.speedT = Math.max(0, p.speedT - dt); p.magT = Math.max(0, p.magT - dt); p.shieldT = Math.max(0, p.shieldT - dt);
+    p.bite = Math.max(0, p.bite - dt); p.stun = Math.max(0, p.stun - dt);
+    if (comboT > 0) { comboT -= dt; if (comboT <= 0) combo = 0; }
+    newStage = Math.max(0, newStage - dt); shake = Math.max(0, shake - dt);
+
+    const reach = p.r * 1.05;
+    for (let i = fish.length - 1; i >= 0; i--) {
+      const f = fish[i], dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy) || 1;
+      const edible = f.r < p.r * 0.88, danger = f.r > p.r * 1.12;
+      const chase = danger && d < 420 + f.r * 2, flee = edible && d < 300 + p.r * 2;
+      let wantA = f.ang;
+      if (chase) wantA = Math.atan2(dy, dx);
+      else if (flee) wantA = Math.atan2(-dy, -dx);
+      else { f.ang += Math.sin(time * f.turn + i) * dt * 0.8; wantA = f.ang; }
+      let da = wantA - f.ang; da = Math.atan2(Math.sin(da), Math.cos(da)); f.ang += da * Math.min(1, dt * 4);
+      const sp = chase ? Math.max(f.speed, 105 + 20 / Math.sqrt(f.r / 20)) : f.speed * (flee ? 1.5 : 1);
+      f.x += Math.cos(f.ang) * sp * dt; f.y += Math.sin(f.ang) * sp * dt;
+      if (f.x < f.r || f.x > WORLD_W - f.r) { f.ang = Math.PI - f.ang; f.x = clamp(f.x, f.r, WORLD_W - f.r); }
+      if (f.y < f.r || f.y > WORLD_H - f.r) { f.ang = -f.ang; f.y = clamp(f.y, f.r, WORLD_H - f.r); }
+      if (p.magT > 0 && edible && d < 280 + p.r * 2) { f.x += dx / d * 260 * dt; f.y += dy / d * 260 * dt; }
+      if (d > 2600) { fish.splice(i, 1); continue; }
+      const hit = d < p.r * 0.95 + f.r * 0.8;
+      if (hit && edible && d < reach + f.r * 0.5) { fish.splice(i, 1); eat(f); }
+      else if (hit && danger) { hurt(dx, dy); f.ang = Math.atan2(-dy, -dx); }
+    }
+    while (fish.length < 70) { const n = fish.length; spawnFish(false); if (fish.length === n) break; }
+
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const h = hazards[i], dx = p.x - h.x, dy = p.y - h.y, d = Math.hypot(dx, dy);
+      if (h.type === "jelly") {
+        h.x += (h.vx + Math.sin(time * 1.5 + h.ph) * 20) * dt; h.y += (h.vy + Math.cos(time * 1.2 + h.ph) * 20) * dt;
+        h.x = clamp(h.x, 30, WORLD_W - 30); h.y = clamp(h.y, 30, WORLD_H - 30);
+        if (d < p.r * 0.85 + h.r * 0.8 && p.inv <= 0) { hurt(dx, dy); if (p.hp > 0) p.stun = 0.5; }
+      } else if (d < p.r * 0.85 + h.r && p.inv <= 0) {
+        burst(h.x, h.y, 30, "#fbbf24", 300); hazards.splice(i, 1); hurt(dx, dy); shake = 0.5; continue;
+      }
+      if (d > 2800) hazards.splice(i, 1);
+    }
+    while (hazards.length < 26) { const n = hazards.length; spawnHazard(false); if (hazards.length === n) break; }
+
+    for (let i = orbs.length - 1; i >= 0; i--) {
+      const o = orbs[i], d = Math.hypot(p.x - o.x, p.y - o.y);
+      if (d < p.r + 22) {
+        orbs.splice(i, 1);
+        if (o.type === "speed") p.speedT = 8; else if (o.type === "magnet") p.magT = 8; else p.shieldT = 12;
+        p.stamina = 100; burst(o.x, o.y, 18, "#fff", 200); addText(o.x, o.y - 20, o.type.toUpperCase() + "!", "#fff");
+      } else if (d > 3000) orbs.splice(i, 1);
+    }
+    while (orbs.length < 8) { const n = orbs.length; spawnOrb(false); if (orbs.length === n) break; }
+
+    bubbles.forEach(b => { b.y -= b.s * dt; if (b.y < -10) { b.y = WORLD_H + 10; b.x = rand(0, WORLD_W); } });
+    if (dashing && Math.random() < 0.6) bubbles.push({ x: p.x - Math.cos(p.ang) * p.r, y: p.y - Math.sin(p.ang) * p.r, r: rand(2, 4), s: 30, life: 1 });
+    for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].life !== undefined && (bubbles[i].life -= dt) <= 0) bubbles.splice(i, 1);
+    for (let i = parts.length - 1; i >= 0; i--) { const q = parts[i]; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= .95; q.vy *= .95; if ((q.t -= dt) <= 0) parts.splice(i, 1); }
+    for (let i = texts.length - 1; i >= 0; i--) { texts[i].y -= 30 * dt; if ((texts[i].t -= dt) <= 0) texts.splice(i, 1); }
+
+    const tz = 1.35 * Math.pow(14 / p.r, 0.6);
+    cam.z += (tz - cam.z) * Math.min(1, dt * 2);
+    cam.x += (p.x - cam.x) * Math.min(1, dt * 6); cam.y += (p.y - cam.y) * Math.min(1, dt * 6);
+  }
+
+  function drawFish(x, y, r, ang, o) {
+    const L = r * (o.len || 1.2), Hh = r * (o.len > 1.4 ? 0.62 : 0.78);
+    c.save(); c.translate(x, y); c.rotate(ang);
+    if (Math.cos(ang) < 0) c.scale(1, -1);
+    const sw = Math.sin(o.ph || 0) * r * 0.25;
+    c.fillStyle = o.fin;
+    c.beginPath(); c.moveTo(-L * 0.7, 0); c.lineTo(-L * 1.25, -Hh * 0.85 + sw); c.lineTo(-L * 1.05, sw * 0.5); c.lineTo(-L * 1.25, Hh * 0.85 + sw); c.closePath(); c.fill();
+    c.beginPath();
+    if (o.shark) { c.moveTo(-L * 0.1, -Hh * 0.8); c.lineTo(-L * 0.45, -Hh * 1.7); c.lineTo(-L * 0.55, -Hh * 0.75); }
+    else { c.moveTo(-L * 0.4, -Hh * 0.8); c.quadraticCurveTo(-L * 0.1, -Hh * 1.5, L * 0.2, -Hh * 0.8); }
+    c.closePath(); c.fill();
+    c.beginPath(); c.ellipse(-L * 0.1, Hh * 0.85, L * 0.3, Hh * 0.2, -0.5, 0, 6.283); c.fill();
+    c.fillStyle = o.body; c.beginPath(); c.ellipse(0, 0, L, Hh, 0, 0, 6.283); c.fill();
+    c.fillStyle = o.belly; c.beginPath(); c.ellipse(L * 0.05, Hh * 0.35, L * 0.8, Hh * 0.55, 0, 0, Math.PI); c.fill();
+    c.fillStyle = o.body; c.beginPath(); c.ellipse(L * 0.05, Hh * 0.2, L * 0.85, Hh * 0.3, 0, 0, Math.PI); c.fill();
+    if (o.stripe) { c.strokeStyle = o.fin; c.lineWidth = Math.max(1, r * 0.1); for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(i * L * 0.3, -Hh * 0.8); c.lineTo(i * L * 0.3 - L * 0.08, Hh * 0.6); c.stroke(); } }
+    c.fillStyle = o.fin; c.beginPath(); c.ellipse(L * 0.1, Hh * 0.15, L * 0.28, Hh * 0.18, 0.6 + sw * 0.01, 0, 6.283); c.fill();
+    if (o.mouth > 0 || o.teeth) {
+      c.fillStyle = "#7f1d1d"; c.beginPath(); c.moveTo(L * 0.98, 0); c.lineTo(L * 0.55, Hh * 0.12 + (o.mouth || 0) * Hh * 0.5); c.lineTo(L * 0.55, -Hh * 0.05); c.closePath(); c.fill();
+      c.fillStyle = "#fff"; for (let i = 0; i < 4; i++) { const tx = L * (0.62 + i * 0.09); c.beginPath(); c.moveTo(tx, -Hh * 0.03); c.lineTo(tx + r * 0.05, Hh * 0.1); c.lineTo(tx - r * 0.05, Hh * 0.1); c.fill(); }
+    }
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(L * 0.58, -Hh * 0.28, Math.max(2, r * 0.2), 0, 6.283); c.fill();
+    c.fillStyle = o.angry ? "#b91c1c" : "#0f172a"; c.beginPath(); c.arc(L * 0.63, -Hh * 0.28, Math.max(1.2, r * 0.1), 0, 6.283); c.fill();
+    if (o.angry) { c.strokeStyle = "#0f172a"; c.lineWidth = Math.max(1, r * 0.07); c.beginPath(); c.moveTo(L * 0.4, -Hh * 0.6); c.lineTo(L * 0.75, -Hh * 0.38); c.stroke(); }
+    c.restore();
+  }
+
+  function draw() {
+    const sx = shake > 0 ? rand(-6, 6) * shake : 0, sy = shake > 0 ? rand(-6, 6) * shake : 0;
+    c.fillStyle = "#082f49"; c.fillRect(0, 0, W, H);
+    c.save(); c.translate(W / 2 + sx, H / 2 + sy); c.scale(cam.z, cam.z); c.translate(-cam.x, -cam.y);
+    const wg = c.createLinearGradient(0, 0, 0, WORLD_H); wg.addColorStop(0, "#38bdf8"); wg.addColorStop(0.5, "#0369a1"); wg.addColorStop(1, "#0c1e3a");
+    c.fillStyle = wg; c.fillRect(0, 0, WORLD_W, WORLD_H);
+    c.strokeStyle = "rgba(255,255,255,.06)"; c.lineWidth = 2;
+    for (let i = 0; i < 8; i++) { const x = (i * 700 + time * 8) % WORLD_W; c.beginPath(); c.moveTo(x, 0); c.lineTo(x + 300, WORLD_H); c.stroke(); }
+    c.fillStyle = "#1e3a5f"; for (let i = 0; i < 40; i++) { const x = i * 113 % WORLD_W, h = 40 + (i * 53) % 90; c.beginPath(); c.moveTo(x - 50, WORLD_H); c.lineTo(x, WORLD_H - h); c.lineTo(x + 50, WORLD_H); c.fill(); }
+    c.strokeStyle = "#f87171"; c.lineWidth = 8; c.strokeRect(0, 0, WORLD_W, WORLD_H);
+    const vx0 = cam.x - W / 2 / cam.z - 100, vx1 = cam.x + W / 2 / cam.z + 100, vy0 = cam.y - H / 2 / cam.z - 100, vy1 = cam.y + H / 2 / cam.z + 100;
+    const vis = (x, y, r) => x > vx0 - r && x < vx1 + r && y > vy0 - r && y < vy1 + r;
+    c.fillStyle = "rgba(255,255,255,.35)";
+    bubbles.forEach(b => { if (!vis(b.x, b.y, 10)) return; c.beginPath(); c.arc(b.x + Math.sin(time * 2 + b.y * .02) * 4, b.y, b.r, 0, 6.283); c.fill(); });
+    orbs.forEach(o => {
+      if (!vis(o.x, o.y, 40)) return;
+      const col = o.type === "speed" ? "#facc15" : o.type === "magnet" ? "#f472b6" : "#7dd3fc", bob = Math.sin(time * 3 + o.ph) * 5;
+      c.save(); c.translate(o.x, o.y + bob); c.shadowColor = col; c.shadowBlur = 20; c.fillStyle = col; c.beginPath(); c.arc(0, 0, 18, 0, 6.283); c.fill(); c.shadowBlur = 0;
+      c.fillStyle = "#082f49"; c.font = "bold 18px Arial"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(o.type === "speed" ? "⚡" : o.type === "magnet" ? "🧲" : "🛡", 0, 1); c.restore();
+    });
+    hazards.forEach(h => {
+      if (!vis(h.x, h.y, 80)) return;
+      if (h.type === "mine") {
+        c.save(); c.translate(h.x, h.y);
+        c.strokeStyle = "#475569"; c.lineWidth = 3; c.beginPath(); c.moveTo(0, h.r); c.lineTo(0, h.r + 60); c.stroke();
+        c.fillStyle = "#334155"; for (let i = 0; i < 8; i++) { c.save(); c.rotate(i * Math.PI / 4); c.fillRect(h.r - 2, -3, 9, 6); c.restore(); }
+        c.fillStyle = "#1e293b"; c.beginPath(); c.arc(0, 0, h.r, 0, 6.283); c.fill();
+        c.fillStyle = Math.sin(time * 6 + h.ph) > 0 ? "#ef4444" : "#7f1d1d"; c.beginPath(); c.arc(0, 0, h.r * 0.3, 0, 6.283); c.fill(); c.restore();
+      } else {
+        c.save(); c.translate(h.x, h.y); const pulse = 1 + Math.sin(time * 4 + h.ph) * 0.08;
+        c.strokeStyle = "rgba(244,114,182,.7)"; c.lineWidth = 3;
+        for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(i * h.r * 0.3, 0); c.bezierCurveTo(i * h.r * 0.3 + Math.sin(time * 3 + i) * 8, h.r * 0.8, i * h.r * 0.3 - Math.sin(time * 3 + i) * 8, h.r * 1.3, i * h.r * 0.3, h.r * 1.7); c.stroke(); }
+        c.fillStyle = "rgba(244,114,182,.85)"; c.beginPath(); c.ellipse(0, 0, h.r * pulse, h.r * 0.8 / pulse, 0, Math.PI, 0); c.closePath(); c.fill();
+        c.fillStyle = "rgba(255,255,255,.4)"; c.beginPath(); c.ellipse(-h.r * 0.3, -h.r * 0.3, h.r * 0.25, h.r * 0.12, -0.5, 0, 6.283); c.fill(); c.restore();
+      }
+    });
+    fish.forEach(f => {
+      if (!vis(f.x, f.y, f.r * 2)) return;
+      const edible = f.r < p.r * 0.88, danger = f.r > p.r * 1.12;
+      drawFish(f.x, f.y, f.r, f.ang, { body: f.col, fin: "rgba(255,255,255,.55)", belly: "rgba(255,255,255,.7)", len: f.r > 60 ? 1.5 : 1.15, ph: time * 8 + f.x, stripe: !danger, angry: danger, teeth: danger && f.r > 40, shark: f.r > 60 });
+      if (danger) { c.strokeStyle = "rgba(239,68,68,.5)"; c.lineWidth = 3; c.beginPath(); c.arc(f.x, f.y, f.r * 1.5, 0, 6.283); c.stroke(); }
+      else if (edible) { c.strokeStyle = "rgba(134,239,172,.35)"; c.lineWidth = 2; c.beginPath(); c.arc(f.x, f.y, f.r * 1.4, 0, 6.283); c.stroke(); }
+    });
+    {
+      const si = stageOf(p.r), st = STAGES[si];
+      if (p.shieldT > 0) { c.strokeStyle = "rgba(125,211,252,.8)"; c.lineWidth = 4; c.fillStyle = "rgba(125,211,252,.18)"; c.beginPath(); c.arc(p.x, p.y, p.r * 1.7, 0, 6.283); c.fill(); c.stroke(); }
+      if (p.magT > 0) { c.strokeStyle = "rgba(244,114,182,.35)"; c.setLineDash([8, 8]); c.lineWidth = 2; c.beginPath(); c.arc(p.x, p.y, 280 + p.r * 2, 0, 6.283); c.stroke(); c.setLineDash([]); }
+      if (!(p.inv > 0 && Math.floor(time * 14) % 2)) drawFish(p.x, p.y, p.r, p.ang, { body: st.body, fin: st.fin, belly: st.belly, len: st.len, ph: time * (p.dashing ? 18 : 9), mouth: p.bite > 0 ? 1 : 0, shark: si >= 3, teeth: si >= 2, stripe: si === 1 });
+    }
+    parts.forEach(q => { c.globalAlpha = Math.min(1, q.t * 2); c.fillStyle = q.col; c.beginPath(); c.arc(q.x, q.y, q.r, 0, 6.283); c.fill(); }); c.globalAlpha = 1;
+    c.font = "bold 18px Arial"; c.textAlign = "center"; c.textBaseline = "alphabetic";
+    texts.forEach(t => { c.globalAlpha = Math.min(1, t.t * 2); c.fillStyle = t.col; c.strokeStyle = "#082f49"; c.lineWidth = 3; c.strokeText(t.s, t.x, t.y); c.fillText(t.s, t.x, t.y); }); c.globalAlpha = 1;
+    c.restore();
+    const dark = clamp((p.y / WORLD_H - 0.4) * 0.6, 0, 0.35); if (dark > 0) { c.fillStyle = "rgba(0,10,30," + dark + ")"; c.fillRect(0, 0, W, H); }
+    drawHud();
+  }
+
+  function drawHud() {
+    const si = stageOf(p.r), st = STAGES[si], nxt = STAGES[si + 1];
+    c.textBaseline = "alphabetic";
+    c.fillStyle = "rgba(0,0,0,.4)"; c.fillRect(10, 10, 240, 62);
+    c.fillStyle = "#fff"; c.font = "bold 15px Arial"; c.textAlign = "left"; c.fillText(st.name + (nxt ? "  →  " + nxt.name : "  (MAX)"), 18, 30);
+    const prog = nxt ? (p.r - st.min) / (nxt.min - st.min) : 1;
+    c.fillStyle = "#1e293b"; c.fillRect(18, 38, 224, 10); c.fillStyle = "#4ade80"; c.fillRect(18, 38, 224 * clamp(prog, 0, 1), 10);
+    c.fillStyle = "#1e293b"; c.fillRect(18, 54, 224, 8); c.fillStyle = p.stamina < 15 ? "#ef4444" : "#facc15"; c.fillRect(18, 54, 224 * p.stamina / 100, 8);
+    c.font = "22px Arial"; c.textAlign = "right";
+    for (let i = 0; i < 3; i++) c.fillText(i < p.hp ? "❤️" : "🖤", W - 12 - (2 - i) * 30, 34);
+    c.font = "bold 16px Arial"; c.fillStyle = "#fde68a"; c.fillText("Score " + score, W - 12, 58);
+    if (combo > 1) { c.textAlign = "center"; c.font = "bold 22px Arial"; c.fillStyle = "#fde68a"; c.fillText("Combo x" + combo, W / 2, 34); c.fillStyle = "#facc15"; c.fillRect(W / 2 - 50, 40, 100 * clamp(comboT / 2.6, 0, 1), 5); }
+    let ox = 18; c.font = "14px Arial"; c.textAlign = "left"; c.fillStyle = "#fff";
+    [["⚡", p.speedT], ["🧲", p.magT], ["🛡", p.shieldT]].forEach(([i, t]) => { if (t > 0) { c.fillText(i + Math.ceil(t) + "s", ox, 90); ox += 60; } });
+    const mw = 130, mh = Math.round(mw * WORLD_H / WORLD_W), mx = W - mw - 10, my = H - mh - 10;
+    c.fillStyle = "rgba(0,0,0,.5)"; c.fillRect(mx, my, mw, mh); c.strokeStyle = "#7dd3fc"; c.lineWidth = 1; c.strokeRect(mx, my, mw, mh);
+    const mxp = x => mx + x / WORLD_W * mw, myp = y => my + y / WORLD_H * mh;
+    fish.forEach(f => { if (Math.abs(f.x - p.x) < 1400 && Math.abs(f.y - p.y) < 1000) { c.fillStyle = f.r > p.r * 1.12 ? "#ef4444" : f.r < p.r * 0.88 ? "#4ade80" : "#cbd5e1"; c.fillRect(mxp(f.x) - 1, myp(f.y) - 1, 2, 2); } });
+    c.fillStyle = "#fde68a"; c.beginPath(); c.arc(mxp(p.x), myp(p.y), 3, 0, 6.283); c.fill();
+    c.strokeStyle = "rgba(255,255,255,.6)"; c.strokeRect(mxp(cam.x - W / 2 / cam.z), myp(cam.y - H / 2 / cam.z), W / cam.z / WORLD_W * mw, H / cam.z / WORLD_H * mh);
+    if (newStage > 0) { c.textAlign = "center"; c.font = "bold 34px Arial"; c.fillStyle = "#86efac"; c.strokeStyle = "#052e16"; c.lineWidth = 5; c.strokeText("You are a " + st.name + "!", W / 2, 120); c.fillText("You are a " + st.name + "!", W / 2, 120); }
+    if (state === "title") overlay("🐟 Fish Eater", ["Eat smaller fish (green ring) to grow.", "Avoid bigger fish (red ring), jellyfish and sea mines.", "Mouse/touch or WASD/arrows swim · Space/click dashes.", "Minnow → Trout → Barracuda → Shark → Megalodon", "Best: " + saved.bestScore], "Click or press Enter to start");
+    else if (state === "over") overlay("Game over", ["Score: " + score, "You reached: " + st.name, "Best: " + saved.bestScore], "Click or press Enter to play again");
+  }
+  function overlay(title, lines, foot) {
+    c.fillStyle = "rgba(3,20,40,.72)"; c.fillRect(0, 0, W, H); c.textAlign = "center";
+    c.fillStyle = "#fde68a"; c.font = "bold 46px Arial"; c.fillText(title, W / 2, 140);
+    c.fillStyle = "#e0f2fe"; c.font = "18px Arial"; lines.forEach((l, i) => c.fillText(l, W / 2, 200 + i * 32));
+    c.fillStyle = "#86efac"; c.font = "bold 20px Arial"; c.fillText(foot, W / 2, 200 + lines.length * 32 + 30);
+  }
+
+  function start() { reset(); state = "play"; statusEl.textContent = "Eat green-ringed fish, dodge red ones!"; }
+  let last = 0;
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts;
+    if (state === "play") update(dt);
+    else { time += dt; bubbles.forEach(b => { b.y -= b.s * dt; if (b.y < -10) b.y = WORLD_H; }); }
+    draw(); requestAnimationFrame(frame);
+  }
+  function pointerPos(e) { const r = cv.getBoundingClientRect(); mouse.x = (e.clientX - r.left) / r.width * W; mouse.y = (e.clientY - r.top) / r.height * H; mouse.active = true; }
+  cv.addEventListener("pointermove", pointerPos);
+  cv.addEventListener("pointerdown", e => {
+    pointerPos(e);
+    if (state !== "play") { start(); return; }
+    if (e.pointerType === "mouse") dashHeld = true;
+  });
+  window.addEventListener("pointerup", () => { dashHeld = false; });
+  document.getElementById("dash").addEventListener("pointerdown", e => { e.preventDefault(); dashHeld = true; });
+  window.addEventListener("keydown", e => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) e.preventDefault();
+    keys[k] = true;
+    if ((k === "Enter" || k === " ") && state !== "play") start();
+  });
+  window.addEventListener("keyup", e => { keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
+  window.addEventListener("blur", () => { keys = {}; dashHeld = false; });
+
+  reset();
+  window.__fe = { get s() { return { state, p, fish, hazards, score, stage: stageOf(p.r), best: saved.bestScore }; }, input, start, step(dt) { if (state === "play") update(dt); } };
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stunt Bike | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e293b; color: #f1f5f9; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e293b, #7c2d12); }
+    main { width: min(100%, 58rem); padding: 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(15 23 42 / 90%); text-align: center; } a { color: #fed7aa; } h1 { margin: .4rem 0; color: #fde047; }
+    .stage { position: relative; width: 100%; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #7dd3fc; touch-action: none; }
+    .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; padding: .6rem; border-radius: .6rem; background: rgb(15 23 42 / 88%); overflow: auto; }
+    .overlay[hidden] { display: none; }
+    .overlay h2 { margin: 0; color: #fde047; font-size: clamp(1.3rem, 4vw, 2rem); }
+    .overlay p { margin: 0; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #7c2d12; cursor: pointer; font: inherit; font-weight: bold; }
+    button.alt { background: #334155; color: #fde68a; }
+    #grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; width: min(100%, 32rem); }
+    #grid button { padding: .4rem .2rem; line-height: 1.2; } #grid button small { display: block; font-size: .7rem; letter-spacing: .05em; }
+    #grid button:disabled { opacity: .4; cursor: not-allowed; }
+    .touch { display: flex; justify-content: space-between; gap: .5rem; margin: .7rem auto 0; }
+    .touch div { display: flex; gap: .5rem; } .touch button { width: 4.6rem; height: 3.4rem; font-size: 1.3rem; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .touch button.on { background: #fb923c; }
+    .hint { margin: .5rem 0 0; font-size: .85rem; color: #cbd5e1; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🏍️ Stunt Bike</h1>
+  <div class="stage">
+    <canvas id="game" width="900" height="500" aria-label="Stunt Bike game"></canvas>
+    <div class="overlay" id="menu">
+      <h2>🏍️ Stunt Bike</h2>
+      <p>Ride, jump, flip and reach the finish. Stars are earned by time.</p>
+      <div id="grid"></div>
+      <div><button id="sound" class="alt" type="button">🔊 Sound on</button></div>
+    </div>
+    <div class="overlay" id="win" hidden>
+      <h2 id="winTitle">Level complete!</h2>
+      <p id="winStars" style="font-size:2rem"></p>
+      <p id="winInfo"></p>
+      <div><button id="next" type="button">Next level ▶</button> <button id="retry" class="alt" type="button">Retry</button> <button id="toMenu" class="alt" type="button">Levels</button></div>
+    </div>
+  </div>
+  <div class="touch">
+    <div><button id="tBrake" type="button" aria-label="Brake">◀</button><button id="tGas" type="button" aria-label="Gas">▶</button></div>
+    <div><button id="tBack" type="button" aria-label="Lean back">↺</button><button id="tFwd" type="button" aria-label="Lean forward">↻</button></div>
+  </div>
+  <p class="hint">Right/D gas · Left/A brake &amp; reverse · Up/W lean back · Down/S lean forward · R restart · Esc levels</p>
+</main><script>
+(() => {
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d"), W = 900, H = 500;
+  const SAVE_KEY = "stunt-bike-save", LEVEL_COUNT = 15;
+  let save = { unlocked: 1, best: {} };
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.best) save = s; } catch (e) {}
+  const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
+
+  // ---------- audio ----------
+  let actx = null, engine = null, engineGain = null, soundOn = localStorage.getItem("stunt-bike-sound") !== "off";
+  function audioInit() {
+    if (actx || !soundOn) return;
+    try {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      engine = actx.createOscillator(); engine.type = "sawtooth";
+      const lp = actx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 400;
+      engineGain = actx.createGain(); engineGain.gain.value = 0;
+      engine.connect(lp); lp.connect(engineGain); engineGain.connect(actx.destination); engine.start();
+    } catch (e) { actx = null; }
+  }
+  function beep(freq, dur, type = "square", vol = 0.08, slide = 0) {
+    if (!actx || !soundOn) return;
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur);
+  }
+  function setEngine(speed, gas) {
+    if (!actx || !engine) return;
+    const t = actx.currentTime;
+    engine.frequency.setTargetAtTime(45 + Math.abs(speed) * 0.16, t, 0.05);
+    engineGain.gain.setTargetAtTime(soundOn && mode === "play" ? (gas ? 0.05 : 0.02) : 0, t, 0.05);
+  }
+
+  // ---------- levels ----------
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const NAMES = ["Warm-up Hills", "Little Leap", "Barrel Alley", "Rollercoaster", "Spike Strip", "Canyon Run", "Big Air", "Hill Climb", "Danger Zone", "Sky Jumps", "Spike Valley", "Stunt Park", "Long Haul", "Flip Heaven", "Grand Finale"];
+  function build(i) {
+    const r = rng(1000 + i * 77), pts = [[-800, 0], [0, 0]], spikes = [], barrels = [], cps = [], feats = [];
+    let x = 0, y = 0;
+    const flat = len => { x += len; pts.push([x, y]); };
+    const shift = (len, dy) => { const n = Math.ceil(len / 20); for (let k = 1; k <= n; k++) { const t = k / n; pts.push([x + len * t, y + dy * t * t * (3 - 2 * t)]); } x += len; y += dy; };
+    const bump = (len, h) => { const n = Math.ceil(len / 20); for (let k = 1; k <= n; k++) { const t = k / n; pts.push([x + len * t, y - h * Math.sin(Math.PI * t)]); } x += len; };
+    const jump = (h, rl, gap, drop) => {
+      const base = y, top = y - h; pts.push([x + rl, top]); x += rl;
+      pts.push([x + 3, top + 900], [x + gap, top + 900], [x + gap + 3, base + drop]); x += gap + 3; y = base + drop;
+    };
+    const R = (a, b) => a + r() * (b - a);
+    flat(i === 0 ? 700 : 520);
+    const total = 6 + i, hard = i / 14;
+    const types = ["bump", "hill", "jump", "barrels"];
+    if (i >= 1) types.push("rollers", "jump");
+    if (i >= 2) types.push("spikes");
+    if (i >= 4) types.push("bigjump", "spikes");
+    if (i >= 8) types.push("bigjump", "rollers");
+    for (let n = 0; n < total; n++) {
+      flat(R(300, 400));
+      if (n === Math.floor(total / 3) || n === Math.floor(total * 2 / 3)) cps.push({ x: x - 150, got: false });
+      let t = types[Math.floor(r() * types.length)];
+      if (n === 0 && i === 0) t = "bump";
+      feats.push([t, Math.round(x)]);
+      if (t === "bump") bump(R(240, 320), R(25, 38 + hard * 22));
+      else if (t === "hill") { const len = R(350, 500), up = y > 120 ? -1 : y < -120 ? 1 : (r() < .5 ? -1 : 1); shift(len, up * len * R(.1, .22)); }
+      else if (t === "jump") { const h = R(45, 60); jump(h, h * 3.6, R(90, 110 + hard * 70), R(10, 40)); }
+      else if (t === "bigjump") { const h = R(65, 75); jump(h, h * 3.2, R(150, 170 + hard * 40), R(60, 90)); }
+      else if (t === "rollers") { for (let k = 0; k < 3; k++) { bump(R(170, 220), R(20, 28 + hard * 8)); flat(40); } }
+      else if (t === "barrels") { const c = 2 + Math.floor(r() * 2 + hard * 2); for (let k = 0; k < c; k++) { flat(95); barrels.push({ x, y, hit: false }); } flat(50); }
+      else if (t === "spikes") {
+        pts.push([x + 110, y - 34]); x += 110; pts.push([x + 40, y]); x += 40;
+        flat(5); const w = Math.min(46, 34 + i); spikes.push({ x, w, y }); flat(w + 60);
+      }
+    }
+    flat(300);
+    const finishX = x; flat(400);
+    let maxY = -1e9; for (const p of pts) if (p[1] < 600 && p[1] > maxY) maxY = p[1];
+    return { name: NAMES[i], feats, pts, spikes, barrels, cps, finishX, killY: maxY + 260, par: finishX / 520 + 2.2 };
+  }
+  const LEVELS = Array.from({ length: LEVEL_COUNT }, (_, i) => build(i));
+  function hAt(L, px) {
+    const p = L.pts; if (px <= p[0][0]) return p[0][1];
+    let lo = 0, hi = p.length - 1; if (px >= p[hi][0]) return p[hi][1];
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p[m][0] <= px) lo = m; else hi = m; }
+    const a = p[lo], b = p[hi]; return a[1] + (b[1] - a[1]) * (px - a[0]) / (b[0] - a[0]);
+  }
+
+  // ---------- physics ----------
+  const G = 1400, K = 900, C = 38, I = 900, WR = 14, VMAX = 560, DRIVE = 340, WB = 28, WY = 16;
+  const input = { gas: false, brake: false, back: false, fwd: false };
+  let mode = "menu", lvl = 0, L = null, B = null, time = 0, flips = 0, crashes = 0, parts = [], popups = [], cam = { x: 0, y: 0 }, cpIdx = -1, result = null;
+  const spawnAt = px => { const g = hAt(L, px), s = (hAt(L, px + 10) - hAt(L, px - 10)) / 20; return { x: px, y: g - 32, vx: 0, vy: 0, a: Math.atan(s), w: 0, dead: 0, air: 0, airRot: 0, rot: 0 }; };
+  function startLevel(i) {
+    lvl = i; L = LEVELS[i];
+    L.barrels.forEach(b => b.hit = false); L.cps.forEach(c => c.got = false);
+    cpIdx = -1; B = spawnAt(120); time = 0; flips = 0; crashes = 0; parts = []; popups = []; mode = "play"; result = null;
+    cam.x = B.x + 150; cam.y = B.y;
+    document.getElementById("menu").hidden = true; document.getElementById("win").hidden = true; audioInit();
+  }
+  function respawn() { const px = cpIdx >= 0 ? L.cps[cpIdx].x : 120; B = spawnAt(px); B.vx = 100; }
+  function crash() {
+    if (B.dead > 0) return;
+    B.dead = 0.8; crashes++;
+    for (let k = 0; k < 18; k++) parts.push({ x: B.x, y: B.y - 10, vx: (Math.random() - .5) * 400 + B.vx * .3, vy: -Math.random() * 350, life: 1, c: ["#f97316", "#fde047", "#ef4444", "#e2e8f0"][k & 3] });
+    beep(220, .4, "sawtooth", .1, -170);
+  }
+  function addPopup(t, px, py) { popups.push({ t, x: px, y: py, life: 1.2 }); }
+  function step(dt) {
+    if (mode !== "play") return;
+    time += dt;
+    for (const p of parts) { p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt * 1.2; }
+    parts = parts.filter(p => p.life > 0);
+    popups.forEach(p => { p.life -= dt; p.y -= 20 * dt; }); popups = popups.filter(p => p.life > 0);
+    if (B.dead > 0) { B.dead -= dt; if (B.dead <= 0) respawn(); return; }
+    const fx = Math.cos(B.a), fy = Math.sin(B.a), dx = -fy, dy = fx;
+    let ax = 0, ay = G, tq = 0, contacts = 0;
+    const gasOn = input.gas && !input.brake;
+    for (const lx of [-WB, WB]) {
+      const px = B.x + lx * fx + WY * dx, py = B.y + lx * fy + WY * dy, gy = hAt(L, px);
+      const s = Math.max(-3, Math.min(3, (hAt(L, px + 6) - hAt(L, px - 6)) / 12)), nl = Math.sqrt(1 + s * s), nx = s / nl, ny = -1 / nl, tx = 1 / nl, ty = s / nl;
+      let depth = (py + WR - gy) / nl;
+      if (depth > 0) {
+        depth = Math.min(depth, 24); contacts++;
+        const rx = px - B.x, ry = py - B.y, vpx = B.vx - B.w * ry, vpy = B.vy + B.w * rx, vn = vpx * nx + vpy * ny, vt = vpx * tx + vpy * ty;
+        const Fn = Math.max(0, K * depth - C * vn), Fx = Fn * nx, Fy = Fn * ny;
+        ax += Fx; ay += Fy; tq += rx * Fy - ry * Fx;
+        let Ft = -vt * 0.05;
+        if (gasOn) Ft += DRIVE * Math.max(0, 1 - Math.pow(Math.max(0, vt) / VMAX, 4));
+        if (input.brake) { if (vt > 25) Ft -= Math.min(380, vt * 20); else Ft -= DRIVE * 0.7 * Math.max(0, 1 + vt / 160); }
+        Ft = Math.max(-1.4 * Fn, Math.min(1.4 * Fn, Ft));
+        ax += Ft * tx; ay += Ft * ty;
+      }
+    }
+    const lean = (input.back ? -1 : 0) + (input.fwd ? 1 : 0);
+    tq += lean * 19800 * (contacts ? 0.6 : 1);
+    B.vx += ax * dt; B.vy += ay * dt; B.w += tq / I * dt; B.w *= Math.exp(-(contacts ? 0.8 : lean ? 1.2 : 4) * dt);
+    B.w = Math.max(-16, Math.min(16, B.w));
+    B.vx -= B.vx * 0.04 * dt;
+    B.x += B.vx * dt; B.y += B.vy * dt; B.a += B.w * dt; B.rot += (B.vx * fx + B.vy * fy) / WR * dt;
+    if (contacts) {
+      if (B.air > 0.3) { const n = Math.floor(Math.abs(B.airRot) / (2 * Math.PI) + 0.15); if (n > 0) { flips += n; addPopup(n > 1 ? n + "x FLIP! -" + n + "s" : "FLIP! -1s", B.x, B.y - 70); beep(660, .15, "triangle", .1, 400); } }
+      B.air = 0; B.airRot = 0;
+    } else { B.air += dt; B.airRot += B.w * dt; }
+    const cs = Math.cos(B.a), sn = Math.sin(B.a);
+    const pt = (lx, ly) => [B.x + lx * cs - ly * sn, B.y + lx * sn + ly * cs];
+    const head = pt(6, -44), back = pt(-14, -26);
+    for (const [hx, hy, rr] of [[head[0], head[1], 8], [back[0], back[1], 4]]) if (hy + rr > hAt(L, hx)) { crash(); return; }
+    if (B.y > L.killY) { crash(); return; }
+    const wheels = [pt(-WB, WY), pt(WB, WY)];
+    for (const sp of L.spikes) {
+      for (const [wx, wy] of wheels) if (wx + 8 > sp.x && wx - 8 < sp.x + sp.w && wy + WR > sp.y - 10) { crash(); return; }
+      if (head[0] > sp.x && head[0] < sp.x + sp.w && head[1] > sp.y - 22) { crash(); return; }
+    }
+    for (const b of L.barrels) {
+      if (b.hit) continue;
+      const hit = [...wheels.map(w => [w[0], w[1], WR]), [head[0], head[1], 8]].some(([wx, wy, rr]) => wx + rr > b.x - 13 && wx - rr < b.x + 13 && wy + rr > b.y - 34 && wy - rr < b.y);
+      if (hit) {
+        b.hit = true; B.vx *= 0.8; B.vy -= 90; beep(120, .15, "square", .1, -60);
+        for (let k = 0; k < 8; k++) parts.push({ x: b.x, y: b.y - 17, vx: (Math.random() - .3) * 300, vy: -Math.random() * 300, life: .8, c: "#b45309" });
+      }
+    }
+    L.cps.forEach((c, k) => { if (!c.got && B.x > c.x) { c.got = true; cpIdx = k; addPopup("Checkpoint!", c.x, hAt(L, c.x) - 90); beep(880, .2, "triangle", .08, 300); } });
+    if (B.x > L.finishX) finish();
+  }
+  const stars = (t, i) => { const p = LEVELS[i].par; return t <= p ? 3 : t <= p * 1.35 ? 2 : 1; };
+  const fmt = t => { const m = Math.floor(t / 60); return m + ":" + (t % 60).toFixed(2).padStart(5, "0"); };
+  function finish() {
+    mode = "win"; const adj = Math.max(0, time - flips), st = stars(adj, lvl);
+    result = { time, flips, adj, st };
+    const prev = save.best[lvl]; if (!prev || adj < prev.t) save.best[lvl] = { t: adj, s: Math.max(st, prev ? prev.s : 0) }; else prev.s = Math.max(prev.s, st);
+    if (lvl + 1 >= save.unlocked && lvl + 1 < LEVEL_COUNT) save.unlocked = lvl + 2;
+    persist(); beep(523, .12, "triangle", .1); setTimeout(() => beep(784, .25, "triangle", .1), 130);
+    document.getElementById("winStars").textContent = "★".repeat(st) + "☆".repeat(3 - st);
+    document.getElementById("winInfo").innerHTML = `Time ${fmt(time)} − flips ${flips} s = <b>${fmt(adj)}</b><br>Crashes: ${crashes} · 3★ at ${fmt(L.par)} · 2★ at ${fmt(L.par * 1.35)}`;
+    document.getElementById("next").style.display = lvl + 1 < LEVEL_COUNT ? "" : "none";
+    document.getElementById("win").hidden = false; renderMenu();
+  }
+
+  // ---------- drawing ----------
+  function draw() {
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#38bdf8"); g.addColorStop(1, "#e0f2fe");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    if (!L) return;
+    const tx = B ? B.x + 150 + B.vx * 0.15 : 0, ty = B ? B.y : 0;
+    cam.x += (tx - cam.x) * 0.08; cam.y += (ty - cam.y) * 0.06;
+    const ox = cam.x - W / 2, oy = cam.y - H * 0.62;
+    ctx.fillStyle = "#bae6fd"; for (let k = 0; k < 8; k++) { const cx = ((k * 330 - ox * 0.2) % 2700 + 2700) % 2700 - 300; ctx.beginPath(); ctx.ellipse(cx, 70 + (k % 3) * 40, 60, 18, 0, 0, 7); ctx.ellipse(cx + 30, 62 + (k % 3) * 40, 40, 16, 0, 0, 7); ctx.fill(); }
+    ctx.fillStyle = "#86efac"; ctx.beginPath(); ctx.moveTo(0, H);
+    for (let sx = 0; sx <= W; sx += 30) ctx.lineTo(sx, 330 - oy * 0.1 + Math.sin((sx + ox * 0.3) / 110) * 40 + Math.sin((sx + ox * 0.3) / 47) * 12);
+    ctx.lineTo(W, H); ctx.fill();
+    ctx.save(); ctx.translate(-ox, -oy);
+    const x0 = ox - 20, x1 = ox + W + 20, vis = L.pts.filter(p => p[0] >= x0 - 250 && p[0] <= x1 + 250), bot = oy + H + 1000;
+    if (vis.length) {
+      ctx.beginPath(); ctx.moveTo(vis[0][0], bot); for (const p of vis) ctx.lineTo(p[0], p[1]); ctx.lineTo(vis[vis.length - 1][0], bot); ctx.closePath(); ctx.fillStyle = "#92400e"; ctx.fill();
+      ctx.lineWidth = 8; ctx.strokeStyle = "#22c55e"; ctx.lineJoin = "round"; ctx.beginPath(); let st = false;
+      for (const p of vis) { if (p[1] > 700) { st = false; continue; } if (!st) { ctx.moveTo(p[0], p[1]); st = true; } else ctx.lineTo(p[0], p[1]); }
+      ctx.stroke();
+    }
+    for (const c of L.cps) { const gy = hAt(L, c.x); ctx.fillStyle = "#475569"; ctx.fillRect(c.x - 2, gy - 80, 4, 80); ctx.fillStyle = c.got ? "#22c55e" : "#facc15"; ctx.beginPath(); ctx.moveTo(c.x + 2, gy - 80); ctx.lineTo(c.x + 40, gy - 68); ctx.lineTo(c.x + 2, gy - 56); ctx.fill(); }
+    { const gy = hAt(L, L.finishX); for (let k = 0; k < 8; k++) for (let m = 0; m < 2; m++) { ctx.fillStyle = (k + m) % 2 ? "#fff" : "#111"; ctx.fillRect(L.finishX + m * 12, gy - 110 + k * 14, 12, 14); } ctx.fillStyle = "#475569"; ctx.fillRect(L.finishX - 4, gy - 110, 4, 110); }
+    for (const sp of L.spikes) { ctx.fillStyle = "#cbd5e1"; const n = Math.max(1, Math.round(sp.w / 14)), w = sp.w / n; for (let k = 0; k < n; k++) { ctx.beginPath(); ctx.moveTo(sp.x + k * w, sp.y + 2); ctx.lineTo(sp.x + k * w + w / 2, sp.y - 24); ctx.lineTo(sp.x + (k + 1) * w, sp.y + 2); ctx.fill(); } }
+    for (const b of L.barrels) { if (b.hit) continue; ctx.fillStyle = "#b45309"; ctx.fillRect(b.x - 13, b.y - 34, 26, 34); ctx.fillStyle = "#fbbf24"; ctx.fillRect(b.x - 13, b.y - 26, 26, 4); ctx.fillRect(b.x - 13, b.y - 10, 26, 4); ctx.fillStyle = "#ef4444"; ctx.fillRect(b.x - 4, b.y - 20, 8, 8); }
+    for (const p of parts) { ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c; ctx.fillRect(p.x - 3, p.y - 3, 6, 6); } ctx.globalAlpha = 1;
+    if (B && B.dead <= 0) drawBike();
+    ctx.font = "bold 20px Arial"; ctx.textAlign = "center"; for (const p of popups) { ctx.globalAlpha = Math.min(1, p.life); ctx.fillStyle = "#fde047"; ctx.strokeStyle = "#7c2d12"; ctx.lineWidth = 4; ctx.strokeText(p.t, p.x, p.y); ctx.fillText(p.t, p.x, p.y); } ctx.globalAlpha = 1;
+    ctx.restore();
+    ctx.fillStyle = "rgb(15 23 42 / 70%)"; ctx.fillRect(8, 8, 270, 58); ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "left";
+    ctx.fillText(`Level ${lvl + 1}: ${L.name}`, 16, 28); ctx.fillText(`⏱ ${fmt(time)}   🔄 ${flips}   💥 ${crashes}`, 16, 52);
+    ctx.fillStyle = "rgb(15 23 42 / 70%)"; ctx.fillRect(W - 218, 14, 204, 14); ctx.fillStyle = "#fde047"; ctx.fillRect(W - 216, 16, 200 * Math.min(1, Math.max(0, B ? B.x / L.finishX : 0)), 10);
+    if (B && B.dead > 0) { ctx.fillStyle = "#fff"; ctx.font = "bold 36px Arial"; ctx.textAlign = "center"; ctx.fillText("CRASH!", W / 2, H / 2); }
+    if (mode === "play" && time < 3) { ctx.fillStyle = "#0f172a"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center"; ctx.fillText("Hold gas (→ / D) · lean with ↑ ↓ to flip and balance", W / 2, H - 20); }
+  }
+  function drawBike() {
+    ctx.save(); ctx.translate(B.x, B.y); ctx.rotate(B.a);
+    for (const lx of [-WB, WB]) {
+      ctx.save(); ctx.translate(lx, WY); ctx.rotate(B.rot);
+      ctx.fillStyle = "#111827"; ctx.beginPath(); ctx.arc(0, 0, WR, 0, 7); ctx.fill(); ctx.fillStyle = "#9ca3af"; ctx.beginPath(); ctx.arc(0, 0, WR - 5, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#111827"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(8, 0); ctx.moveTo(0, -8); ctx.lineTo(0, 8); ctx.stroke(); ctx.restore();
+    }
+    ctx.lineCap = "round"; ctx.lineWidth = 5; ctx.strokeStyle = "#ef4444";
+    ctx.beginPath(); ctx.moveTo(-WB, WY); ctx.lineTo(-6, -2); ctx.lineTo(14, -4); ctx.lineTo(WB, WY); ctx.moveTo(14, -4); ctx.lineTo(20, -16); ctx.stroke();
+    ctx.fillStyle = "#ef4444"; ctx.fillRect(-16, -9, 22, 7); ctx.fillStyle = "#374151"; ctx.fillRect(-6, 0, 16, 10);
+    ctx.strokeStyle = "#1d4ed8"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-8, -10); ctx.lineTo(0, -32); ctx.stroke();
+    ctx.strokeStyle = "#1e3a8a"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-8, -10); ctx.lineTo(4, 2); ctx.lineTo(0, 10); ctx.stroke();
+    ctx.strokeStyle = "#1d4ed8"; ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(10, -22); ctx.lineTo(20, -18); ctx.stroke();
+    ctx.fillStyle = "#fcd34d"; ctx.beginPath(); ctx.arc(5, -42, 7, 0, 7); ctx.fill(); ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(5, -44, 9, Math.PI, 0); ctx.fill(); ctx.fillRect(-4, -44, 18, 3);
+    ctx.restore();
+  }
+
+  // ---------- UI ----------
+  const grid = document.getElementById("grid");
+  function renderMenu() {
+    grid.innerHTML = "";
+    for (let i = 0; i < LEVEL_COUNT; i++) {
+      const b = document.createElement("button"), best = save.best[i];
+      b.type = "button"; b.disabled = i >= save.unlocked;
+      b.innerHTML = `${i < save.unlocked ? i + 1 : "🔒"}<small>${best ? "★".repeat(best.s) + "☆".repeat(3 - best.s) : "☆☆☆"}</small>`;
+      b.title = LEVELS[i].name; b.addEventListener("click", () => startLevel(i)); grid.appendChild(b);
+    }
+  }
+  function showMenu() { mode = "menu"; document.getElementById("menu").hidden = false; document.getElementById("win").hidden = true; renderMenu(); setEngine(0, false); }
+  const soundBtn = document.getElementById("sound");
+  const syncSound = () => { soundBtn.textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off"; };
+  soundBtn.addEventListener("click", () => { soundOn = !soundOn; localStorage.setItem("stunt-bike-sound", soundOn ? "on" : "off"); syncSound(); audioInit(); if (actx && actx.state === "suspended") actx.resume(); });
+  document.getElementById("next").addEventListener("click", () => startLevel(Math.min(LEVEL_COUNT - 1, lvl + 1)));
+  document.getElementById("retry").addEventListener("click", () => startLevel(lvl));
+  document.getElementById("toMenu").addEventListener("click", showMenu);
+  syncSound();
+
+  const keyMap = { ArrowRight: "gas", d: "gas", D: "gas", ArrowLeft: "brake", a: "brake", A: "brake", ArrowUp: "back", w: "back", W: "back", ArrowDown: "fwd", s: "fwd", S: "fwd" };
+  addEventListener("keydown", e => {
+    if (keyMap[e.key]) { input[keyMap[e.key]] = true; e.preventDefault(); if (actx && actx.state === "suspended") actx.resume(); }
+    else if ((e.key === "r" || e.key === "R") && L && mode !== "menu") startLevel(lvl);
+    else if (e.key === "Escape" && mode !== "menu") showMenu();
+    else if (e.key === "Enter" && mode === "win" && lvl + 1 < LEVEL_COUNT) startLevel(lvl + 1);
+  });
+  addEventListener("keyup", e => { if (keyMap[e.key]) input[keyMap[e.key]] = false; });
+  addEventListener("blur", () => { for (const k in input) input[k] = false; });
+  [["tGas", "gas"], ["tBrake", "brake"], ["tBack", "back"], ["tFwd", "fwd"]].forEach(([id, k]) => {
+    const b = document.getElementById(id), set = v => { input[k] = v; b.classList.toggle("on", v); };
+    b.addEventListener("pointerdown", e => { e.preventDefault(); set(true); audioInit(); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(n => b.addEventListener(n, () => set(false)));
+    b.addEventListener("contextmenu", e => e.preventDefault());
+  });
+
+  let last = 0, acc = 0;
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts; acc += dt;
+    while (acc >= 1 / 120) { step(1 / 120); acc -= 1 / 120; }
+    if (B) setEngine(B.vx, input.gas);
+    draw(); requestAnimationFrame(frame);
+  }
+  renderMenu(); L = LEVELS[0]; draw();
+  requestAnimationFrame(frame);
+  window.SB = { input, startLevel, step, LEVELS, get B() { return B; }, get mode() { return mode; }, get time() { return time; }, get flips() { return flips; }, get crashes() { return crashes; }, get result() { return result; }, stars };
+})();
+</script><script src="../ads.js"></script></body></html>

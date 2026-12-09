@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Water Sort | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0c4a6e; color: #f0f9ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0c4a6e, #155e75); }
+    main { width: min(100%, 44rem); padding: 1.25rem; border: .2rem solid #7dd3fc; border-radius: 1.25rem; background: rgb(12 74 110 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .5rem 0; color: #fde68a; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde68a; color: #0c4a6e; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: default; }
+    .bar { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin: .6rem 0; }
+    #board { display: flex; flex-wrap: wrap; gap: 1.4rem .9rem; justify-content: center; align-content: center; min-height: 20rem; padding: 2.5rem .5rem 1rem; position: relative; }
+    .tube { position: relative; width: 3.2rem; height: 11.6rem; padding: .25rem .25rem .3rem; display: flex; flex-direction: column-reverse; gap: 0; border: .18rem solid #e0f2fe; border-top: 0; border-radius: 0 0 1.6rem 1.6rem; background: rgb(224 242 254 / 12%); cursor: pointer; transition: transform .3s ease; touch-action: manipulation; }
+    .tube::before { content: ""; position: absolute; left: -.28rem; right: -.28rem; top: -.2rem; height: .3rem; border-radius: .3rem; background: #e0f2fe; }
+    .tube.sel { transform: translateY(-1.1rem); box-shadow: 0 0 .9rem #fde68a; } .tube.full { box-shadow: 0 0 .8rem #86efac; }
+    .tube.pouring { z-index: 5; transition: transform .35s ease; }
+    .layer { flex: 1; border-radius: .15rem; } .layer:first-child { border-radius: 0 0 1.25rem 1.25rem; }
+    .stream { position: absolute; width: .45rem; z-index: 4; border-radius: .2rem; pointer-events: none; }
+    #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; }
+    #levels { display: none; grid-template-columns: repeat(auto-fill, minmax(3.2rem, 1fr)); gap: .4rem; margin: .6rem 0; } #levels.open { display: grid; }
+    #levels button { padding: .5rem 0; background: #bae6fd; } #levels button.done { background: #86efac; } #levels button.lock { background: #334155; color: #94a3b8; }
+    canvas#fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🧪 Water Sort</h1><p>Tap a tube, then another, to pour the top colour. Make every tube a single colour.</p>
+  <p>Level <strong id="lvl">1</strong> · Moves: <strong id="moves">0</strong></p>
+  <div class="bar"><button id="undo" type="button">↩ Undo</button><button id="restart" type="button">⟲ Restart</button><button id="extra" type="button">➕ Extra tube</button><button id="pick" type="button">Levels</button><button id="mute" type="button">🔊</button></div>
+  <div id="levels"></div>
+  <div id="board"></div><p id="status" aria-live="polite">Pick a tube.</p>
+  <button id="next" type="button" style="display:none">Next level →</button>
+</main><canvas id="fx"></canvas><script>
+(() => {
+  const CAP = 4, LEVELS = 66, KEY = "waterSortProgress";
+  const COLORS = ["#ef4444", "#3b82f6", "#22c55e", "#facc15", "#a855f7", "#f97316", "#06b6d4", "#ec4899", "#84cc16", "#92400e", "#e5e7eb", "#1e3a8a"];
+  const $ = s => document.querySelector(s), board = $("#board"), statusEl = $("#status");
+  let prog = { unlocked: 1, best: {} };
+  try { Object.assign(prog, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prog)); } catch (e) {} };
+
+  let level = 0, tubes = [], start = [], history = [], moves = 0, sel = -1, busy = false, usedExtra = false, won = false, muted = false, fast = false;
+
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const colorsFor = i => Math.min(12, 3 + Math.floor(i / 7));
+
+  function topRun(t) { if (!t.length) return 0; let n = 1; while (n < t.length && t[t.length - 1 - n] === t[t.length - 1]) n++; return n; }
+  function canPour(a, b) { if (a === b || !a.length || b.length >= CAP) return false; return !b.length || b[b.length - 1] === a[a.length - 1]; }
+  function isSolved(ts) { return ts.every(t => !t.length || (t.length === CAP && topRun(t) === CAP)); }
+
+  function solve(init, cap = 300000) {
+    const seen = new Set(), path = []; let nodes = 0;
+    const key = ts => ts.map(t => t.join(",")).sort().join("|");
+    function dfs(ts) {
+      if (isSolved(ts)) return true;
+      if (++nodes > cap) return false;
+      seen.add(key(ts));
+      const cand = [];
+      for (let a = 0; a < ts.length; a++) {
+        if (!ts[a].length) continue;
+        const run = topRun(ts[a]), uniform = run === ts[a].length;
+        if (uniform && ts[a].length === CAP) continue;
+        for (let b = 0; b < ts.length; b++) {
+          if (!canPour(ts[a], ts[b])) continue;
+          if (uniform && !ts[b].length) continue;
+          const n = Math.min(run, CAP - ts[b].length);
+          const score = (ts[b].length ? 10 : 0) + n + (n === run ? 5 : 0) + (uniform ? 20 : 0);
+          cand.push([score, a, b, n]);
+        }
+      }
+      cand.sort((x, y) => y[0] - x[0]);
+      for (const [, a, b, n] of cand) {
+        const nt = ts.map(t => t.slice()), c = nt[a][nt[a].length - 1];
+        nt[a].length -= n; for (let k = 0; k < n; k++) nt[b].push(c);
+        if (seen.has(key(nt))) continue;
+        path.push([a, b]);
+        if (dfs(nt)) return true;
+        path.pop();
+        if (nodes > cap) return false;
+      }
+      return false;
+    }
+    return dfs(init.map(t => t.slice())) ? path.slice() : null;
+  }
+
+  function generate(i) {
+    const n = colorsFor(i);
+    for (let attempt = 0; ; attempt++) {
+      const r = rng(i * 7919 + attempt * 104729 + 13);
+      const pool = []; for (let c = 0; c < n; c++) for (let k = 0; k < CAP; k++) pool.push(c);
+      for (let k = pool.length - 1; k > 0; k--) { const j = Math.floor(r() * (k + 1)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
+      const ts = []; for (let c = 0; c < n; c++) ts.push(pool.slice(c * CAP, c * CAP + CAP));
+      ts.push([], []);
+      if (isSolved(ts)) continue;
+      if (solve(ts, 60000)) return ts;
+    }
+  }
+
+  function render() {
+    board.innerHTML = "";
+    tubes.forEach((t, i) => {
+      const d = document.createElement("div"); d.className = "tube" + (i === sel ? " sel" : "") + (t.length === CAP && topRun(t) === CAP ? " full" : "");
+      d.dataset.i = i; d.setAttribute("role", "button"); d.setAttribute("aria-label", `Tube ${i + 1}`);
+      t.forEach(c => { const l = document.createElement("div"); l.className = "layer"; l.style.background = COLORS[c]; d.appendChild(l); });
+      d.addEventListener("click", () => tap(i)); board.appendChild(d);
+    });
+    $("#moves").textContent = moves; $("#lvl").textContent = level + 1;
+    $("#undo").disabled = !history.length || busy; $("#extra").disabled = usedExtra || won || busy; $("#restart").disabled = busy;
+  }
+
+  function load(i) {
+    level = Math.max(0, Math.min(LEVELS - 1, i)); start = generate(level);
+    reset(); $("#levels").classList.remove("open");
+  }
+  function reset() {
+    tubes = start.map(t => t.slice()); history = []; moves = 0; sel = -1; busy = false; usedExtra = false; won = false;
+    $("#next").style.display = "none"; statusEl.textContent = "Pick a tube."; render();
+  }
+
+  let ac = null;
+  function beep(f, d = .12, type = "sine", v = .08) {
+    if (muted) return;
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.value = v; g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch (e) {}
+  }
+
+  function tap(i) {
+    if (busy || won || i < 0 || i >= tubes.length) return;
+    if (sel < 0) { if (tubes[i].length) { sel = i; beep(500, .06); render(); } return; }
+    if (sel === i) { sel = -1; render(); return; }
+    const a = sel, b = i;
+    if (!canPour(tubes[a], tubes[b])) {
+      if (tubes[i].length) { sel = i; beep(500, .06); } else { sel = -1; beep(150, .15, "square", .04); }
+      render(); return;
+    }
+    sel = -1; doPour(a, b);
+  }
+
+  function doPour(a, b) {
+    const n = Math.min(topRun(tubes[a]), CAP - tubes[b].length), color = tubes[a][tubes[a].length - 1];
+    const apply = () => {
+      history.push(tubes.map(t => t.slice()));
+      tubes[a].length -= n; for (let k = 0; k < n; k++) tubes[b].push(color);
+      moves++; busy = false; beep(300 + tubes[b].length * 90, .18); render(); check();
+    };
+    busy = true;
+    if (fast) { apply(); return; }
+    const ea = board.children[a], eb = board.children[b];
+    if (!ea || !eb) { apply(); return; }
+    const ra = ea.getBoundingClientRect(), rb = eb.getBoundingClientRect(), left = rb.left > ra.left;
+    const dx = rb.left - ra.left + (left ? -ra.width * .9 : ra.width * .9), dy = rb.top - ra.top - 34;
+    ea.classList.add("pouring"); ea.style.transform = `translate(${dx}px, ${dy}px) rotate(${left ? 55 : -55}deg)`;
+    $("#undo").disabled = $("#extra").disabled = $("#restart").disabled = true;
+    setTimeout(() => {
+      const s = document.createElement("div"), br = board.getBoundingClientRect();
+      s.className = "stream"; s.style.background = COLORS[color];
+      s.style.left = (rb.left - br.left + rb.width / 2 - 3) + "px"; s.style.top = (rb.top - br.top - 14) + "px"; s.style.height = (rb.height * .6) + "px";
+      board.appendChild(s); beep(420, .35, "sine", .05);
+      setTimeout(() => { s.remove(); apply(); }, 400);
+    }, 360);
+  }
+
+  function check() {
+    if (!isSolved(tubes)) { statusEl.textContent = `${moves} move${moves === 1 ? "" : "s"}.`; return; }
+    won = true; render();
+    const b = prog.best[level]; if (!b || moves < b) prog.best[level] = moves;
+    prog.unlocked = Math.max(prog.unlocked, Math.min(LEVELS, level + 2)); save();
+    statusEl.textContent = `🎉 Solved in ${moves} moves!`;
+    if (level < LEVELS - 1) $("#next").style.display = "inline-block"; else statusEl.textContent += " You finished every level!";
+    [523, 659, 784, 1047].forEach((f, k) => setTimeout(() => beep(f, .25, "triangle", .08), k * 120));
+    confetti(); buildLevels();
+  }
+
+  $("#undo").onclick = () => { if (busy || !history.length || won) return; tubes = history.pop(); moves = Math.max(0, moves - 1); sel = -1; render(); };
+  $("#restart").onclick = () => { if (!busy) reset(); };
+  $("#extra").onclick = () => { if (usedExtra || won || busy) return; usedExtra = true; tubes.push([]); sel = -1; statusEl.textContent = "Extra tube added!"; render(); };
+  $("#next").onclick = () => load(level + 1);
+  $("#pick").onclick = () => { buildLevels(); $("#levels").classList.toggle("open"); };
+  $("#mute").onclick = () => { muted = !muted; $("#mute").textContent = muted ? "🔇" : "🔊"; };
+  function buildLevels() {
+    const box = $("#levels"); box.innerHTML = "";
+    for (let i = 0; i < LEVELS; i++) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = i + 1;
+      if (prog.best[i]) b.className = "done"; else if (i + 1 > prog.unlocked) { b.className = "lock"; b.disabled = true; }
+      b.onclick = () => load(i); box.appendChild(b);
+    }
+  }
+
+  const fx = $("#fx"), fc = fx.getContext("2d"); let parts = [], raf = 0;
+  function confetti() {
+    fx.width = innerWidth; fx.height = innerHeight;
+    for (let i = 0; i < 160; i++) parts.push({ x: innerWidth / 2, y: innerHeight / 3, vx: (Math.random() - .5) * 14, vy: -Math.random() * 12 - 3, c: COLORS[i % 12], s: 5 + Math.random() * 6, life: 110 + Math.random() * 60 });
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+  function tick() {
+    fc.clearRect(0, 0, fx.width, fx.height);
+    parts = parts.filter(p => p.life-- > 0);
+    parts.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += .35; fc.fillStyle = p.c; fc.fillRect(p.x, p.y, p.s, p.s); });
+    raf = parts.length ? requestAnimationFrame(tick) : 0;
+    if (!raf) fc.clearRect(0, 0, fx.width, fx.height);
+  }
+
+  window.WaterSort = { solve, get tubes() { return tubes; }, tap, load, setFast(v) { fast = v; }, get won() { return won; }, get level() { return level; }, get levels() { return LEVELS; }, get moves() { return moves; }, generate };
+  buildLevels(); load(Math.min(prog.unlocked, LEVELS) - 1);
+})();
+</script><script src="../ads.js"></script></body></html>

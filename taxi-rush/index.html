@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taxi Rush | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1f2937; color: #fefce8; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #111827, #374151); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #facc15; border-radius: 1.25rem; background: rgb(17 24 39 / 92%); text-align: center; } a { color: #fde68a; } h1 { margin: .4rem 0; color: #facc15; }
+    .wrap { position: relative; width: 100%; margin: .75rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #facc15; border-radius: .6rem; background: #1b3a1b; touch-action: none; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #facc15; color: #1f2937; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: default; }
+    .panel { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: 1rem; border-radius: .5rem; background: rgb(3 7 18 / 88%); overflow: auto; }
+    .panel.show { display: flex; } .panel h2 { margin: 0; color: #facc15; } .panel p { margin: .15rem 0; } .big { font-size: 1.1rem; }
+    .shop { display: grid; gap: .4rem; width: min(100%, 30rem); margin: .4rem 0; } .shop div { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem .6rem; border: 1px solid #facc15; border-radius: .5rem; text-align: left; font-size: .9rem; } .shop small { color: #d1d5db; }
+    .pads { display: flex; justify-content: space-between; gap: .5rem; margin-top: .5rem; } .pads div { display: flex; gap: .5rem; } .pads button { min-width: 3.6rem; min-height: 3.2rem; font-size: 1.2rem; user-select: none; touch-action: none; }
+    #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; margin: .4rem 0 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🚕 Taxi Rush</h1>
+  <p>Pick up passengers, race them to their destination, and beat the 3-minute shift.</p>
+  <div class="wrap">
+    <canvas id="game" width="800" height="500" aria-label="Taxi Rush game"></canvas>
+    <div class="panel show" id="title"><h2>🚕 Taxi Rush</h2>
+      <p class="big">Grab glowing passengers, slow down to pick them up, then drive to the green destination before the fare timer runs out.</p>
+      <p>↑/W gas · ↓/S brake &amp; reverse · ←/→ or A/D steer · Space handbrake drift</p>
+      <p>Speed and near misses earn tips. Traffic hits cost time. Coins buy upgrades.</p>
+      <p>Coins: <strong id="titleCoins">0</strong> · Best shift: <strong id="titleBest">$0</strong></p>
+      <button id="startBtn" type="button">Start shift</button><button id="titleShopBtn" type="button">Upgrade shop</button>
+    </div>
+    <div class="panel" id="summary"><h2 id="sumTitle">Shift over!</h2>
+      <p id="sumLines"></p>
+      <p class="big">Coins: <strong id="sumCoins">0</strong></p>
+      <div class="shop" id="shop"></div>
+      <button id="nextBtn" type="button">Next shift</button>
+    </div>
+  </div>
+  <div class="pads"><div><button data-k="left" type="button">◀</button><button data-k="right" type="button">▶</button></div><div><button data-k="brake" type="button">Drift</button><button data-k="down" type="button">▼</button><button data-k="up" type="button">▲ Gas</button></div></div>
+  <p id="status" aria-live="polite">Arrows/WASD to drive, Space to drift.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), VW = 800, VH = 500;
+  const $ = id => document.getElementById(id);
+  const CELL = 240, ROAD = 84, N = 10, W = CELL * N, LANE = 19, SHIFT = 180, LIMIT = ROAD / 2 - 12;
+  const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const UPG = [
+    { id: "engine", name: "Engine", desc: "More top speed and acceleration" },
+    { id: "tires", name: "Tires", desc: "More grip and sharper steering" },
+    { id: "bumper", name: "Bumper", desc: "Smaller slowdown and time loss in crashes" }
+  ];
+  const COSTS = [80, 160, 300, 500, 800];
+  const hasProfiles = typeof GameProfiles !== "undefined";
+  const defaults = { coins: 0, best: 0, engine: 0, tires: 0, bumper: 0 };
+  let save = Object.assign({}, defaults, hasProfiles ? GameProfiles.getGame("taxi-rush", defaults) : JSON.parse(localStorage.getItem("taxi-rush") || "{}"));
+  function persist() { if (hasProfiles) GameProfiles.saveGame("taxi-rush", save); else localStorage.setItem("taxi-rush", JSON.stringify(save)); }
+
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const blocks = [], palette = ["#8b5e3c", "#6b7280", "#9a3412", "#475569", "#7c3aed", "#0f766e", "#a16207", "#be185d"];
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x0 = i * CELL + ROAD / 2, y0 = j * CELL + ROAD / 2, s = CELL - ROAD;
+    const park = rnd() < 0.12, b = { x: x0, y: y0, w: s, h: s, park, subs: [] };
+    if (!park) {
+      if (rnd() < 0.6) { const c = 0.35 + rnd() * 0.3; b.subs.push({ x: x0 + 8, y: y0 + 8, w: (s - 16) * c - 3, h: s - 16, c: palette[Math.floor(rnd() * 8)] }, { x: x0 + 8 + (s - 16) * c + 3, y: y0 + 8, w: (s - 16) * (1 - c) - 3, h: s - 16, c: palette[Math.floor(rnd() * 8)] }); }
+      else b.subs.push({ x: x0 + 8, y: y0 + 8, w: s - 16, h: s - 16, c: palette[Math.floor(rnd() * 8)] });
+    } else b.subs.push({ x: x0 + 14, y: y0 + 14, w: s - 28, h: s - 28, c: "#15803d", park: true });
+    blocks.push(b);
+  }
+
+  const keys = { up: false, down: false, left: false, right: false, brake: false };
+  const G = { mode: "title", t: 0, car: null, traffic: [], waiting: [], fare: null, floats: [], shake: 0, cooldown: 0, stats: null, msg: "", msgT: 0, time: SHIFT };
+  const R = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lvl = id => save[id] || 0;
+
+  function stats() {
+    return { max: 330 + lvl("engine") * 38, acc: 240 + lvl("engine") * 45, grip: 8 + lvl("tires") * 1.8, turn: 2.5 + lvl("tires") * 0.22,
+      bumpV: 0.35 + lvl("bumper") * 0.09, bumpT: Math.max(0.6, 2.4 - lvl("bumper") * 0.4) };
+  }
+
+  function roadPoint() {
+    const horiz = Math.random() < 0.5, line = Math.floor(R(0, N + 1)) * CELL, seg = Math.floor(R(0, N)) * CELL + CELL / 2 + R(-50, 50);
+    return horiz ? { x: seg, y: line } : { x: line, y: seg };
+  }
+  function farPoint(from, minD) { let p; for (let k = 0; k < 40; k++) { p = roadPoint(); if (Math.hypot(p.x - from.x, p.y - from.y) >= minD) return p; } return p; }
+
+  function laneOff(d) { return [-DIRS[d][1] * LANE, DIRS[d][0] * LANE]; }
+  function spawnTraffic() {
+    const i = Math.floor(R(0, N + 1)), j = Math.floor(R(0, N + 1));
+    let d, tries = 0;
+    do { d = Math.floor(R(0, 4)); tries++; } while (tries < 30 && (i + DIRS[d][0] < 0 || i + DIRS[d][0] > N || j + DIRS[d][1] < 0 || j + DIRS[d][1] > N));
+    const o = laneOff(d), adv = R(20, CELL - 20);
+    return { x: i * CELL + DIRS[d][0] * adv + o[0], y: j * CELL + DIRS[d][1] * adv + o[1], dir: d, v: 0, base: R(80, 140), stun: 0, nm: 0, color: ["#ef4444", "#3b82f6", "#e5e7eb", "#22c55e", "#a855f7", "#f97316", "#14b8a6"][Math.floor(R(0, 7))] };
+  }
+
+  function newFarePoint() { const p = farPoint(G.car, 450); return { x: p.x, y: p.y, wait: R(26, 38) }; }
+
+  function startShift() {
+    G.mode = "play"; G.time = SHIFT; G.t = 0; G.floats = []; G.fare = null; G.cooldown = 0; G.shake = 0;
+    const sx = 5 * CELL, sy = 5 * CELL;
+    G.car = { x: sx, y: sy + LANE, a: 0, vx: 0, vy: 0, flash: 0 };
+    G.traffic = []; while (G.traffic.length < 30) { const c = spawnTraffic(); if (Math.hypot(c.x - sx, c.y - sy) > 300) G.traffic.push(c); }
+    G.waiting = []; for (let k = 0; k < 3; k++) G.waiting.push(newFarePoint());
+    G.stats = { fares: 0, earned: 0, tips: 0, nearMisses: 0, crashes: 0, failed: 0 };
+    ["title", "summary"].forEach(id => $(id).classList.remove("show"));
+    say("Find a glowing passenger!");
+  }
+  function say(t) { G.msg = t; G.msgT = 3; $("status").textContent = t; }
+  function float(text, x, y, color) { G.floats.push({ text, x, y, color: color || "#fde047", t: 1.6 }); }
+
+  function endShift() {
+    G.mode = "summary"; const s = G.stats; save.coins += s.earned; if (s.earned > save.best) save.best = s.earned; persist();
+    $("sumTitle").textContent = "Shift over!";
+    $("sumLines").innerHTML = `Fares: <b>${s.fares}</b> · Missed: <b>${s.failed}</b><br>Earned: <b>$${s.earned}</b> (tips $${s.tips})<br>Near misses: <b>${s.nearMisses}</b> · Crashes: <b>${s.crashes}</b><br>Best shift: $${save.best}`;
+    renderShop(); $("summary").classList.add("show"); $("nextBtn").textContent = "Next shift";
+  }
+  function renderShop() {
+    $("sumCoins").textContent = save.coins; $("titleCoins").textContent = save.coins; $("titleBest").textContent = "$" + save.best;
+    const shop = $("shop"); shop.innerHTML = "";
+    UPG.forEach(u => {
+      const l = lvl(u.id), maxed = l >= COSTS.length, row = document.createElement("div");
+      row.innerHTML = `<span><b>${u.name}</b> Lv ${l}/${COSTS.length}<br><small>${u.desc}</small></span>`;
+      const b = document.createElement("button"); b.type = "button"; b.textContent = maxed ? "MAX" : "Buy $" + COSTS[l]; b.disabled = maxed || save.coins < COSTS[l];
+      b.addEventListener("click", () => { if (maxed || save.coins < COSTS[l]) return; save.coins -= COSTS[l]; save[u.id] = l + 1; persist(); renderShop(); });
+      row.appendChild(b); shop.appendChild(row);
+    });
+  }
+
+  function update(dt) {
+    if (G.mode !== "play") return;
+    const S = stats(), c = G.car;
+    G.t += dt; G.time -= dt; G.cooldown = Math.max(0, G.cooldown - dt); G.shake = Math.max(0, G.shake - dt); c.flash = Math.max(0, c.flash - dt); G.msgT -= dt;
+    if (G.time <= 0) { G.time = 0; if (G.fare) G.stats.failed++; endShift(); return; }
+    // steer from the forward speed, then split velocity in the new frame so the car can drift
+    let fx = Math.cos(c.a), fy = Math.sin(c.a);
+    const vf0 = c.vx * fx + c.vy * fy, steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    c.a += steer * S.turn * clamp(vf0 / 140, -1, 1) * (keys.brake ? 1.45 : 1) * (1 - 0.3 * Math.min(1, Math.abs(vf0) / S.max)) * dt;
+    fx = Math.cos(c.a); fy = Math.sin(c.a); const rx = -fy, ry = fx;
+    let vf = c.vx * fx + c.vy * fy, vl = c.vx * rx + c.vy * ry;
+    if (keys.up) vf += S.acc * dt;
+    if (keys.down) vf -= (vf > 20 ? S.acc * 2.2 : S.acc * 0.6) * dt;
+    vf *= Math.exp(-0.28 * dt);
+    if (keys.brake) { vf *= Math.exp(-1.1 * dt); vl *= Math.exp(-1.3 * dt); } else vl *= Math.exp(-S.grip * dt);
+    vf = clamp(vf, -S.max * 0.4, S.max);
+    c.vx = fx * vf + rx * vl; c.vy = fy * vf + ry * vl;
+    c.x += c.vx * dt; c.y += c.vy * dt;
+    collideBuildings(c);
+    c.x = clamp(c.x, -LIMIT, W + LIMIT); c.y = clamp(c.y, -LIMIT, W + LIMIT);
+    const speed = Math.hypot(c.vx, c.vy);
+    G.traffic.forEach(t => {
+      t.nm = Math.max(0, t.nm - dt); t.stun = Math.max(0, t.stun - dt);
+      const d = DIRS[t.dir]; let target = t.base;
+      for (const o of G.traffic) {
+        if (o === t || o.dir !== t.dir) continue;
+        const ahead = (o.x - t.x) * d[0] + (o.y - t.y) * d[1], cross = Math.abs((o.x - t.x) * d[1] + (o.y - t.y) * d[0]);
+        if (cross < 14 && ahead > 0 && ahead < 60) target = Math.min(target, ahead < 40 ? 0 : o.v);
+      }
+      const pa = (c.x - t.x) * d[0] + (c.y - t.y) * d[1], pc = Math.abs((c.x - t.x) * d[1] + (c.y - t.y) * d[0]);
+      if (pc < 16 && pa > 0 && pa < 55) target = 0;
+      if (t.stun > 0) target = 0;
+      t.v += clamp(target - t.v, -300 * dt, 70 * dt);
+      moveTraffic(t, t.v * dt);
+      const dx = c.x - t.x, dy = c.y - t.y, dist = Math.hypot(dx, dy);
+      if (dist < 24) {
+        if (G.cooldown <= 0) {
+          G.cooldown = 0.8; G.shake = 0.3; c.flash = 0.3; G.stats.crashes++; t.stun = 1.2; t.v = 0;
+          c.vx *= S.bumpV; c.vy *= S.bumpV; G.time = Math.max(0, G.time - S.bumpT); float("-" + S.bumpT.toFixed(1) + "s", c.x, c.y - 30, "#f87171"); say("Crash! Time lost.");
+        }
+        const n = dist || 1; c.x += dx / n * (25 - dist); c.y += dy / n * (25 - dist);
+      } else if (dist < 40 && speed > 180 && t.nm <= 0 && G.cooldown <= 0) {
+        t.nm = 2; G.stats.nearMisses++;
+        if (G.fare) { G.fare.near++; float("Near miss! +$4", c.x, c.y - 30, "#67e8f9"); } else float("Near miss!", c.x, c.y - 30, "#67e8f9");
+      }
+    });
+    for (let k = 0; k < G.waiting.length; k++) {
+      const p = G.waiting[k]; p.wait -= dt;
+      if (!G.fare && p.wait <= 0) { G.waiting[k] = newFarePoint(); continue; }
+      if (G.fare) continue;
+      const d = Math.hypot(c.x - p.x, c.y - p.y);
+      if (d < 52 && speed < 170) {
+        const dest = farPoint(p, 700), dist = Math.abs(dest.x - p.x) + Math.abs(dest.y - p.y), total = 9 + dist / (150 + lvl("engine") * 12);
+        G.fare = { dest, dist, total, left: total, near: 0, reward: Math.round(10 + dist / 22) };
+        G.waiting.splice(k, 1); G.waiting.push(newFarePoint()); say("Passenger aboard! Go to the green flag."); float("Pickup!", c.x, c.y - 30, "#86efac"); break;
+      } else if (d < 52) say("Slow down to pick up the passenger!");
+    }
+    if (G.fare) {
+      const f = G.fare; f.left -= dt;
+      const d = Math.hypot(c.x - f.dest.x, c.y - f.dest.y);
+      if (d < 56 && speed < 200) {
+        const ratio = Math.max(0, f.left / f.total), speedTip = Math.round(f.reward * 0.6 * ratio), nearTip = Math.min(10, f.near) * 4, total = f.reward + speedTip + nearTip, bonus = Math.round(5 + ratio * 7);
+        G.stats.fares++; G.stats.earned += total; G.stats.tips += speedTip + nearTip; G.time += bonus;
+        float("$" + total + " (tip $" + (speedTip + nearTip) + ")", c.x, c.y - 40, "#fde047"); float("+" + bonus + "s", c.x, c.y - 62, "#86efac");
+        say("Fare complete: $" + total + "! +" + bonus + "s"); G.fare = null;
+      } else if (f.left <= 0) { G.stats.failed++; G.fare = null; float("Fare lost!", c.x, c.y - 30, "#f87171"); say("Too slow, the passenger left."); }
+    }
+    G.floats.forEach(f => { f.t -= dt; f.y -= 22 * dt; }); G.floats = G.floats.filter(f => f.t > 0);
+  }
+
+  function moveTraffic(t, dist) {
+    const d = DIRS[t.dir], horiz = d[0] !== 0, p = horiz ? t.x : t.y, sgn = horiz ? d[0] : d[1], p2 = p + sgn * dist;
+    let node = null;
+    if (sgn > 0) { const k = Math.floor(p / CELL) + 1; if (p < k * CELL && k * CELL <= p2) node = k; }
+    else { const k = Math.ceil(p / CELL) - 1; if (p2 <= k * CELL && k * CELL < p) node = k; }
+    if (node === null) { if (horiz) t.x = p2; else t.y = p2; return; }
+    const lineIdx = Math.round((horiz ? t.y : t.x) / CELL), ni = horiz ? node : lineIdx, nj = horiz ? lineIdx : node;
+    const opts = [];
+    for (let nd = 0; nd < 4; nd++) {
+      if (nd === (t.dir + 2) % 4) continue;
+      const a = ni + DIRS[nd][0], b = nj + DIRS[nd][1]; if (a < 0 || a > N || b < 0 || b > N) continue;
+      opts.push(nd); if (nd === t.dir) opts.push(nd, nd);
+    }
+    t.dir = opts.length ? opts[Math.floor(Math.random() * opts.length)] : (t.dir + 2) % 4;
+    const o = laneOff(t.dir); t.x = ni * CELL + o[0]; t.y = nj * CELL + o[1];
+  }
+
+  function collideBuildings(c) {
+    const r = 13, i0 = clamp(Math.floor((c.x - r) / CELL), 0, N - 1), j0 = clamp(Math.floor((c.y - r) / CELL), 0, N - 1);
+    for (let i = i0; i <= Math.min(N - 1, i0 + 1); i++) for (let j = j0; j <= Math.min(N - 1, j0 + 1); j++) {
+      const b = blocks[i * N + j], x0 = b.x + 4, y0 = b.y + 4, x1 = b.x + b.w - 4, y1 = b.y + b.h - 4;
+      const px = clamp(c.x, x0, x1), py = clamp(c.y, y0, y1); let dx = c.x - px, dy = c.y - py, d = Math.hypot(dx, dy);
+      if (d >= r) continue;
+      if (d === 0) { dx = c.x < (x0 + x1) / 2 ? -1 : 1; dy = 0; d = 1; }
+      const nx = dx / d, ny = dy / d; c.x += nx * (r - d); c.y += ny * (r - d);
+      const vn = c.vx * nx + c.vy * ny;
+      if (vn < 0) { c.vx -= vn * nx * 1.3; c.vy -= vn * ny * 1.3; if (-vn > 120) { c.vx *= 0.7; c.vy *= 0.7; G.shake = 0.15; } }
+    }
+  }
+
+  function drawCar(x, y, a, color, taxi) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(-17, -8, 36, 20);
+    ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(-18, -10, 36, 20, 5); ctx.fill();
+    ctx.fillStyle = "#111827"; ctx.fillRect(-6, -8, 12, 16); ctx.fillStyle = "#93c5fd"; ctx.fillRect(7, -8, 5, 16);
+    ctx.fillStyle = color; ctx.fillRect(-5, -7, 10, 14);
+    if (taxi) { ctx.fillStyle = "#fff"; ctx.fillRect(-3, -4, 6, 8); ctx.fillStyle = "#111"; ctx.fillRect(-12, -10, 3, 20); ctx.fillRect(-18, -10, 2, 20); }
+    ctx.fillStyle = "#fef9c3"; ctx.fillRect(16, -9, 2, 4); ctx.fillRect(16, 5, 2, 4); ctx.fillStyle = "#ef4444"; ctx.fillRect(-18, -9, 2, 4); ctx.fillRect(-18, 5, 2, 4);
+    ctx.restore();
+  }
+  function nearestWaiting() { let best = null, bd = 1e9; G.waiting.forEach(p => { const d = Math.hypot(p.x - G.car.x, p.y - G.car.y); if (d < bd) { bd = d; best = p; } }); return best; }
+  function drawWorld(camX, camY) {
+    ctx.fillStyle = "#1b3a1b"; ctx.fillRect(0, 0, VW, VH);
+    ctx.save(); ctx.translate(-camX, -camY);
+    const x0 = camX, y0 = camY, x1 = camX + VW, y1 = camY + VH;
+    ctx.fillStyle = "#3a3f47";
+    for (let k = 0; k <= N; k++) { ctx.fillRect(k * CELL - ROAD / 2, -ROAD / 2, ROAD, W + ROAD); ctx.fillRect(-ROAD / 2, k * CELL - ROAD / 2, W + ROAD, ROAD); }
+    ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.setLineDash([16, 14]);
+    for (let k = 0; k <= N; k++) { ctx.beginPath(); ctx.moveTo(k * CELL, -ROAD / 2); ctx.lineTo(k * CELL, W + ROAD / 2); ctx.moveTo(-ROAD / 2, k * CELL); ctx.lineTo(W + ROAD / 2, k * CELL); ctx.stroke(); }
+    ctx.setLineDash([]);
+    blocks.forEach(b => {
+      if (b.x + b.w < x0 || b.x > x1 || b.y + b.h < y0 || b.y > y1) return;
+      ctx.fillStyle = b.park ? "#4d7c0f" : "#9ca3af"; ctx.fillRect(b.x, b.y, b.w, b.h);
+      b.subs.forEach(s => {
+        if (s.park) { ctx.fillStyle = s.c; ctx.fillRect(s.x, s.y, s.w, s.h); ctx.fillStyle = "#166534"; for (let q = 0; q < 5; q++) { ctx.beginPath(); ctx.arc(s.x + 20 + (q * 37) % (s.w - 30), s.y + 20 + (q * 53) % (s.h - 30), 11, 0, 7); ctx.fill(); } return; }
+        ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(s.x + 5, s.y + 5, s.w, s.h);
+        ctx.fillStyle = s.c; ctx.fillRect(s.x, s.y, s.w, s.h); ctx.fillStyle = "rgba(255,255,255,.18)"; ctx.fillRect(s.x + 6, s.y + 6, s.w - 12, s.h - 12);
+        ctx.fillStyle = "rgba(255,255,200,.35)"; for (let wx = s.x + 12; wx < s.x + s.w - 14; wx += 18) for (let wy = s.y + 12; wy < s.y + s.h - 14; wy += 18) ctx.fillRect(wx, wy, 8, 8);
+      });
+    });
+    const pulse = 1 + Math.sin(G.t * 6) * 0.15;
+    if (!G.fare) G.waiting.forEach(p => {
+      const g = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, 46 * pulse); g.addColorStop(0, "rgba(253,224,71,.95)"); g.addColorStop(1, "rgba(253,224,71,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, 46 * pulse, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(p.x, p.y - 7, 5, 0, 7); ctx.fill(); ctx.fillStyle = "#ec4899"; ctx.fillRect(p.x - 5, p.y - 2, 10, 12);
+      ctx.strokeStyle = p.wait < 8 ? "#ef4444" : "#fde047"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 26, -Math.PI / 2, -Math.PI / 2 + Math.max(0, p.wait / 38) * Math.PI * 2); ctx.stroke();
+    });
+    if (G.fare) {
+      const d = G.fare.dest, g = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, 52 * pulse); g.addColorStop(0, "rgba(74,222,128,.95)"); g.addColorStop(1, "rgba(74,222,128,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(d.x, d.y, 52 * pulse, 0, 7); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(d.x - 6, d.y + 14); ctx.lineTo(d.x - 6, d.y - 16); ctx.stroke(); ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.moveTo(d.x - 6, d.y - 16); ctx.lineTo(d.x + 14, d.y - 9); ctx.lineTo(d.x - 6, d.y - 2); ctx.fill();
+    }
+    G.traffic.forEach(t => { if (t.x > x0 - 40 && t.x < x1 + 40 && t.y > y0 - 40 && t.y < y1 + 40) drawCar(t.x, t.y, t.dir * Math.PI / 2, t.color, false); });
+    const c = G.car; drawCar(c.x, c.y, c.a, c.flash > 0 && Math.floor(G.t * 20) % 2 ? "#fff" : "#facc15", true);
+    const tg = G.fare ? G.fare.dest : nearestWaiting();
+    if (tg) {
+      const ang = Math.atan2(tg.y - c.y, tg.x - c.x);
+      ctx.save(); ctx.translate(c.x + Math.cos(ang) * 58, c.y + Math.sin(ang) * 58); ctx.rotate(ang); ctx.fillStyle = G.fare ? "#4ade80" : "#fde047"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -10); ctx.lineTo(-3, 0); ctx.lineTo(-8, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+    ctx.font = "bold 16px Arial"; ctx.textAlign = "center";
+    G.floats.forEach(f => { ctx.globalAlpha = Math.min(1, f.t); ctx.fillStyle = "#000"; ctx.fillText(f.text, f.x + 1, f.y + 1); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }); ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+  function drawHUD() {
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(8, 8, 190, 62);
+    ctx.fillStyle = G.time < 20 ? "#f87171" : "#fff"; ctx.font = "bold 22px Arial";
+    ctx.fillText("⏱ " + Math.floor(G.time / 60) + ":" + String(Math.floor(G.time % 60)).padStart(2, "0"), 16, 34);
+    ctx.fillStyle = "#fde047"; ctx.font = "bold 18px Arial"; ctx.fillText("$" + G.stats.earned + "  · fares " + G.stats.fares, 16, 58);
+    if (G.fare) {
+      const f = G.fare, r = clamp(f.left / f.total, 0, 1); ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(8, 76, 190, 34); ctx.fillStyle = "#374151"; ctx.fillRect(14, 96, 178, 8);
+      ctx.fillStyle = r < 0.25 ? "#ef4444" : "#4ade80"; ctx.fillRect(14, 96, 178 * r, 8); ctx.fillStyle = "#fff"; ctx.font = "bold 13px Arial"; ctx.fillText("Fare $" + f.reward + " · " + Math.max(0, f.left).toFixed(1) + "s", 14, 91);
+    }
+    ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(8, VH - 34, 110, 26); ctx.fillStyle = "#fff"; ctx.font = "bold 15px Arial"; ctx.fillText(Math.round(Math.hypot(G.car.vx, G.car.vy) / 3) + " km/h", 16, VH - 15);
+    if (G.msgT > 0) { ctx.textAlign = "center"; ctx.font = "bold 18px Arial"; const w = ctx.measureText(G.msg).width + 24; ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(VW / 2 - w / 2, VH - 44, w, 30); ctx.fillStyle = "#fff"; ctx.fillText(G.msg, VW / 2, VH - 23); }
+    const m = 130, mx = VW - m - 10, my = 10, sc = m / (W + ROAD);
+    ctx.fillStyle = "rgba(15,23,42,.85)"; ctx.fillRect(mx - 2, my - 2, m + 4, m + 4); ctx.strokeStyle = "#64748b"; ctx.lineWidth = 2;
+    for (let k = 0; k <= N; k++) { const p = (k * CELL + ROAD / 2) * sc; ctx.beginPath(); ctx.moveTo(mx + p, my); ctx.lineTo(mx + p, my + m); ctx.moveTo(mx, my + p); ctx.lineTo(mx + m, my + p); ctx.stroke(); }
+    const mp = (x, y) => [mx + (x + ROAD / 2) * sc, my + (y + ROAD / 2) * sc];
+    G.traffic.forEach(t => { const [a, b] = mp(t.x, t.y); ctx.fillStyle = "#94a3b8"; ctx.fillRect(a - 1, b - 1, 2, 2); });
+    if (!G.fare) G.waiting.forEach(p => { const [a, b] = mp(p.x, p.y); ctx.fillStyle = "#fde047"; ctx.beginPath(); ctx.arc(a, b, 4, 0, 7); ctx.fill(); });
+    else { const [a, b] = mp(G.fare.dest.x, G.fare.dest.y); ctx.fillStyle = "#4ade80"; ctx.beginPath(); ctx.arc(a, b, 5, 0, 7); ctx.fill(); }
+    const [pa, pb] = mp(G.car.x, G.car.y); ctx.save(); ctx.translate(pa, pb); ctx.rotate(G.car.a); ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4); ctx.lineTo(-4, 4); ctx.fill(); ctx.restore();
+  }
+  function draw() {
+    if (!G.car) { ctx.fillStyle = "#1b3a1b"; ctx.fillRect(0, 0, VW, VH); return; }
+    let cx = G.car.x - VW / 2, cy = G.car.y - VH / 2; if (G.shake > 0) { cx += R(-5, 5); cy += R(-5, 5); }
+    drawWorld(cx, cy); if (G.mode === "play") drawHUD();
+  }
+
+  let last = performance.now();
+  function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+
+  const keyMap = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", Space: "brake" };
+  document.addEventListener("keydown", e => { const k = keyMap[e.code]; if (k) { keys[k] = true; e.preventDefault(); } });
+  document.addEventListener("keyup", e => { const k = keyMap[e.code]; if (k) { keys[k] = false; e.preventDefault(); } });
+  window.addEventListener("blur", () => Object.keys(keys).forEach(k => keys[k] = false));
+  document.querySelectorAll("[data-k]").forEach(b => {
+    const k = b.dataset.k; b.addEventListener("pointerdown", e => { e.preventDefault(); keys[k] = true; });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(n => b.addEventListener(n, () => { keys[k] = false; }));
+  });
+  $("startBtn").addEventListener("click", startShift); $("nextBtn").addEventListener("click", startShift);
+  $("titleShopBtn").addEventListener("click", () => { $("title").classList.remove("show"); $("sumTitle").textContent = "Upgrade shop"; $("sumLines").textContent = "Spend coins, then start your shift."; $("nextBtn").textContent = "Start shift"; renderShop(); $("summary").classList.add("show"); });
+  renderShop();
+  window.__taxi = { G, keys, update, startShift, CELL, N, save };
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

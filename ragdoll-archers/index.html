@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ragdoll Archers | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #172554; color: #eff6ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #172554, #1e3a8a); }
+    main { width: min(100%, 62rem); padding: 1rem 1.25rem; border: .2rem solid #93c5fd; border-radius: 1.25rem; background: rgb(23 37 84 / 90%); text-align: center; } a { color: #bfdbfe; } h1 { margin: .4rem 0; color: #fde68a; }
+    .stage { position: relative; width: 100%; margin: .6rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #93c5fd; border-radius: .6rem; background: #7dd3fc; touch-action: none; cursor: crosshair; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde68a; color: #172554; cursor: pointer; font: inherit; font-weight: bold; margin: .2rem; }
+    button:disabled { opacity: .4; cursor: not-allowed; } button.on { outline: .2rem solid #fff; background: #fbbf24; } button.alt { background: #93c5fd; }
+    .ov { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; padding: .5rem; background: rgb(15 23 42 / 82%); border-radius: .6rem; overflow: auto; }
+    .ov[hidden] { display: none; } .ov h2 { margin: .2rem; color: #fde68a; font-size: clamp(1.2rem, 4vw, 2rem); } .ov p { margin: .2rem; } .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; }
+    #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; } #bar { min-height: 2.6rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🏹 Ragdoll Archers</h1>
+  <div class="stage">
+    <canvas id="game" width="960" height="540" aria-label="Ragdoll Archers game"></canvas>
+    <div class="ov" id="menu">
+      <h2>🏹 Ragdoll Archers</h2>
+      <p>Coins: <strong id="coins">0</strong> 🪙 · Best of 3 rounds</p>
+      <div class="row"><button id="m1" type="button">1 Player vs Robot</button><button id="m2" type="button">2 Players (same screen)</button><button id="mb" class="alt" type="button">Watch robots</button></div>
+      <div class="row">Robot: <button data-diff="easy" type="button">Easy</button><button data-diff="normal" class="on" type="button">Normal</button><button data-diff="hard" type="button">Hard</button><button id="wind" type="button" class="on">Wind: On</button></div>
+      <p>Special arrows (3 per round each, buy once):</p>
+      <div class="row" id="shop"></div>
+      <p style="font-size:.85rem">Drag back from anywhere to aim and set power, release to shoot. Head shots hurt most. Win rounds and matches to earn coins.</p>
+    </div>
+    <div class="ov" id="msg" hidden><h2 id="mt"></h2><p id="mp"></p><div class="row" id="mbtn"></div></div>
+  </div>
+  <div id="bar" class="row"></div>
+  <p id="status" aria-live="polite"></p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 960, H = 540, G = 0.22, VMAX = 17, TYPES = ["normal", "fire", "triple", "poison"];
+  const INFO = { normal: ["🏹", "Arrow", 0], fire: ["🔥", "Fire", 30], triple: ["🔱", "Triple", 50], poison: ["☠️", "Poison", 40] };
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const KEY = "ragdollArchers";
+  let save = { coins: 0, owned: { fire: false, triple: false, poison: false } };
+  try { const s = window.GameProfiles ? GameProfiles.getGame(KEY, save) : JSON.parse(localStorage.getItem(KEY) || "null"); if (s) save = Object.assign(save, s); } catch (e) {}
+  function persist() { try { if (window.GameProfiles) GameProfiles.saveGame(KEY, save); else localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  const S = { mode: "1p", diff: "normal", windOn: true, phase: "menu", t: 0, turn: 0, round: 1, wins: [0, 0], ground: [], arrows: [], parts: [], arch: [], w: 0, timer: 0, turns: 0, last: 0, drag: null, ai: null, matchOver: false };
+  let menuDiff = "normal", windOpt = true;
+
+  const bump = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
+  function genGround() {
+    const mid = rnd(0, 85), mx = rnd(440, 520); S.ground = [];
+    for (let x = 0; x <= W; x++) S.ground.push(440 - 60 * bump(x, 110, 140) - 60 * bump(x, 850, 140) - mid * bump(x, mx, 70) + 4 * Math.sin(x * 0.03));
+  }
+  const gy = x => S.ground[Math.max(0, Math.min(W, Math.round(x)))];
+
+  const OFF = [[0, -54], [0, -44], [0, -24], [0, -44], [0, -44], [-4, -12], [5, -12], [-5, 0], [6, 0]];
+  const LINKS = [[0, 1, 10], [1, 2, 20], [2, 5, 12], [5, 7, 12], [2, 6, 12], [6, 8, 12], [1, 3, 24, 1], [1, 4, 24, 1]];
+  const SEGS = [[1, 2, 7], [2, 5, 5], [5, 7, 5], [2, 6, 5], [6, 8, 5], [1, 3, 4], [1, 4, 4]];
+  function makeArcher(i, human) {
+    const d = i ? -1 : 1, x = i ? 850 : 110, a = { i, d, x, y: gy(x), hp: 100, human, stagger: 0, dead: false, poison: 0, burn: 0, dotT: 0, sel: "normal", ammo: {}, aim: { x: d, y: -0.35, pull: 0 }, pts: [] };
+    OFF.forEach(o => { const px = x + d * o[0], py = a.y + o[1]; a.pts.push({ x: px, y: py, px, py }); });
+    TYPES.forEach(t => a.ammo[t] = 3);
+    return a;
+  }
+  function target(a, k) {
+    const o = OFF[k], ap = a.aim;
+    if (k === 3) return { x: a.x + ap.x * 24, y: a.y - 44 + ap.y * 24 };
+    if (k === 4) { const l = 24 - ap.pull * 14; return { x: a.x + ap.x * l, y: a.y - 44 + ap.y * l }; }
+    return { x: a.x + a.d * o[0], y: a.y + o[1] };
+  }
+  function updRag(a) {
+    a.stagger = a.dead ? 1 : Math.max(0, a.stagger - 0.02);
+    const s = a.dead ? 0 : 0.3 * (1 - a.stagger);
+    a.pts.forEach((p, k) => {
+      const vx = (p.x - p.px) * 0.97, vy = (p.y - p.py) * 0.97 + 0.35;
+      p.px = p.x; p.py = p.y; p.x += vx; p.y += vy;
+      if (s > 0) { const t = target(a, k); p.x += (t.x - p.x) * s; p.y += (t.y - p.y) * s; }
+    });
+    for (let it = 0; it < 4; it++) {
+      LINKS.forEach(([i, j, len, mx]) => {
+        const p = a.pts[i], q = a.pts[j]; let dx = q.x - p.x, dy = q.y - p.y; const d = Math.hypot(dx, dy) || 0.001;
+        if (mx && d <= len) return; const f = (d - len) / d / 2; dx *= f; dy *= f; p.x += dx; p.y += dy; q.x -= dx; q.y -= dy;
+      });
+      a.pts.forEach(p => { const g = gy(p.x); if (p.y > g) { p.y = g; p.px += (p.x - p.px) * 0.3; } });
+    }
+  }
+  const segDist = (px, py, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy || 1; let t = ((px - a.x) * dx + (py - a.y) * dy) / l; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - a.x - dx * t, py - a.y - dy * t); };
+  function hitTest(a, x, y) {
+    if (Math.hypot(x - a.pts[0].x, y - a.pts[0].y) < 11) return { part: "head", dmg: 50, k: 0 };
+    for (const [i, j, r] of SEGS) if (segDist(x, y, a.pts[i], a.pts[j]) < r) return { part: i === 1 && j === 2 ? "body" : "limb", dmg: i === 1 && j === 2 ? 25 : 12, k: j };
+    return null;
+  }
+  function damage(a, n, kind) {
+    if (a.dead) return;
+    a.hp = Math.max(kind === "poison" ? 1 : 0, a.hp - n);
+    if (a.hp <= 0) a.dead = true;
+  }
+  function burst(x, y, c, n, sp) { for (let i = 0; i < n; i++) { const an = rnd(0, 6.283), v = rnd(0.5, sp); S.parts.push({ x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v - 1, life: rnd(20, 45), c, g: 0.12 }); } }
+  function floatText(x, y, t, c) { S.parts.push({ x, y, vx: 0, vy: -0.8, life: 50, c, txt: t, g: 0 }); }
+
+  function launch(a, ax, ay, power, type) {
+    const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
+    const v = Math.max(0.12, Math.min(1, power)) * VMAX, nk = a.pts[1], n = type === "triple" ? 3 : 1;
+    for (let k = 0; k < n; k++) {
+      const an = Math.atan2(ay, ax) + (n === 3 ? (k - 1) * 0.07 : 0);
+      S.arrows.push({ x: nk.x + Math.cos(an) * 22, y: nk.y + Math.sin(an) * 22, vx: Math.cos(an) * v, vy: Math.sin(an) * v, type, owner: a.i, age: 0 });
+    }
+    if (type !== "normal") a.ammo[type]--;
+    a.aim.pull = 0; a.stagger = Math.max(a.stagger, 0.15);
+    S.phase = "fly"; S.turns++; S.last = a.i; S.drag = null; S.ai = null; updBar(); setStatus("");
+  }
+  function applyHit(ar, v, h) {
+    const a = S.arch[1 - ar.owner], vx = ar.vx, vy = ar.vy;
+    let dmg = h.dmg + (ar.type === "fire" ? 8 : 0);
+    if (a.dead) dmg = 0;
+    const mult = h.part === "head" ? 1.6 : 1;
+    a.pts.forEach(p => { const d = Math.hypot(p.x - v.x, p.y - v.y), w = 1 / (1 + d / 25) ** 2; p.px -= vx * 0.35 * w * mult; p.py -= vy * 0.35 * w * mult; });
+    a.stagger = 1;
+    if (dmg) { damage(a, dmg, "hit"); floatText(v.x, v.y - 14, (h.part === "head" ? "HEADSHOT -" : "-") + dmg, h.part === "head" ? "#fde047" : "#fff"); }
+    if (ar.type === "fire" && !a.dead) a.burn = 3;
+    if (ar.type === "poison" && !a.dead) a.poison = 5;
+    if (a.dead) a.pts.forEach(p => { p.px -= vx * 0.25; p.py -= vy * 0.25 - 1; });
+    burst(v.x, v.y, "#dc2626", h.part === "head" ? 16 : 8, 3);
+    const p = a.pts[h.k];
+    S.parts.push({ stuck: true, a, k: h.k, ox: v.x - p.x, oy: v.y - p.y, an: Math.atan2(ar.vy, ar.vx), life: 600, type: ar.type, c: "#fff" });
+  }
+
+  function stepArrows() {
+    for (const ar of S.arrows) {
+      ar.age++; ar.vx += S.w; ar.vy += G;
+      for (let s = 1; s <= 3 && !ar.dead; s++) {
+        ar.x += ar.vx / 3; ar.y += ar.vy / 3;
+        const o = S.arch[1 - ar.owner], h = hitTest(o, ar.x, ar.y);
+        if (h) { applyHit(ar, { x: ar.x, y: ar.y }, h); ar.dead = true; break; }
+        if (ar.y >= gy(ar.x) && ar.x > -5 && ar.x < W + 5) { S.parts.push({ stuck: true, x: ar.x, y: ar.y, an: Math.atan2(ar.vy, ar.vx), life: 300, type: ar.type, c: "#fff" }); burst(ar.x, ar.y, "#78350f", 5, 2); ar.dead = true; break; }
+      }
+      if (ar.x < -60 || ar.x > W + 60 || ar.y > H + 100) ar.dead = true;
+      if (ar.type === "fire") S.parts.push({ x: ar.x, y: ar.y, vx: rnd(-0.3, 0.3), vy: rnd(-0.6, 0), life: 18, c: Math.random() < 0.5 ? "#f97316" : "#fde047", g: 0 });
+      if (ar.type === "poison" && ar.age % 2 === 0) S.parts.push({ x: ar.x, y: ar.y, vx: 0, vy: -0.2, life: 18, c: "#84cc16", g: 0 });
+    }
+    S.arrows = S.arrows.filter(a => !a.dead);
+  }
+
+  function newWind() { S.w = S.windOn ? rnd(-0.014, 0.014) : 0; }
+  function startTurn() {
+    const a = S.arch[S.turn]; S.phase = "aim"; S.drag = null; newWind();
+    if (a.ammo[a.sel] <= 0 && a.sel !== "normal") a.sel = "normal";
+    a.aim.pull = 0; S.ai = null;
+    if (!a.human) planAI(a);
+    updBar();
+    setStatus(a.human ? `${S.mode === "2p" ? "P" + (a.i + 1) : "Your"} turn: drag back to aim, release to shoot.` : "Robot is aiming...");
+  }
+  function startRound() {
+    genGround(); S.arrows = []; S.parts = []; S.turns = 0;
+    const h0 = S.mode !== "bots", h1 = S.mode === "2p";
+    S.arch = [makeArcher(0, h0), makeArcher(1, h1)];
+    S.arch.forEach(a => { if (!a.human) { a.sel = "normal"; const sp = S.diff !== "easy" || S.mode === "bots"; TYPES.forEach(t => a.ammo[t] = t === "normal" ? 3 : sp ? 2 : 0); } });
+    S.turn = (S.round - 1) % 2; $("msg").hidden = true; startTurn();
+  }
+  function startMatch(mode, diff, wind) {
+    S.mode = mode; S.diff = diff || "normal"; S.windOn = wind !== false; S.round = 1; S.wins = [0, 0]; S.matchOver = false;
+    $("menu").hidden = true; startRound();
+  }
+
+  function simShot(x, y, ang, power, dir, wnd, tx, ty) {
+    let vx = Math.cos(ang) * dir * power * VMAX, vy = -Math.sin(ang) * power * VMAX, best = 1e9;
+    for (let n = 0; n < 500; n++) {
+      vx += wnd; vy += G; x += vx; y += vy;
+      const d = Math.hypot(x - tx, y - ty); if (d < best) best = d;
+      if (x < -50 || x > W + 50 || (x > 0 && x < W && y > gy(x))) break;
+    }
+    return best;
+  }
+  function planAI(a) {
+    const o = S.arch[1 - a.i], diff = S.diff;
+    const tp = diff === "easy" ? o.pts[2] : o.pts[0], nk = a.pts[1]; let best = null;
+    for (let deg = 4; deg <= 80; deg += 1.5) for (let pw = 0.3; pw <= 1.001; pw += 0.025) {
+      const an = deg * Math.PI / 180, d = simShot(nk.x + a.d * Math.cos(an) * 22, nk.y - Math.sin(an) * 22, an, pw, a.d, S.w, tp.x, tp.y);
+      if (!best || d < best.d) best = { d, an, pw };
+    }
+    const e = { easy: [0.11, 0.13], normal: [0.04, 0.05], hard: [0.012, 0.018] }[diff];
+    const an = best.an + rnd(-e[0], e[0]), pw = Math.min(1, best.pw * (1 + rnd(-e[1], e[1])));
+    let type = "normal";
+    const opts = TYPES.filter(t => t !== "normal" && a.ammo[t] > 0);
+    if (opts.length && Math.random() < (diff === "hard" ? 0.5 : 0.3)) type = opts[Math.floor(Math.random() * opts.length)];
+    a.sel = type;
+    S.ai = { an, pw, t: 0, delay: 55 + Math.floor(rnd(0, 30)) };
+  }
+  function runAI(a) {
+    const ai = S.ai; if (!ai) return; ai.t++;
+    const k = Math.min(1, ai.t / 45), dx = a.d * Math.cos(ai.an), dy = -Math.sin(ai.an);
+    a.aim.x = dx; a.aim.y = dy; a.aim.pull = ai.pw * k;
+    if (ai.t >= ai.delay) launch(a, dx, dy, ai.pw, a.sel);
+  }
+
+  function endRound(w) { S.phase = "roundEnd"; S.timer = S.mode === "bots" ? 70 : 110; S.rw = w; }
+  function afterRound() {
+    const w = S.rw; S.wins[w]++;
+    const you = S.mode === "1p" && w === 0;
+    const name = i => S.mode === "2p" ? "Player " + (i + 1) : S.mode === "bots" ? "Robot " + (i + 1) : i ? "Robot" : "You";
+    if (S.wins[w] >= 2) {
+      S.matchOver = true; let earn = 0;
+      if (S.mode === "2p") earn = 10; else if (you) earn = { easy: 10, normal: 20, hard: 35 }[S.diff];
+      if (earn) { save.coins += earn; persist(); }
+      S.phase = "matchEnd"; showMsg(`🏆 ${name(w)} win${you ? "" : "s"} the match ${S.wins[0]}-${S.wins[1]}!`, earn ? `+${earn} 🪙 (total ${save.coins})` : "", S.mode === "bots" ? [["Menu", showMenu]] : [["Rematch", () => startMatch(S.mode, S.diff, S.windOn)], ["Menu", showMenu]]);
+    } else {
+      if (you) { save.coins += 3; persist(); }
+      S.phase = "between"; showMsg(`${name(w)} win${you ? "" : "s"} round ${S.round}`, `Score ${S.wins[0]}-${S.wins[1]}` + (you ? " · +3 🪙" : ""), [["Next round", nextRound]]);
+      S.autoT = 40;
+    }
+  }
+  function nextRound() { S.round++; startRound(); }
+  function showMsg(t, p, btns) {
+    $("mt").textContent = t; $("mp").textContent = p; const b = $("mbtn"); b.innerHTML = "";
+    btns.forEach(([n, f]) => { const e = document.createElement("button"); e.type = "button"; e.textContent = n; e.onclick = f; b.appendChild(e); });
+    $("msg").hidden = false;
+  }
+  function showMenu() { S.phase = "menu"; S.arch = []; $("msg").hidden = true; $("menu").hidden = false; renderShop(); updBar(); setStatus(""); }
+
+  function dots() {
+    S.arch.forEach(a => {
+      if (a.dead || (!a.poison && !a.burn)) return;
+      if (++a.dotT < 50) return; a.dotT = 0;
+      if (a.burn) { a.burn--; damage(a, 4, "fire"); floatText(a.pts[0].x, a.pts[0].y - 20, "-4", "#fb923c"); burst(a.pts[1].x, a.pts[1].y, "#f97316", 6, 2); }
+      if (a.poison && !a.dead) { a.poison--; damage(a, 3, "poison"); floatText(a.pts[0].x + 10, a.pts[0].y - 20, "-3", "#84cc16"); burst(a.pts[1].x, a.pts[1].y, "#84cc16", 6, 2); }
+    });
+  }
+
+  function step() {
+    S.t++;
+    if (S.phase === "menu") return;
+    S.arch.forEach(updRag); stepArrows(); dots();
+    S.parts.forEach(p => { if (!p.stuck) { p.vy += p.g; p.x += p.vx; p.y += p.vy; } p.life--; }); S.parts = S.parts.filter(p => p.life > 0);
+    const ph = S.phase;
+    if (ph === "aim") {
+      const a = S.arch[S.turn];
+      if (a.human) { if (S.drag) { a.aim.x = S.drag.ax; a.aim.y = S.drag.ay; a.aim.pull = S.drag.pw; } else a.aim.pull = 0; } else runAI(a);
+    }
+    if (S.phase === "fly" || S.phase === "aim" || S.phase === "resolve") {
+      const dead = S.arch.findIndex(a => a.dead);
+      if (dead >= 0) { S.arrows.length = 0; endRound(1 - dead); return; }
+    }
+    if (S.phase === "fly" && !S.arrows.length) { S.phase = "resolve"; S.timer = 45; }
+    else if (ph === "resolve") {
+      S.timer--;
+      const dotsLeft = S.arch.some(a => !a.dead && (a.poison || a.burn));
+      if (S.timer <= 0 && !dotsLeft) {
+        if (S.turns >= 40) { endRound(S.arch[0].hp >= S.arch[1].hp ? 0 : 1); return; }
+        S.turn = 1 - S.turn; startTurn();
+      }
+    } else if (ph === "roundEnd") { if (--S.timer <= 0) afterRound(); }
+    else if (ph === "between" && S.mode === "bots" && --S.autoT <= 0) nextRound();
+  }
+
+  function pos(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  canvas.addEventListener("pointerdown", e => {
+    const a = S.arch[S.turn]; if (S.phase !== "aim" || !a || !a.human) return;
+    const p = pos(e); S.drag = { sx: p.x, sy: p.y, ax: a.d, ay: -0.35, pw: 0, ok: false }; try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  canvas.addEventListener("pointermove", e => {
+    const d = S.drag; if (!d) return; const p = pos(e), dx = d.sx - p.x, dy = d.sy - p.y, l = Math.hypot(dx, dy);
+    if (l < 8) { d.pw = 0; d.ok = false; return; }
+    d.ax = dx / l; d.ay = dy / l; d.pw = Math.min(1, l / 140); d.ok = true;
+  });
+  const release = e => {
+    const d = S.drag; if (!d) return; const a = S.arch[S.turn];
+    if (e.type === "pointerup" && d.ok && d.pw > 0.1 && S.phase === "aim") launch(a, d.ax, d.ay, d.pw, a.sel); else S.drag = null;
+  };
+  canvas.addEventListener("pointerup", release); canvas.addEventListener("pointercancel", release);
+  window.addEventListener("keydown", e => { const i = "1234".indexOf(e.key); if (i >= 0) select(TYPES[i]); });
+  function select(t) {
+    const a = S.arch[S.turn]; if (S.phase !== "aim" || !a || !a.human) return;
+    if (t !== "normal" && (!save.owned[t] || a.ammo[t] <= 0)) return; a.sel = t; updBar();
+  }
+  function updBar() {
+    const bar = $("bar"); bar.innerHTML = ""; const a = S.arch[S.turn];
+    if (S.phase === "menu" || !a) return;
+    TYPES.forEach((t, i) => {
+      const b = document.createElement("button"); b.type = "button"; const own = t === "normal" || save.owned[t] || !a.human;
+      b.textContent = `${i + 1} ${INFO[t][0]} ${INFO[t][1]}` + (t === "normal" ? "" : own ? ` ×${a.ammo[t]}` : " 🔒");
+      b.disabled = !own || (t !== "normal" && a.ammo[t] <= 0) || !a.human || S.phase !== "aim"; if (a.sel === t) b.classList.add("on");
+      b.onclick = () => select(t); bar.appendChild(b);
+    });
+  }
+  function setStatus(t) { $("status").textContent = t; }
+  function renderShop() {
+    $("coins").textContent = save.coins; const s = $("shop"); s.innerHTML = "";
+    ["fire", "triple", "poison"].forEach(t => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "alt";
+      if (save.owned[t]) { b.textContent = `${INFO[t][0]} ${INFO[t][1]} ✔ owned`; b.disabled = true; } else { b.textContent = `${INFO[t][0]} ${INFO[t][1]} · ${INFO[t][2]} 🪙`; b.disabled = save.coins < INFO[t][2]; b.onclick = () => { save.coins -= INFO[t][2]; save.owned[t] = true; persist(); renderShop(); }; }
+      s.appendChild(b);
+    });
+  }
+  $("m1").onclick = () => startMatch("1p", menuDiff, windOpt);
+  $("m2").onclick = () => startMatch("2p", menuDiff, windOpt);
+  $("mb").onclick = () => startMatch("bots", menuDiff, windOpt);
+  document.querySelectorAll("[data-diff]").forEach(b => b.onclick = () => { menuDiff = b.dataset.diff; document.querySelectorAll("[data-diff]").forEach(x => x.classList.toggle("on", x === b)); });
+  $("wind").onclick = () => { windOpt = !windOpt; $("wind").classList.toggle("on", windOpt); $("wind").textContent = "Wind: " + (windOpt ? "On" : "Off"); };
+
+  function drawArcher(a) {
+    const c = a.i ? "#f87171" : "#38bdf8", p = a.pts;
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = c; ctx.lineWidth = 5;
+    const line = (...ks) => { ctx.beginPath(); ctx.moveTo(p[ks[0]].x, p[ks[0]].y); ks.slice(1).forEach(k => ctx.lineTo(p[k].x, p[k].y)); ctx.stroke(); };
+    line(1, 2); line(2, 5, 7); line(2, 6, 8); line(1, 3); line(1, 4);
+    ctx.fillStyle = "#fde68a"; ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p[0].x, p[0].y, 9, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(p[0].x, p[0].y - 2, 9, Math.PI, 0); ctx.fill();
+    if (a.dead) { ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.5; const x = p[0].x, y = p[0].y; ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x, y + 4); ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 4); ctx.stroke(); }
+    else {
+      let dx = p[3].x - p[4].x, dy = p[3].y - p[4].y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+      const h = p[3], nx = -dy, ny = dx, e1 = { x: h.x + nx * 26 - dx * 6, y: h.y + ny * 26 - dy * 6 }, e2 = { x: h.x - nx * 26 - dx * 6, y: h.y - ny * 26 - dy * 6 };
+      ctx.strokeStyle = "#92400e"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(e1.x, e1.y); ctx.quadraticCurveTo(h.x + dx * 16, h.y + dy * 16, e2.x, e2.y); ctx.stroke();
+      ctx.strokeStyle = "#f1f5f9"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(e1.x, e1.y); ctx.lineTo(p[4].x, p[4].y); ctx.lineTo(e2.x, e2.y); ctx.stroke();
+      if (S.phase === "aim" && S.arch[S.turn] === a) drawArrow(p[4].x, p[4].y, dx, dy, a.sel);
+    }
+    if (a.burn) { ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.arc(p[1].x, p[1].y - 6 + Math.sin(S.t * .5) * 3, 5, 0, 7); ctx.fill(); }
+    if (a.poison) { ctx.fillStyle = "#84cc16"; ctx.beginPath(); ctx.arc(p[0].x, p[0].y - 14 + Math.sin(S.t * .3) * 2, 4, 0, 7); ctx.fill(); }
+  }
+  function drawArrow(x, y, dx, dy, type, len = 30) {
+    ctx.strokeStyle = type === "poison" ? "#84cc16" : "#78350f"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx * len, y + dy * len); ctx.stroke();
+    ctx.fillStyle = type === "fire" ? "#f97316" : "#e2e8f0"; ctx.beginPath(); ctx.moveTo(x + dx * (len + 7), y + dy * (len + 7)); ctx.lineTo(x + dx * len - dy * 3, y + dy * len + dx * 3); ctx.lineTo(x + dx * len + dy * 3, y + dy * len - dx * 3); ctx.fill();
+    ctx.strokeStyle = "#ef4444"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx * 5, y + dy * 5); ctx.stroke();
+  }
+  function hpBar(x, y, w, hp, c, label) {
+    ctx.fillStyle = "#0f172a"; ctx.fillRect(x - 2, y - 2, w + 4, 20); ctx.fillStyle = "#475569"; ctx.fillRect(x, y, w, 16);
+    ctx.fillStyle = hp > 40 ? c : "#ef4444"; ctx.fillRect(x, y, w * hp / 100, 16);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 12px Arial"; ctx.textAlign = "left"; ctx.fillText(label + " " + Math.ceil(hp), x + 4, y + 12);
+  }
+  function draw() {
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#38bdf8"); g.addColorStop(1, "#e0f2fe"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgb(255 255 255 / 70%)"; for (let i = 0; i < 4; i++) { const cx = (i * 300 + S.t * 0.1) % 1200 - 120; ctx.beginPath(); ctx.arc(cx, 70 + i * 25, 22, 0, 7); ctx.arc(cx + 24, 62 + i * 25, 28, 0, 7); ctx.arc(cx + 52, 72 + i * 25, 20, 0, 7); ctx.fill(); }
+    ctx.beginPath(); ctx.moveTo(0, H); S.ground.forEach((y, x) => ctx.lineTo(x, y)); ctx.lineTo(W, H); ctx.closePath(); ctx.fillStyle = "#854d0e"; ctx.fill();
+    ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 8; ctx.beginPath(); S.ground.forEach((y, x) => x ? ctx.lineTo(x, y + 2) : ctx.moveTo(x, y + 2)); ctx.stroke();
+    S.arch.forEach(drawArcher);
+    S.parts.forEach(p => {
+      if (p.stuck) { let x = p.x, y = p.y; if (p.a) { const q = p.a.pts[p.k]; x = q.x + p.ox; y = q.y + p.oy; } drawArrow(x - Math.cos(p.an) * 26, y - Math.sin(p.an) * 26, Math.cos(p.an), Math.sin(p.an), p.type, 26); }
+      else if (p.txt) { ctx.fillStyle = p.c; ctx.globalAlpha = Math.min(1, p.life / 20); ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 3; ctx.strokeText(p.txt, p.x, p.y); ctx.fillText(p.txt, p.x, p.y); ctx.globalAlpha = 1; }
+      else { ctx.fillStyle = p.c; ctx.globalAlpha = Math.min(1, p.life / 20); ctx.fillRect(p.x - 2, p.y - 2, 4, 4); ctx.globalAlpha = 1; }
+    });
+    S.arrows.forEach(ar => { const l = Math.hypot(ar.vx, ar.vy) || 1; drawArrow(ar.x - ar.vx / l * 26, ar.y - ar.vy / l * 26, ar.vx / l, ar.vy / l, ar.type, 26); });
+    const a = S.arch[S.turn];
+    if (S.phase === "aim" && a && S.drag && S.drag.ok) {
+      let x = a.pts[1].x + S.drag.ax * 22, y = a.pts[1].y + S.drag.ay * 22, vx = S.drag.ax * S.drag.pw * VMAX, vy = S.drag.ay * S.drag.pw * VMAX; ctx.fillStyle = "rgb(255 255 255 / 80%)";
+      for (let i = 0; i < 40; i++) { vx += S.w; vy += G; x += vx; y += vy; if (i % 3 === 0) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); } }
+    }
+    if (S.arch.length) {
+      hpBar(20, 14, 260, S.arch[0].hp, "#38bdf8", S.mode === "2p" ? "P1" : S.mode === "bots" ? "Robot 1" : "You");
+      hpBar(W - 280, 14, 260, S.arch[1].hp, "#f87171", S.mode === "2p" ? "P2" : S.mode === "bots" ? "Robot 2" : "Robot");
+      ctx.fillStyle = "#0f172a"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center"; ctx.fillText(`Round ${S.round} · ${S.wins[0]} - ${S.wins[1]}`, W / 2, 24);
+      ctx.font = "bold 14px Arial"; ctx.fillText(S.windOn ? `Wind ${S.w < 0 ? "←" : "→"} ${(Math.abs(S.w) / 0.014 * 10).toFixed(1)}` : "No wind", W / 2, 46);
+      if (S.windOn) { ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(W / 2, 58); ctx.lineTo(W / 2 + S.w / 0.014 * 40, 58); ctx.stroke(); }
+      if (S.phase === "aim" && a) { ctx.fillStyle = "#fde047"; ctx.beginPath(); const hx = a.pts[0].x, hy = a.pts[0].y - 32 + Math.sin(S.t * 0.15) * 3; ctx.moveTo(hx, hy + 8); ctx.lineTo(hx - 7, hy - 4); ctx.lineTo(hx + 7, hy - 4); ctx.fill(); }
+    }
+    if (S.drag && S.drag.ok) { ctx.fillStyle = "#0f172a"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center"; ctx.fillText("Power " + Math.round(S.drag.pw * 100) + "%", W / 2, H - 14); }
+  }
+  function loop() { step(); draw(); requestAnimationFrame(loop); }
+
+  window.RA = { S, step, startMatch, draw, save };
+  genGround(); renderShop(); updBar(); loop();
+})();
+</script><script src="../ads.js"></script></body></html>
