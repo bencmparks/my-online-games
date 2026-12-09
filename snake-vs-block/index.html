@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snake vs Block | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0f172a; color: #e0f2fe; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0f172a, #1e1b4b); }
+    main { width: min(100%, 31rem); padding: 1.25rem; border: .2rem solid #7dd3fc; border-radius: 1.25rem; background: rgb(15 23 42 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas { display: block; width: min(100%, 24rem); height: auto; margin: .8rem auto; border: .2rem solid #7dd3fc; border-radius: .6rem; background: #0b1020; touch-action: none; cursor: ew-resize; }
+    button { padding: .55rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #0f172a; cursor: pointer; font: inherit; font-weight: bold; } p { margin: .4rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🐍 Snake vs Block</h1><p>Drag or use ← → / A D. Smash small blocks, dodge big ones!</p>
+  <p>Distance: <strong id="score">0</strong> · Best: <strong id="best">0</strong></p>
+  <canvas id="game" width="400" height="600" aria-label="Snake vs Block game"></canvas>
+  <button id="mute" type="button">🔊 Sound on</button>
+</main><script>
+(() => {
+  const W = 400, H = 600, COLS = 5, CW = W / COLS, HY = 470, R = 10, BS = CW - 6, PERIOD = 190;
+  const cv = document.getElementById("game"), cx = cv.getContext("2d"), scoreEl = document.getElementById("score"), bestEl = document.getElementById("best"), muteBtn = document.getElementById("mute");
+  let best = 0; try { best = +localStorage.getItem("snakeVsBlockBest") || 0; } catch (e) {} bestEl.textContent = best;
+  let state = "title", len, hx, targetX, blocks, items, walls, parts, texts, dist, nextY, prevGap, shield, bombFlash, drain, tail, keys = {}, pointerActive = false, shake, over = 0, muted = false, ac = null;
+  const colorFor = n => n < 5 ? "#22c55e" : n < 10 ? "#eab308" : n < 20 ? "#f97316" : n < 40 ? "#ef4444" : "#a855f7";
+  const rnd = (a, b) => a + Math.random() * (b - a), ri = (a, b) => Math.floor(rnd(a, b + 1));
+
+  function beep(f, d, type, v) {
+    if (muted) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = type || "square"; o.frequency.value = f; g.gain.value = v || .04;
+      g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    } catch (e) {}
+  }
+  muteBtn.onclick = () => { muted = !muted; muteBtn.textContent = muted ? "🔇 Sound off" : "🔊 Sound on"; };
+
+  function reset() {
+    len = 10; hx = targetX = W / 2; blocks = []; items = []; walls = []; parts = []; texts = []; dist = 0; prevGap = 2; shield = 0; bombFlash = 0; drain = 0; shake = 0;
+    tail = []; for (let i = 0; i < 60; i++) tail.push(hx);
+    nextY = HY - 260; genRows();
+  }
+  function speed() { return Math.min(110 + dist * 0.12, 340); }
+  function genRows() {
+    while (nextY > -PERIOD) {
+      const y = nextY - 80, d = dist / 10;
+      const maxN = Math.min(6 + Math.floor(d / 40) + Math.floor(len * .5), 60);
+      const cnt = ri(2, 3), gaps = [];
+      const cols = [0, 1, 2, 3, 4].sort(() => Math.random() - .5), solid = new Set(cols.slice(0, Math.min(cnt + (d > 60 ? 1 : 0), 4)));
+      for (let c = 0; c < COLS; c++) {
+        if (solid.has(c)) blocks.push({ c, y, n: Math.max(1, ri(1, maxN) - (Math.random() < .35 ? ri(0, 3) : 0)), alive: true });
+        else gaps.push(c);
+      }
+      const gap = gaps[ri(0, gaps.length - 1)];
+      for (const c of gaps) {
+        if (Math.random() < .22) items.push({ x: c * CW + CW / 2, y: y + 40, t: "n", n: ri(1, 3) + (d > 40 ? ri(0, 3) : 0) });
+      }
+      const sy = y - PERIOD / 2 + 40, r = Math.random();
+      if (r < .5) items.push({ x: ri(0, COLS - 1) * CW + CW / 2, y: sy, t: "n", n: ri(2, 6) });
+      else if (r < .58) items.push({ x: ri(0, COLS - 1) * CW + CW / 2, y: sy, t: "s" });
+      else if (r < .66) items.push({ x: ri(0, COLS - 1) * CW + CW / 2, y: sy, t: "b" });
+      if (Math.random() < .35) {
+        const b = ri(1, COLS - 1);
+        if ((gap < b) === (prevGap < b)) walls.push({ x: b * CW, y: y - PERIOD + 20, h: PERIOD - 120 });
+      }
+      prevGap = gap; nextY -= PERIOD;
+    }
+  }
+  function burst(x, y, col, n, sp) {
+    for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), s = rnd(30, sp || 160); parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, l: rnd(.3, .8), c: col, s: rnd(2, 5) }); }
+  }
+  function floatText(x, y, s, c) { texts.push({ x, y, s, c, l: 1 }); }
+
+  function step(dt) {
+    if (state !== "play") { for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.l -= dt; } parts = parts.filter(p => p.l > 0); if (state === "over") over += dt; return; }
+    if (keys.ArrowLeft || keys.a || keys.A) targetX -= 480 * dt;
+    if (keys.ArrowRight || keys.d || keys.D) targetX += 480 * dt;
+    targetX = Math.max(R, Math.min(W - R, targetX));
+    let nx = hx + Math.max(-720 * dt, Math.min(720 * dt, targetX - hx));
+    for (const w of walls) {
+      if (HY + R > w.y && HY - R < w.y + w.h) {
+        if (hx <= w.x - R - 2 && nx > w.x - R - 2) nx = w.x - R - 2;
+        else if (hx >= w.x + R + 2 && nx < w.x + R + 2) nx = w.x + R + 2;
+      }
+    }
+    hx = nx;
+    let ds = speed() * dt, touching = null;
+    for (const b of blocks) {
+      if (!b.alive) continue;
+      const bx = b.c * CW + 3;
+      if (hx + R > bx && hx - R < bx + BS) {
+        const bottom = b.y + BS, limit = HY - R;
+        if (bottom <= limit + 1) {
+          if (shield > 0) { if (bottom + ds > limit) shatter(b); }
+          else if (bottom + ds >= limit) { ds = Math.max(0, Math.min(ds, limit - bottom)); if (limit - bottom < 1) touching = b; }
+        }
+      }
+    }
+    blocks = blocks.filter(b => b.alive);
+    if (touching) {
+      drain -= dt;
+      while (drain <= 0 && touching.n > 0 && len > 0) {
+        drain += .07; len--; touching.n--; shake = .12;
+        burst(hx, HY - R, colorFor(touching.n + 1), 4, 120); beep(220 + touching.n * 8, .05, "square", .03);
+        if (touching.n <= 0) { shatter(touching); break; }
+      }
+      if (len <= 0) { die(); return; }
+    } else drain = 0;
+    if (ds > 0) {
+      for (const b of blocks) b.y += ds; for (const i of items) i.y += ds; for (const w of walls) w.y += ds; nextY += ds; dist += ds;
+      genRows();
+    }
+    for (const i of items) {
+      if (Math.hypot(i.x - hx, i.y - HY) < R + 14) {
+        i.dead = true;
+        if (i.t === "n") { len += i.n; floatText(hx, HY - 30, "+" + i.n, "#86efac"); burst(i.x, i.y, "#86efac", 8, 100); beep(660, .08, "sine", .05); }
+        else if (i.t === "s") { shield = 6; floatText(hx, HY - 30, "SHIELD", "#7dd3fc"); burst(i.x, i.y, "#7dd3fc", 14, 140); beep(880, .2, "triangle", .05); }
+        else bomb();
+      }
+    }
+    items = items.filter(i => !i.dead && i.y < H + 40); walls = walls.filter(w => w.y < H + 20); blocks = blocks.filter(b => b.alive && b.y < H + 20);
+    if (shield > 0) shield -= dt; if (bombFlash > 0) bombFlash -= dt; if (shake > 0) shake -= dt;
+    tail[0] += (hx - tail[0]) * Math.min(1, dt * 30);
+    for (let i = 1; i < tail.length; i++) tail[i] += (tail[i - 1] - tail[i]) * Math.min(1, dt * 16);
+    for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.l -= dt; } parts = parts.filter(p => p.l > 0);
+    for (const t of texts) { t.y -= 40 * dt; t.l -= dt; } texts = texts.filter(t => t.l > 0);
+    scoreEl.textContent = Math.floor(dist / 10);
+  }
+  function shatter(b) {
+    b.alive = false; burst(b.c * CW + CW / 2, b.y + BS / 2, colorFor(b.n || 1), 18, 220); beep(300, .12, "sawtooth", .04);
+  }
+  function bomb() {
+    bombFlash = .35; shake = .3; beep(90, .4, "sawtooth", .08);
+    for (const b of blocks) if (b.alive && b.y + BS > HY - 420) shatter(b);
+    floatText(hx, HY - 30, "BOOM", "#fb923c");
+  }
+  function die() {
+    state = "over"; over = 0; burst(hx, HY, "#fde047", 40, 260); beep(110, .5, "sawtooth", .08);
+    const s = Math.floor(dist / 10); if (s > best) { best = s; try { localStorage.setItem("snakeVsBlockBest", best); } catch (e) {} bestEl.textContent = best; }
+  }
+
+  function txt(s, x, y, size, col, al) { cx.font = "bold " + size + "px Arial"; cx.fillStyle = col; cx.textAlign = al || "center"; cx.textBaseline = "middle"; cx.fillText(s, x, y); }
+  function draw() {
+    cx.save(); cx.fillStyle = "#0b1020"; cx.fillRect(0, 0, W, H);
+    if (shake > 0) cx.translate(rnd(-3, 3), rnd(-3, 3));
+    cx.strokeStyle = "rgba(125,211,252,.08)"; cx.lineWidth = 1;
+    for (let c = 1; c < COLS; c++) { cx.beginPath(); cx.moveTo(c * CW, 0); cx.lineTo(c * CW, H); cx.stroke(); }
+    const off = (dist || 0) % 40;
+    for (let y = off; y < H; y += 40) { cx.beginPath(); cx.moveTo(0, y); cx.lineTo(W, y); cx.stroke(); }
+    if (state !== "title") {
+      cx.fillStyle = "#cbd5e1"; for (const w of walls) cx.fillRect(w.x - 3, w.y, 6, w.h);
+      for (const i of items) {
+        if (i.t === "n") { cx.fillStyle = "#4ade80"; cx.beginPath(); cx.arc(i.x, i.y, 13, 0, 6.28); cx.fill(); txt("+" + i.n, i.x, i.y + 1, 13, "#052e16"); }
+        else if (i.t === "s") { cx.fillStyle = "#38bdf8"; cx.beginPath(); cx.arc(i.x, i.y, 14, 0, 6.28); cx.fill(); txt("🛡", i.x, i.y + 1, 15, "#fff"); }
+        else { cx.fillStyle = "#1f2937"; cx.beginPath(); cx.arc(i.x, i.y, 14, 0, 6.28); cx.fill(); cx.strokeStyle = "#fb923c"; cx.lineWidth = 2; cx.stroke(); txt("💣", i.x, i.y + 1, 15, "#fff"); }
+      }
+      for (const b of blocks) {
+        const bx = b.c * CW + 3; cx.fillStyle = colorFor(b.n); cx.fillRect(bx, b.y, BS, BS);
+        cx.fillStyle = "rgba(255,255,255,.2)"; cx.fillRect(bx, b.y, BS, 8); txt(b.n, bx + BS / 2, b.y + BS / 2 + 2, 28, "#fff");
+      }
+      if (state === "play") {
+        const cnt = Math.min(len, 28);
+        for (let i = cnt - 1; i >= 0; i--) {
+          const x = i === 0 ? hx : tail[i], y = HY + i * 11;
+          cx.fillStyle = i === 0 ? "#fde047" : "hsl(" + (50 + i * 3) + ",90%,55%)"; cx.beginPath(); cx.arc(x, y, R - (i > 0 ? 1 : 0), 0, 6.28); cx.fill();
+        }
+        if (shield > 0) { cx.strokeStyle = "rgba(125,211,252," + (shield < 1.5 && Math.floor(shield * 8) % 2 ? .3 : .9) + ")"; cx.lineWidth = 3; cx.beginPath(); cx.arc(hx, HY, R + 8, 0, 6.28); cx.stroke(); }
+        txt(len, hx, HY - 28, 20, "#fff");
+      }
+      for (const t of texts) { cx.globalAlpha = Math.max(0, t.l); txt(t.s, t.x, t.y, 16, t.c); cx.globalAlpha = 1; }
+    }
+    for (const p of parts) { cx.globalAlpha = Math.max(0, Math.min(1, p.l * 2)); cx.fillStyle = p.c; cx.fillRect(p.x, p.y, p.s, p.s); } cx.globalAlpha = 1;
+    if (bombFlash > 0) { cx.fillStyle = "rgba(251,146,60," + bombFlash + ")"; cx.fillRect(0, 0, W, H); }
+    cx.restore();
+    if (state === "play") txt(Math.floor(dist / 10) + " m", 10, 20, 18, "#fde047", "left");
+    if (state === "title") {
+      cx.fillStyle = "rgba(11,16,32,.8)"; cx.fillRect(0, 0, W, H);
+      txt("SNAKE vs BLOCK", W / 2, 150, 38, "#fde047"); txt("Drag or ← → / A D to steer", W / 2, 230, 18, "#e0f2fe");
+      txt("Smash small blocks, dodge big ones", W / 2, 260, 16, "#bae6fd"); txt("+N grows · 🛡 shield · 💣 bomb", W / 2, 290, 16, "#bae6fd");
+      txt("Best: " + best + " m", W / 2, 340, 20, "#86efac"); txt("Click / tap / Space to start", W / 2, 420, 22, "#fff");
+    } else if (state === "over") {
+      cx.fillStyle = "rgba(11,16,32,.75)"; cx.fillRect(0, 0, W, H);
+      txt("GAME OVER", W / 2, 190, 42, "#f87171"); txt(Math.floor(dist / 10) + " m", W / 2, 260, 34, "#fde047");
+      txt("Best: " + best + " m", W / 2, 310, 20, "#86efac"); txt("Click / tap / Space to retry", W / 2, 400, 22, "#fff");
+    }
+  }
+
+  function startGame() { reset(); state = "play"; beep(520, .1, "triangle", .05); }
+  function pointerX(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
+  cv.addEventListener("pointerdown", e => { pointerActive = true; if (state !== "play") { if (state === "title" || over > .5) startGame(); return; } targetX = pointerX(e); });
+  cv.addEventListener("pointermove", e => { if (state === "play" && (pointerActive || e.pointerType === "mouse")) targetX = pointerX(e); });
+  addEventListener("pointerup", () => { pointerActive = false; });
+  addEventListener("keydown", e => {
+    if (["ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
+    keys[e.key] = true;
+    if (e.key === " " || e.key === "Enter") { if (state === "title" || (state === "over" && over > .5)) startGame(); }
+  });
+  addEventListener("keyup", e => { keys[e.key] = false; });
+
+  function bot() {
+    const cur = Math.max(0, Math.min(COLS - 1, Math.floor(hx / CW))); let bc = cur, bs = 1e9;
+    for (let c = 0; c < COLS; c++) {
+      let cost = Math.abs(c - cur) * .4;
+      for (const b of blocks) if (b.c === c && b.y + BS > HY - 450 && b.y < HY) cost += (b.n + 4) * (HY - b.y < 300 ? 3 : 1);
+      for (const i of items) if (i.t === "n" && i.y < HY && i.y > HY - 350 && Math.abs(i.x - (c * CW + CW / 2)) < CW / 2) cost -= i.n * .5;
+      if (cost < bs) { bs = cost; bc = c; }
+    }
+    targetX = bc * CW + CW / 2;
+  }
+  window.__snakeVsBlock = { step, bot, start: startGame, get: () => ({ state, len, dist, best }) };
+
+  reset(); let last = performance.now();
+  function frame(t) { const dt = Math.min(.05, (t - last) / 1000); last = t; if (!window.__manual) step(dt); draw(); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>
