@@ -32,7 +32,7 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 <div class="bar"><div>Stage<b id="lv">1</b></div><div>Points needed<b id="goal">100</b></div><div>This jump<b id="cur">0</b></div><div>Total<b id="sc">0</b></div><div>Best<b id="best">0</b></div></div>
 <div class="wrap"><canvas id="c" width="800" height="500"></canvas><div class="hud" id="flips"></div><div class="hud" id="banner"></div></div>
 <div id="msg">Click to jump!</div>
-<button id="dir">Back flips</button><button id="reset">Restart from stage 1</button>
+<button id="dir">Back flips</button><button id="snd">Sound: on</button><button id="reset">Restart from stage 1</button>
 </main>
 <script src="three.min.js"></script>
 <script>
@@ -43,6 +43,10 @@ const PAL={Cliff:{sky:["#38bdf8","#bae6fd","#fde68a"],sea:0x1fb6d8,fog:0xd6f0fb,
 let stage=Math.max(1,parseInt(localStorage.getItem(LK))||1),best=parseInt(localStorage.getItem(BK))||0,total=0;
 let dirn=-1,held=false,st="ready",T=0,P,L,part=[],resT=0,ok=false,got=0,hit=-1,slow=1,flipsNow=0;
 let tk=0,runPh=0,ct=0,flail=0,crashed=false,shake=0,rings=[],bub=[],bannerT=0;
+// sound effects (WebAudio)
+let AC=null,mute=localStorage.getItem("cliffFlipsMute")==="1",lastFlips=0;
+function tone(f,d,type,vol,to){if(mute)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;o.type=type||"sine";o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(vol||.12,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d)}catch(e){}}
+function noise(d,vol){if(mute||!AC)return;const n=AC.sampleRate*d,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;g.gain.value=vol;s.connect(g);g.connect(AC.destination);s.start()}
 const flightT=h=>(300+Math.sqrt(300*300+2*G*h))/G;
 
 // ---------- three.js setup ----------
@@ -63,7 +67,7 @@ const FG=(()=>{
   const root=new THREE.Group(),body=grp(root),yaw=grp(body);yaw.rotation.y=-.4;
   const pel=mesh(new THREE.SphereGeometry(7,14,10),MAT.shorts,0,0,0,true);pel.scale.set(1,.75,1.1);yaw.add(pel);
   const tor=grp(yaw);const tm=cap(5.5,14,MAT.shirt);tm.position.y=11;tor.add(tm);
-  const hd=grp(tor,0,31);hd.add(mesh(new THREE.SphereGeometry(8,16,12),MAT.skin,0,0,0,true));
+  const hd=grp(tor,0,36);hd.scale.setScalar(1.45);hd.add(mesh(new THREE.SphereGeometry(8,16,12),MAT.skin,0,0,0,true));
   const hair=mesh(new THREE.SphereGeometry(8.5,16,10,0,TAU,0,Math.PI*.55),MAT.hair,-.8,.8,0,true);hd.add(hair);
   hd.add(mesh(new THREE.SphereGeometry(1.2,8,6),MAT.eye,6.2,1.2,3.2),mesh(new THREE.SphereGeometry(1.2,8,6),MAT.eye,6.2,1.2,-3.2));
   const legs=[],arms=[];
@@ -183,7 +187,8 @@ function setup(){
   buildScene();initCam();
 }
 function press(){
-  if(st==="ready"){st="run";$("msg").textContent="Hold to tuck and spin, release to stretch and slow down!"}
+  try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}
+  if(st==="ready"){tone(300,.15,"triangle",.1,600);st="run";$("msg").textContent="Hold to tuck and spin, release to stretch and slow down!"}
   else if(st==="air"||st==="run"||st==="crouch")held=true;
   else if(st==="result"&&resT>.5){if(ok){stage++;localStorage.setItem(LK,stage)}setup()}
 }
@@ -194,6 +199,8 @@ addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();if(!e.rep
 addEventListener("keyup",e=>{if(e.code==="Space")release()});
 function toggle(){dirn=-dirn;$("dir").textContent=dirn>0?"Front flips":"Back flips"}
 $("dir").onclick=toggle;
+$("snd").textContent=mute?"Sound: off":"Sound: on";
+$("snd").onclick=()=>{mute=!mute;localStorage.setItem("cliffFlipsMute",mute?"1":"0");$("snd").textContent=mute?"Sound: off":"Sound: on"};
 $("reset").onclick=()=>{stage=1;total=0;localStorage.setItem(LK,1);setup()};
 function splash(px,py,n,big){for(let i=0;i<n;i++){const a=-Math.PI/2+(Math.random()-.5)*1.6;part.push({x:px,y:py,z:(Math.random()-.5)*30,vx:Math.cos(a)*(60+Math.random()*big),vy:Math.sin(a)*(120+Math.random()*big*2),vz:(Math.random()-.5)*70,l:1})}}
 function land(){
@@ -201,15 +208,18 @@ function land(){
   const zl=L.base-L.zw/2,idx=Math.floor((P.x-zl)/L.sw),inZone=idx>=0&&idx<5;
   const a=((P.a+Math.PI)%TAU+TAU)%TAU-Math.PI;
   const flips=Math.floor((Math.abs(P.a)+.9)/TAU),upright=Math.abs(a)<.9,perfect=Math.abs(a)<.3,dive=Math.abs(Math.abs(a)-Math.PI)<.5;
-  splash(P.x,L.h,upright?14:34,upright?50:140);crashed=!(inZone&&(upright||dive));
-  if(crashed){flail=1.3;shake=.35;P.vx*=.25;P.vy*=.3}else{P.vx=0;P.vy*=.25;P.w=0;P.a=Math.round(P.a/TAU)*TAU}
+  noise(.25,crashed0(inZone,upright,dive)?.5:.25);splash(P.x,L.h,upright?14:34,upright?50:140);crashed=!(inZone&&(upright||dive));
+  if(crashed){tone(160,.4,"sawtooth",.12,50);flail=1.3;shake=.35;P.vx*=.25;P.vy*=.3}else{P.vx=0;P.vy*=.25;P.w=0;P.a=Math.round(P.a/TAU)*TAU}
   ok=false;hit=inZone?idx:-1;let m;
+  function crashed0(){return crashed}
   if(!inZone)m="You missed the mat!";
   else if(!upright&&!dive)m="Belly flop! Land on your feet.";
   else{
     got=flips*100+SQ[idx]+(perfect?25:0)-(dive&&!upright?20:0);
     if(got>=L.goal){
-      ok=true;total+=got;if(total>best){best=total;localStorage.setItem(BK,best)}
+      ok=true;total+=got;[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.3,"triangle",.14),i*110));
+      for(let i=0;i<60;i++){const a=Math.random()*TAU,r=40+Math.random()*130;part.push({x:P.x,y:L.h-60,z:(Math.random()-.5)*40,vx:Math.cos(a)*r,vy:-120-Math.random()*260,vz:(Math.random()-.5)*80,l:1.6,c:[0xef4444,0xfde047,0x22c55e,0x3b82f6,0xf472b6,0xffffff][i%6]})}
+      if(total>best){best=total;localStorage.setItem(BK,best)}
       m=(perfect?"PERFECT! ":dive?"Head first! ":"Nice! ")+flips+" flip"+(flips==1?"":"s")+" + square "+SQ[idx]+" = "+got+" points!";
     }else m=got+" points, you need "+L.goal+". Try more flips or a better square!";
     $("cur").textContent=got;$("sc").textContent=total;$("best").textContent=best;
@@ -223,8 +233,8 @@ function step(rt){
   const dt=rt*(st==="air"?slow:1);T+=rt;
   const tkT=(st==="air"&&held)||st==="crouch"?1:0;tk+=(tkT-tk)*Math.min(1,rt*(tkT?14:9));
   if(st==="ready")runPh+=rt*2;
-  if(st==="run"){runPh+=rt*17;P.x+=210*rt;if(P.x>=-34){st="crouch";ct=0}}
-  else if(st==="crouch"){ct+=rt;if(ct>=.14){st="air";P.vx=210;P.vy=-300;P.w=0;P.a=0;P.x=-30}}
+  if(st==="run"){runPh+=rt*17;P.x+=210*rt;if(P.x>=-34){st="crouch";ct=0;tone(200,.12,"square",.05,120)}}
+  else if(st==="crouch"){ct+=rt;if(ct>=.14){tone(250,.35,"sawtooth",.06,700);st="air";lastFlips=0;P.vx=210;P.vy=-300;P.w=0;P.a=0;P.x=-30}}
   else if(st==="air"){
     const asp=Math.abs(P.w);
     if(held)P.w=dirn*Math.min(22,asp+45*dt);else P.w*=Math.exp(-6*dt);
@@ -233,6 +243,8 @@ function step(rt){
     if(!held)P.vx=Math.max(120,P.vx-70*dt);
     flipsNow=Math.floor((Math.abs(P.a)+.9)/TAU);
     $("flips").textContent="Flips: "+flipsNow+"  (+"+flipsNow*100+")";
+    if(flipsNow>lastFlips){lastFlips=flipsNow;tone(520+flipsNow*90,.25,"triangle",.14);tone(780+flipsNow*90,.3,"sine",.08);$("banner").style.color="#fde047";$("banner").textContent="FLIP! +100";bannerT=.8}
+    if(bannerT>0){bannerT-=rt;if(bannerT<=0)$("banner").textContent=""}
     P.vy+=G*dt;P.x+=P.vx*dt;P.y+=P.vy*dt;
     if(P.y>=L.h-CONTACT&&P.vy>0)land();
   }else if(st==="result"){
@@ -259,8 +271,8 @@ function initCam(){const f=frame();cs.x=f.x;cs.y=f.y;cs.d=f.d}
 function camStep(dt){
   const f=frame();
   // follow the jumper more closely while airborne and during the splash
-  const b=st==="air"?(.55+(slow<.9?.2:0)):st==="result"?.4:0,px=P.x,py=-P.y;
-  const tx=f.x+(px-f.x)*b,ty=f.y+(py-f.y)*b,td=f.d*(1-.3*b);
+  const b=st==="air"?(.72+(slow<.9?.15:0)):st==="result"?.5:0,px=P.x,py=-P.y;
+  const tx=f.x+(px-f.x)*b,ty=f.y+(py-f.y)*b,td=f.d*(1-.42*b);
   const k=Math.min(1,dt*3.2);cs.x+=(tx-cs.x)*k;cs.y+=(ty-cs.y)*k;cs.d+=(td-cs.d)*k;
   const sh=shake>0?Math.sin(T*70)*shake*8:0;
   cam.position.set(cs.x-cs.d*.26+sh,cs.y+cs.d*.13,cs.d*.95);cam.lookAt(cs.x,cs.y,0);
@@ -272,8 +284,8 @@ function render(dt){
   // contact shadow on the water below the jumper
   const hgt=Math.max(0,L.h-CONTACT-P.y),sk=Math.max(.3,1-hgt/420);blob.visible=st==="air";blob.position.set(P.x+hgt*.1,Y0+2.5,0);blob.scale.set(22*sk,1,13*sk);
   ringMeshes.forEach((m,i)=>{const r=rings[i];if(r&&r.t>=0){m.visible=true;m.position.set(r.x,Y0+2,0);m.scale.set(10+r.t*110,1,10+r.t*70);m.material.opacity=Math.max(0,.85-r.t*.65)}else m.visible=false});
-  const all=part.map(q=>({x:q.x,y:q.y,z:q.z,o:Math.max(0,q.l),s:1})).concat(bub.map(b=>({x:b.x,y:b.y,z:b.z,o:b.l*.7,s:.8})));
-  partMeshes.forEach((m,i)=>{const q=all[i];if(q){m.visible=true;m.position.set(q.x,-q.y,q.z);m.material.opacity=q.o;m.scale.setScalar(q.s)}else m.visible=false});
+  const all=part.map(q=>({x:q.x,y:q.y,z:q.z,o:Math.min(1,q.l),s:q.c?1.3:1,c:q.c||0xffffff})).concat(bub.map(b=>({x:b.x,y:b.y,z:b.z,o:b.l*.7,s:.8,c:0xffffff})));
+  partMeshes.forEach((m,i)=>{const q=all[i];if(q){m.visible=true;m.position.set(q.x,-q.y,q.z);m.material.opacity=q.o;m.material.color.setHex(q.c);m.scale.setScalar(q.s)}else m.visible=false});
   camStep(dt);renderer.render(scene,cam);
 }
 let last=0;
