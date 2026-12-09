@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ludo | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { position: relative; width: min(100%, 38rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 92%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .5rem 0; color: #fde68a; }
+    canvas { display: block; width: min(100%, 32rem); height: auto; margin: .6rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #fff; touch-action: manipulation; }
+    button, select { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .5; cursor: default; }
+    select { padding: .4rem; } #status { min-height: 1.5rem; font-weight: bold; color: #fde68a; }
+    #die { width: 4.5rem; height: 4.5rem; font-size: 3rem; line-height: 1; padding: 0; background: #fff; } #die.ready { outline: .25rem solid #fde68a; animation: pulse .8s infinite alternate; } @keyframes pulse { to { transform: scale(1.1); } }
+    .bar { display: flex; gap: .6rem; justify-content: center; align-items: center; flex-wrap: wrap; }
+    .seat { display: flex; align-items: center; justify-content: space-between; gap: .6rem; max-width: 20rem; margin: .4rem auto; padding: .4rem .7rem; border-radius: .6rem; border: .2rem solid; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🎲 Ludo</h1>
+  <section id="title">
+    <p>Roll a 6 to leave the yard, capture rivals, reach home with an exact roll. First to bring all 4 tokens home wins!</p>
+    <div id="seats"></div>
+    <p>Wins: <strong id="wins">0</strong></p>
+    <button id="play" type="button">Play</button> <button id="mute" type="button">🔊 Sound</button>
+    <p id="titleMsg" style="color:#fca5a5"></p>
+  </section>
+  <section id="game" class="hidden">
+    <canvas id="board" width="600" height="600" aria-label="Ludo board"></canvas>
+    <div class="bar"><button id="die" type="button" aria-label="Roll die">🎲</button><div id="status" aria-live="polite"></div></div>
+    <p><button id="quit" type="button">Quit to title</button> <button id="mute2" type="button">🔊 Sound</button></p>
+  </section>
+  <section id="end" class="hidden"><h2 id="endMsg"></h2><button id="again" type="button">Play again</button> <button id="toTitle" type="button">Title</button></section>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const NAMES = ["Red", "Green", "Yellow", "Blue"], COL = ["#ef4444", "#22c55e", "#eab308", "#3b82f6"], LIGHT = ["#fecaca", "#bbf7d0", "#fef08a", "#bfdbfe"];
+  const START = [0, 13, 26, 39], SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]), HOME = 56, CELL = 40;
+  // 52-cell clockwise track
+  const TRACK = [];
+  (function () {
+    const seg = (x, y, dx, dy, n) => { for (let i = 0; i < n; i++) TRACK.push([x + dx * i, y + dy * i]); };
+    seg(1, 6, 1, 0, 5); seg(6, 5, 0, -1, 6); seg(7, 0, 1, 0, 2); seg(8, 1, 0, 1, 5); seg(9, 6, 1, 0, 6); seg(14, 7, 0, 1, 2);
+    seg(13, 8, -1, 0, 5); seg(8, 9, 0, 1, 6); seg(7, 14, -1, 0, 2); seg(6, 13, 0, -1, 5); seg(5, 8, -1, 0, 6); seg(0, 7, 0, -1, 2);
+  })();
+  const COLUMN = [0, 1, 2, 3].map(pl => [0, 1, 2, 3, 4].map(k => [[1 + k, 7], [7, 1 + k], [13 - k, 7], [7, 13 - k]][pl]));
+  const YARD = [[2, 2], [11, 2], [11, 11], [2, 11]].map(([x, y]) => [[0, 0], [2, 0], [0, 2], [2, 2]].map(([a, b]) => [x + a, y + b]).map(([x2, y2]) => [x2 + .5, y2 + .5]));
+  const sfx = { on: true, ctx: null };
+  function beep(f, d = .08, type = "sine", v = .08) {
+    if (!sfx.on) return;
+    try {
+      sfx.ctx = sfx.ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = sfx.ctx.createOscillator(), gn = sfx.ctx.createGain(); o.type = type; o.frequency.value = f; gn.gain.value = v;
+      o.connect(gn); gn.connect(sfx.ctx.destination); o.start(); gn.gain.exponentialRampToValueAtTime(.001, sfx.ctx.currentTime + d); o.stop(sfx.ctx.currentTime + d);
+    } catch (e) { /* audio unavailable */ }
+  }
+  const saved = GameProfiles.getGame("ludo", { wins: 0, byColor: {} });
+  $("#wins").textContent = saved.wins;
+
+  let S = null, SPEED = 1, runId = 0, pending = null, hop = null, movable = [], pulse = 0;
+  const wait = ms => SPEED ? new Promise(r => setTimeout(r, ms * SPEED)) : Promise.resolve();
+
+  // ----- rules -----
+  // token value: -1 yard, 0..50 track (relative to own start), 51..55 home column, 56 home
+  function absCell(pl, p) { return (START[pl] + p) % 52; }
+  function legalMoves(pl, roll) {
+    const out = [];
+    S.tokens[pl].forEach((p, i) => { if (p < 0) { if (roll === 6) out.push(i); } else if (p + roll <= HOME) out.push(i); });
+    return out;
+  }
+  function applyMove(pl, i, roll) {
+    const t = S.tokens[pl], np = t[i] < 0 ? 0 : t[i] + roll; t[i] = np;
+    const res = { captured: 0, home: np === HOME, to: np };
+    if (np <= 50 && !SAFE.has(absCell(pl, np))) {
+      const a = absCell(pl, np);
+      S.tokens.forEach((ts, o) => { if (o === pl) return; ts.forEach((q, k) => { if (q >= 0 && q <= 50 && absCell(o, q) === a) { ts[k] = -1; res.captured++; } }); });
+    }
+    return res;
+  }
+  function danger(pl, a) {
+    if (SAFE.has(a)) return 0;
+    let n = 0;
+    S.tokens.forEach((ts, o) => { if (o !== pl && S.seats[o]) ts.forEach(q => { if (q >= 0 && q <= 50) { const d = (a - absCell(o, q) + 52) % 52; if (d >= 1 && d <= 6) n++; } }); });
+    return n;
+  }
+  function pickMove(pl, roll, moves, level) {
+    if (level === 0) return moves[Math.floor(Math.random() * moves.length)];
+    let best = moves[0], bs = -1e9;
+    for (const i of moves) {
+      const p = S.tokens[pl][i], np = p < 0 ? 0 : p + roll; let s = Math.random() * 3 + roll * .5;
+      if (np === HOME) s += 100;
+      if (p < 0) s += 60;
+      if (np <= 50) {
+        const a = absCell(pl, np);
+        S.tokens.forEach((ts, o) => { if (o !== pl) ts.forEach(q => { if (q >= 0 && q <= 50 && absCell(o, q) === a && !SAFE.has(a)) s += 80; }); });
+        if (SAFE.has(a)) s += 15;
+        if (level === 2) {
+          s -= danger(pl, a) * 45;
+          if (p >= 0 && p <= 50) s += danger(pl, absCell(pl, p)) * 40;
+          s += np * .3;
+        }
+      } else s += 30;
+      if (s > bs) { bs = s; best = i; }
+    }
+    return best;
+  }
+
+  // ----- drawing -----
+  const cv = $("#board"), g = cv.getContext("2d");
+  function posOf(pl, i) {
+    const p = hop && hop.pl === pl && hop.i === i ? hop.p : S.tokens[pl][i];
+    if (p < 0) return YARD[pl][i];
+    if (p <= 50) { const c = TRACK[absCell(pl, p)]; return [c[0] + .5, c[1] + .5]; }
+    if (p < HOME) { const c = COLUMN[pl][p - 51]; return [c[0] + .5, c[1] + .5]; }
+    const d = [[-.9, 0], [0, -.9], [.9, 0], [0, .9]][pl]; return [7.5 + d[0], 7.5 + d[1]];
+  }
+  function star(x, y, r, c) {
+    g.fillStyle = c; g.beginPath();
+    for (let k = 0; k < 10; k++) { const rr = k % 2 ? r * .45 : r, a = -Math.PI / 2 + k * Math.PI / 5; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    g.fill();
+  }
+  function draw() {
+    pulse += .1;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, 600, 600);
+    [[0, 0], [9, 0], [9, 9], [0, 9]].forEach(([x, y], pl) => {
+      g.fillStyle = COL[pl]; g.fillRect(x * CELL, y * CELL, 6 * CELL, 6 * CELL);
+      g.fillStyle = "#fff"; g.fillRect((x + 1) * CELL, (y + 1) * CELL, 4 * CELL, 4 * CELL);
+      for (let k = 0; k < 4; k++) { const [cx, cy] = YARD[pl][k]; g.fillStyle = S && !S.seats[pl] ? "#ddd" : LIGHT[pl]; g.beginPath(); g.arc(cx * CELL, cy * CELL, CELL * .42, 0, 7); g.fill(); g.strokeStyle = COL[pl]; g.lineWidth = 2; g.stroke(); }
+    });
+    g.strokeStyle = "#555"; g.lineWidth = 1;
+    TRACK.forEach(([x, y], idx) => {
+      const sp = START.indexOf(idx);
+      g.fillStyle = sp >= 0 ? COL[sp] : "#fff"; g.fillRect(x * CELL, y * CELL, CELL, CELL); g.strokeRect(x * CELL, y * CELL, CELL, CELL);
+      if (SAFE.has(idx)) star(x * CELL + 20, y * CELL + 20, 13, sp >= 0 ? "#fff" : "#9ca3af");
+    });
+    COLUMN.forEach((cells, pl) => cells.forEach(([x, y]) => { g.fillStyle = COL[pl]; g.fillRect(x * CELL, y * CELL, CELL, CELL); g.strokeRect(x * CELL, y * CELL, CELL, CELL); }));
+    const C = 7.5 * CELL;
+    [[6, 6, 6, 9], [6, 6, 9, 6], [9, 6, 9, 9], [6, 9, 9, 9]].forEach((m, pl) => {
+      g.fillStyle = COL[pl]; g.beginPath(); g.moveTo(m[0] * CELL, m[1] * CELL); g.lineTo(m[2] * CELL, m[3] * CELL); g.lineTo(C, C); g.closePath(); g.fill();
+    });
+    if (!S) return;
+    const groups = {};
+    S.tokens.forEach((ts, pl) => { if (!S.seats[pl]) return; ts.forEach((p, i) => { const [x, y] = posOf(pl, i), k = p < 0 ? "y" + pl + i : x + "," + y; (groups[k] = groups[k] || []).push({ pl, i, x, y }); }); });
+    Object.values(groups).forEach(arr => arr.forEach((t, n) => {
+      const off = arr.length > 1 ? [[-.2, -.2], [.2, .2], [.2, -.2], [-.2, .2]][n % 4] : [0, 0], x = (t.x + off[0]) * CELL, y = (t.y + off[1]) * CELL, r = arr.length > 1 ? 11 : 15;
+      if (movable.some(m => m.pl === t.pl && m.i === t.i)) { g.strokeStyle = "#111"; g.lineWidth = 3 + Math.sin(pulse * 2) * 1.5; g.beginPath(); g.arc(x, y, r + 5, 0, 7); g.stroke(); }
+      g.fillStyle = COL[t.pl]; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke();
+      g.strokeStyle = "#111"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 1, 0, 7); g.stroke();
+      g.fillStyle = "#fff"; g.beginPath(); g.arc(x, y, r * .35, 0, 7); g.fill();
+    }));
+  }
+  (function loop() { draw(); requestAnimationFrame(loop); })();
+
+  // ----- game flow -----
+  const FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"], status = t => { $("#status").textContent = t; };
+  function show(id) { ["title", "game", "end"].forEach(s => $("#" + s).classList.toggle("hidden", s !== id && !(id === "end" && s === "game"))); }
+  function buildSeats() {
+    const box = $("#seats"); box.innerHTML = "";
+    NAMES.forEach((n, i) => {
+      const d = document.createElement("div"); d.className = "seat"; d.style.borderColor = COL[i];
+      d.innerHTML = `<span style="color:${COL[i]};font-weight:bold">● ${n}</span><select data-seat="${i}"><option value="h">Human</option><option value="0">Robot Easy</option><option value="1">Robot Normal</option><option value="2">Robot Hard</option><option value="x">Off</option></select>`;
+      box.appendChild(d); d.querySelector("select").value = i === 0 ? "h" : "1";
+    });
+  }
+  buildSeats();
+  function readSeats() { return [...document.querySelectorAll("[data-seat]")].map(s => s.value === "x" ? null : s.value === "h" ? { human: true } : { human: false, level: +s.value }); }
+  function startGame(seats) {
+    const id = ++runId; pending = null; hop = null; movable = [];
+    S = { seats, tokens: [0, 1, 2, 3].map(() => [-1, -1, -1, -1]), turn: seats.findIndex(Boolean), winner: -1, turns: 0 };
+    window.__ludo.S = S; show("game"); $("#die").classList.remove("ready"); loop2(id);
+  }
+  async function loop2(id) {
+    let sixes = 0;
+    while (id === runId && S.winner < 0) {
+      const pl = S.turn, seat = S.seats[pl]; if (++S.turns > 30000) { window.ludoResult = { timeout: true }; return; }
+      $("#status").style.color = COL[pl]; status(`${NAMES[pl]}'s turn${seat.human ? " — roll the die" : ""}`);
+      if (seat.human) { $("#die").classList.add("ready"); await new Promise(r => { pending = { roll: r }; }); $("#die").classList.remove("ready"); if (id !== runId) return; } else await wait(350);
+      for (let k = 0; k < 8; k++) { $("#die").textContent = FACES[Math.floor(Math.random() * 6)]; beep(300 + k * 30, .04, "square", .03); await wait(55); }
+      const roll = 1 + Math.floor(Math.random() * 6); $("#die").textContent = FACES[roll - 1]; beep(600, .1);
+      if (id !== runId) return;
+      sixes = roll === 6 ? sixes + 1 : 0;
+      if (sixes === 3) { status(`${NAMES[pl]} rolled three 6s — turn lost`); sixes = 0; await wait(900); S.turn = nextPl(pl); continue; }
+      const moves = legalMoves(pl, roll);
+      if (!moves.length) { status(`${NAMES[pl]} rolled ${roll} — no move`); await wait(700); sixes = 0; S.turn = nextPl(pl); continue; }
+      let pick;
+      if (seat.human) {
+        movable = moves.map(i => ({ pl, i })); status(`${NAMES[pl]} rolled ${roll} — pick a glowing token`);
+        pick = await new Promise(r => { pending = { pick: r }; }); movable = []; if (id !== runId) return;
+      } else { await wait(300); pick = pickMove(pl, roll, moves, seat.level); }
+      const from = S.tokens[pl][pick];
+      if (from >= 0) for (let p = from + 1; p < from + roll; p++) { hop = { pl, i: pick, p }; beep(500, .05, "triangle"); await wait(110); }
+      hop = null;
+      const res = applyMove(pl, pick, roll);
+      if (res.captured) { beep(150, .35, "sawtooth", .1); status(`${NAMES[pl]} captured ${res.captured} token${res.captured > 1 ? "s" : ""}!`); await wait(600); } else if (res.home) { beep(900, .3); await wait(400); } else { beep(450, .08); await wait(150); }
+      if (id !== runId) return;
+      if (S.tokens[pl].every(p => p === HOME)) { finish(pl); return; }
+      if (roll === 6 || res.captured || res.home) { status(`${NAMES[pl]} rolls again`); continue; }
+      sixes = 0; S.turn = nextPl(pl);
+    }
+  }
+  function nextPl(pl) { let n = pl; do { n = (n + 1) % 4; } while (!S.seats[n]); return n; }
+  function finish(pl) {
+    S.winner = pl; window.ludoResult = { winner: pl, turns: S.turns, tokens: S.tokens.map(t => t.slice()) };
+    if (S.seats[pl].human) { saved.wins++; saved.byColor[NAMES[pl]] = (saved.byColor[NAMES[pl]] || 0) + 1; GameProfiles.saveGame("ludo", saved); $("#wins").textContent = saved.wins; }
+    $("#endMsg").style.color = COL[pl]; $("#endMsg").textContent = `🏆 ${NAMES[pl]} wins!`; beep(700, .5, "triangle"); setTimeout(() => beep(900, .5, "triangle"), 200);
+    show("end");
+  }
+  $("#die").addEventListener("click", () => { if (pending && pending.roll) { const r = pending.roll; pending = null; r(); } });
+  document.addEventListener("keydown", e => { if (e.code === "Space" && pending && pending.roll && !$("#game").classList.contains("hidden")) { e.preventDefault(); const r = pending.roll; pending = null; r(); } });
+  cv.addEventListener("click", e => {
+    if (!pending || !pending.pick || !movable.length) return;
+    const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * 15, y = (e.clientY - b.top) / b.height * 15;
+    let best = null, bd = 1.1;
+    movable.forEach(m => { const [tx, ty] = posOf(m.pl, m.i), d = Math.hypot(tx - x, ty - y); if (d < bd) { bd = d; best = m; } });
+    if (best) { const r = pending.pick; pending = null; r(best.i); }
+  });
+  $("#play").addEventListener("click", () => {
+    const seats = readSeats();
+    if (seats.filter(Boolean).length < 2) { $("#titleMsg").textContent = "Pick at least 2 players."; return; }
+    $("#titleMsg").textContent = ""; startGame(seats);
+  });
+  $("#again").addEventListener("click", () => startGame(S.seats));
+  const toTitle = () => { runId++; pending = null; show("title"); }; $("#toTitle").addEventListener("click", toTitle); $("#quit").addEventListener("click", toTitle);
+  const toggle = () => { sfx.on = !sfx.on; $("#mute").textContent = $("#mute2").textContent = sfx.on ? "🔊 Sound" : "🔇 Muted"; }; $("#mute").addEventListener("click", toggle); $("#mute2").addEventListener("click", toggle);
+  window.__ludo = { S: null, start: (seats, speed) => { SPEED = speed; sfx.on = false; startGame(seats); }, legalMoves, applyMove, setState: s => { S = s; }, SAFE, TRACK, START, HOME, absCell };
+})();
+</script><script src="../ads.js"></script></body></html>

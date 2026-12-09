@@ -177,6 +177,7 @@ Keep a list of my games here.
 - Ice Cream Maze (`ice-cream-maze/`, 20 icy mazes, eat every fruit, build and break ice walls, trap enemies to crush them)
 - Carrom (`carrom/`, flick the striker to pot coins, 2-player hot seat or vs Robot Easy/Normal/Hard)
 - Idle Breakout (`idle-breakout/`, idle ball-and-brick game with 5 ball types, prestige multiplier and offline earnings)
+- Ludo (`ludo/`, classic Ludo for 2-4 players, each seat Human or Robot Easy/Normal/Hard, 6 to leave the yard, captures, extra roll on capture or home)
 
 ## ads
 
