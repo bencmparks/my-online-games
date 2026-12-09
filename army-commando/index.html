@@ -204,7 +204,7 @@ function botPick(a){
   };
   const opts=DIRS.filter(ok);
   if(!opts.length)return [a.dx,a.dy];
-  // Purple robots always hunt: they chase the nearest enemy head for a head-on (which they always win), never retreat, and see trails from further away
+  // Purple robots always hunt: they chase the nearest enemy head, never retreat, and see trails from further away
   const sm=a.bot&&a.tm===5;
   let tgt=null,td=1e9;
   if(sm)for(const v of ag)if(v!==a&&v.alive&&!ally(v.id,a.id)){const dd=Math.abs(v.cx-a.cx)+Math.abs(v.cy-a.cy);if(dd<td){td=dd;tgt=v}}
@@ -299,8 +299,6 @@ function moveTo(a,nx,ny){
   if(nx<0||ny<0||nx>=CW||ny>=CH)return false;
   const w=ag.find(o=>o!==a&&o.alive&&!ally(o.id,a.id)&&Math.max(Math.abs(o.cx-nx),Math.abs(o.cy-ny))<SC);
   if(w){
-    // head-on: a human always wins; between robots the one who moved in loses, except Purple robots always win
-    // Purple robots always win head-on collisions
     // humans always win head-ons, even against Purple robots; two humans: the one who moved in wins
     if(!a.bot){kill(w,a)}
     else if(!w.bot){kill(a,w);return false}
@@ -317,7 +315,7 @@ function update(dt){
       continue;
     }
     if(over)continue;
-    a.prog+=a.speed*(a.bot&&a.tm===5?1.2:1)*dt;
+    a.prog+=a.speed*dt;
     while(a.prog>=1&&a.alive){a.prog-=1;if(!step(a)){a.prog=0;break}}
   }
   cntT-=dt;
@@ -493,7 +491,7 @@ function onGuest(m){
 }
 function updateGuest(dt){
   msgT-=dt;flash=Math.max(0,flash-dt);
-  for(const a of ag)if(a.alive&&!won)a.prog=Math.min(.999,a.prog+a.speed*(a.bot&&a.tm===5?1.2:1)*dt);
+  for(const a of ag)if(a.alive&&!won)a.prog=Math.min(.999,a.prog+a.speed*dt);
   cntT-=dt;
   if(cntT<=0){
     cntT=.4;cnt=COLS.map(()=>0);
