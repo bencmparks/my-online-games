@@ -43,8 +43,10 @@ const terr=document.createElement("canvas"),toRGB=l=>l.map(h=>[1,3,5].map(i=>par
 const idx=(a,b)=>b*CW+a;
 const COLS_SOLO=["#22c55e","#ef4444","#3b82f6","#eab308","#a855f7","#f97316","#14b8a6"];
 let COLS=COLS_SOLO,RGB=toRGB(COLS);
-const NAMES_SOLO=["Golf","Alpha","Bravo","Charlie","Delta","Echo","Foxtrot"];
+const NAMES_SOLO=["Golf","Alpha","Bravo","Charlie","Delta","Echo","Foxtrot"],NAMES_TEAM=NAMES_SOLO.concat(["Hotel","India","Juliet"]);
 const TEAMS=[["Green","#22c55e"],["Red","#ef4444"],["Blue","#3b82f6"],["Yellow","#eab308"],["Purple","#a855f7"],["Orange","#f97316"],["Teal","#14b8a6"],["Pink","#ec4899"],["Silver","#d1d5db"],["Brown","#b45309"]],COLS_TEAM=TEAMS.map(t=>t[1]),PERTEAM=2;
+// a team is named after the human who has been on it longest; with no human it gets its classic-mode colour name
+function teamName(tm){let b=null;for(const h of hum)if(h.tm===tm&&(!b||(h.since||0)<(b.since||0)))b=h;return b?b.name:NAMES_TEAM[tm-1]}
 let teams=false,twoP=false,hum=[],myTm=+localStorage.getItem("tile-io-team")||1;
 // online (2 devices): the host runs the game and the guest sends its keys/mouse and draws the host's snapshots
 let net=null,onl=false,isGuest=false,rName="Player 2",meId=0,sendT=0,fullT=0,needFull=true,winTeam=0;
@@ -105,7 +107,7 @@ function newGame(){
     else if(twoP)defs.push({name:nameOf(1),tm:Math.random()<.5?t1:pickTeam(t1,nameOf(1)),hp:1});
     for(let t=1;t<=TEAMS.length;t++)for(let j=1;j<=PERTEAM;j++)defs.push({name:TEAMS[t-1][0]+" "+j,tm:t,bot:true});
   }else{const rest=COLS.map((_,i)=>i+1).filter(v=>v!==myTm);for(let i=0;i<COLS.length;i++){const tm=i?rest[i-1]:myTm;defs.push(i===1&&onl?{name:rName,tm,hp:1,remote:true}:i?{name:NAMES_SOLO[tm-1],tm,bot:true}:{name:nameOf(0),tm,hp:0})}}
-  for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC*1.4*SPD;a.alive=false;a.trail=[];ag.push(a);spawn(a)}
+  for(const d of defs){const a=Object.assign({id:ag.length+1,bot:false,kills:0,respawn:0,aggr:Math.random()<.5},d);a.speed=(a.bot?6.2+Math.random()*1.2:8)*SC*1.4*SPD;a.alive=false;a.trail=[];a.since=0;ag.push(a);spawn(a)}
   hum=ag.filter(a=>!a.bot);
   msg="Go!";msgT=1.5;needFull=true;
   if(onl&&net&&net.active())sendInit();
@@ -136,7 +138,7 @@ function kill(v,by){
     if(teams){const per=new Array(TEAMS.length+1).fill(0);for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==old)per[owner[i]]++;others=Math.max(...per)}
     else for(let i=0;i<owner.length;i++)if(owner[i]&&owner[i]!==old)others++;
     cntT=0;
-    if(teams){v.tm=pickTeam(old,v.name);msg=v.name+" caught! Joining the "+TEAMS[v.tm-1][0]+" team...";msgT=2}
+    if(teams){v.tm=pickTeam(old,v.name);v.since=performance.now();msg=v.name+" caught! Joining team "+teamName(v.tm)+"...";msgT=2}
     else{msg=onl?v.name+" caught!":"Caught! Coming back in...";msgT=2}
   }
   else if(by&&!by.bot){msg="Eliminated "+v.name+"!";msgT=1.5}
@@ -311,7 +313,7 @@ function update(dt){
   msgT-=dt;flash=Math.max(0,flash-dt);
   for(const a of ag){
     if(!a.alive){
-      if(!over){a.respawn-=dt;if(a.respawn<=0&&spawn(a)&&!a.bot){msg=teams?a.name+" is back on the "+TEAMS[a.tm-1][0]+" team!":onl?a.name+" is back!":"Back in the fight!";msgT=1.5}}
+      if(!over){a.respawn-=dt;if(a.respawn<=0&&spawn(a)&&!a.bot){msg=teams?a.name+" is back on team "+teamName(a.tm)+"!":onl?a.name+" is back!":"Back in the fight!";msgT=1.5}}
       continue;
     }
     if(over)continue;
@@ -393,7 +395,7 @@ function hud(vx,p){
   const tot=owner.length,mine=cnt[p.tm-1]||0;
   x.fillStyle="#000a";x.fillRect(vx,0,200,56);
   x.textAlign="left";x.font="bold 16px Arial";x.fillStyle=teams?p.col:"#fff";
-  x.fillText((teams?TEAMS[p.tm-1][0]+" team ":"Territory ")+(100*mine/tot).toFixed(1)+"%",vx+10,22);
+  x.fillText((teams?"Team "+teamName(p.tm)+" ":"Territory ")+(100*mine/tot).toFixed(1)+"%",vx+10,22);
   x.font="13px Arial";x.fillStyle="#bbf7d0";x.fillText(p.name+"  Kills "+p.kills+"  Best "+best+"%",vx+10,44);
 }
 const mini=document.createElement("canvas");
@@ -429,7 +431,7 @@ function draw(){
   V0=V;if(!won)drawMini();
   const tot=owner.length;
   if(!won&&V){hud(0,V);if(hum.length>1&&!onl)hud(c.width/2,hum[1])}
-  const rows=teams?TEAMS.map((t,i)=>({col:t[1],name:t[0]+hum.filter(h=>h.tm===i+1).map(h=>" ("+h.name+")").join(""),n:cnt[i]||0,tm:i+1})):ag.map(a=>({col:a.col,name:a.name,n:cnt[a.tm-1]||0,tm:a.tm}));
+  const rows=teams?TEAMS.map((t,i)=>({col:t[1],name:teamName(i+1),n:cnt[i]||0,tm:i+1})):ag.map(a=>({col:a.col,name:a.name,n:cnt[a.tm-1]||0,tm:a.tm}));
   rows.sort((p,q)=>q.n-p.n);
   const lb=rows.slice(0,5).map((r,i)=>Object.assign({rk:i+1},r));
   for(const h of hum){if(!lb.some(r=>r.tm===h.tm)){const i=rows.findIndex(r=>r.tm===h.tm);if(i>=0)lb.push(Object.assign({rk:i+1},rows[i]))}}
@@ -456,7 +458,7 @@ function sendState(dt){
   const full=needFull||fullT<=0;if(full){fullT=.12;needFull=false}
   const r2=v=>Math.round(v*100)/100;
   const m={t:"s",me:rem.id,over,won,wt:winTeam,msg,mt:msgT,a:ag.map(a=>[a.alive?1:0,a.tm,a.cx,a.cy,r2(a.fx),r2(a.fy),r2(a.pfx||0),r2(a.pfy||0),r2(a.prog),r2(a.dx),r2(a.dy),r2(a.ang||0),a.kills,a.out?1:0,a.trail.length,a.trail.slice(-8)])};
-  if(full){m.o=rle(owner);m.names=ag.map(a=>[a.name,a.bot?1:0,a.speed]);m.tr=ag.map(a=>a.trail)}
+  if(full){m.o=rle(owner);m.names=ag.map(a=>[a.name,a.bot?1:0,a.speed,a.since||0]);m.tr=ag.map(a=>a.trail)}
   net.send(m);
 }
 function onHost(m){
@@ -471,7 +473,7 @@ function onGuest(m){
   }else if(m.t==="s"){
     if(m.names){
       if(ag.length!==m.names.length)ag=m.names.map((n,i)=>({id:i+1,trail:[],dx:0,dy:0,prog:0,kills:0,alive:false,cx:0,cy:0,fx:0,fy:0,pfx:0,pfy:0,ang:0}));
-      m.names.forEach((n,i)=>{ag[i].name=n[0];ag[i].bot=!!n[1];ag[i].speed=n[2]});
+      m.names.forEach((n,i)=>{ag[i].name=n[0];ag[i].bot=!!n[1];ag[i].speed=n[2];ag[i].since=n[3]||0});
     }
     if(!ag.length||m.a.length!==ag.length)return;
     meId=m.me;
