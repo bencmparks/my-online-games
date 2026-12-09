@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mahjong | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #064e3b; color: #ecfdf5; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #064e3b, #0f766e); }
+    main { position: relative; width: min(100%, 62rem); padding: 1.25rem; border: .2rem solid #5eead4; border-radius: 1.25rem; background: rgb(6 78 59 / 90%); text-align: center; } a { color: #99f6e4; } h1 { margin: .4rem 0; color: #fde68a; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #064e3b; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: default; }
+    #layouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .6rem; margin: 1rem auto; max-width: 40rem; }
+    #layouts button { display: grid; gap: .2rem; padding: .8rem .5rem; background: #ccfbf1; } #layouts small { font-weight: normal; color: #115e59; }
+    #layouts button.sel { outline: .25rem solid #fde68a; background: #fff; }
+    #bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: center; margin: .5rem 0; } #bar span { color: #fde68a; font-weight: bold; padding: 0 .4rem; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #5eead4; border-radius: .6rem; background: radial-gradient(circle at 50% 40%, #0f9f7a, #065f46); touch-action: manipulation; }
+    #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; }
+    #win { position: absolute; inset: 0; display: none; place-items: center; background: rgb(0 0 0 / 60%); border-radius: 1rem; z-index: 5; } #win.show { display: grid; }
+    #win div { padding: 2rem; border: .2rem solid #fde68a; border-radius: 1rem; background: #064e3b; } #win h2 { margin: 0 0 .5rem; color: #fde68a; font-size: 2rem; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🀄 Mahjong</h1>
+  <section id="title">
+    <p>Clear the pile! Click two matching <b>free</b> tiles to remove them. A tile is free when nothing is on top and its left or right side is open. Flowers match any flower and seasons match any season.</p>
+    <div id="layouts"></div>
+    <button id="play" type="button">Play</button>
+  </section>
+  <section id="game" class="hidden">
+    <div id="bar">
+      <span id="lname"></span><span>⏱ <b id="time">0:00</b></span><span>Tiles: <b id="left">144</b></span><span>Moves: <b id="moves">0</b></span>
+      <button id="hint" type="button">💡 Hint</button><button id="undo" type="button">↶ Undo</button><button id="shuffle" type="button">🔀 Shuffle</button><button id="newdeal" type="button">New deal</button><button id="mute" type="button">🔊</button><button id="menu" type="button">Menu</button>
+    </div>
+    <canvas id="cv" width="960" height="640" aria-label="Mahjong board"></canvas>
+    <p id="status" aria-live="polite"></p>
+  </section>
+  <div id="win"><div><h2>🎉 You cleared it!</h2><p id="wintext"></p><button id="again" type="button">Play again</button> <button id="winmenu" type="button">Menu</button></div></div>
+</main><script>
+(() => {
+  const TOTAL = 144, W = 960, H = 640;
+  const cv = document.querySelector("#cv"), ctx = cv.getContext("2d"), $ = s => document.querySelector(s);
+
+  // Layout positions are in half-tile units (a tile covers 2x2).
+  const rect = (z, c, r, x0, y0, keep) => { const o = []; for (let j = 0; j < r; j++) for (let i = 0; i < c; i++) if (!keep || keep(i, j)) o.push([x0 + 2 * i, y0 + 2 * j, z]); return o; };
+  const mask = (z, rows, x0, y0) => { const o = []; rows.forEach((s, j) => [...s].forEach((ch, i) => { if (ch === "#") o.push([x0 + 2 * i, y0 + 2 * j, z]); })); return o; };
+  // Trim (top tiles first) or pad (ground layer) to exactly 144 tiles.
+  function fit(list) {
+    const seen = new Set(), t = [];
+    list.forEach(p => { const k = p.join(","); if (!seen.has(k)) { seen.add(k); t.push(p); } });
+    const cx = t.reduce((a, p) => a + p[0], 0) / t.length, cy = t.reduce((a, p) => a + p[1], 0) / t.length, dist = p => Math.hypot(p[0] - cx, (p[1] - cy) * 1.3);
+    while (t.length > TOTAL) { let b = 0; t.forEach((p, i) => { const q = t[b]; if (p[2] > q[2] || (p[2] === q[2] && dist(p) > dist(q))) b = i; }); seen.delete(t[b].join(",")); t.splice(b, 1); }
+    while (t.length < TOTAL) {
+      let best = null;
+      t.filter(p => p[2] === 0).forEach(p => [[2, 0], [-2, 0], [0, 2], [0, -2]].forEach(([dx, dy]) => { const q = [p[0] + dx, p[1] + dy, 0]; if (!seen.has(q.join(",")) && (!best || dist(q) < dist(best))) best = q; }));
+      seen.add(best.join(",")); t.push(best);
+    }
+    return t;
+  }
+  const flowerPts = () => {
+    const o = [], cs = [[7, 4.5]]; for (let k = 0; k < 6; k++) cs.push([7 + 4.2 * Math.cos(k * Math.PI / 3), 4.5 + 3.1 * Math.sin(k * Math.PI / 3)]);
+    for (let j = 0; j < 10; j++) for (let i = 0; i < 15; i++) {
+      if (cs.some(c => Math.hypot(i - c[0], (j - c[1]) * 1.3) < 1.75)) o.push([2 * i, 2 * j, 0]);
+      if (Math.hypot(i - 7, (j - 4.5) * 1.3) < 1.9) o.push([2 * i, 2 * j, 1]);
+      if (Math.hypot(i - 7, (j - 4.5) * 1.3) < 0.9) o.push([2 * i, 2 * j, 2]);
+    }
+    return o;
+  };
+  const LAYOUTS = [
+    { name: "Turtle", icon: "🐢", build: () => fit([
+      ...mask(0, ["############", "..########..", ".##########.", "############", "############", ".##########.", "..########..", "############"], 0, 0),
+      ...rect(1, 6, 6, 6, 2), ...rect(2, 4, 4, 8, 4), ...rect(3, 2, 2, 10, 6), [11, 7, 4]]) },
+    { name: "Pyramid", icon: "🔺", build: () => fit([...rect(0, 12, 6, 0, 0), ...rect(1, 10, 4, 2, 2), ...rect(2, 8, 3, 4, 3), ...rect(3, 6, 1, 6, 5)]) },
+    { name: "Fortress", icon: "🏰", build: () => fit([
+      ...rect(0, 12, 7, 0, 0, (i, j) => !(i >= 4 && i <= 7 && j >= 2 && j <= 4)),
+      ...rect(1, 12, 7, 0, 0, (i, j) => i === 0 || i === 11 || j === 0 || j === 6),
+      ...rect(2, 12, 7, 0, 0, (i, j) => j === 0 || j === 6), ...rect(3, 12, 7, 0, 0, (i, j) => (j === 0 || j === 6) && i >= 3 && i <= 8)]) },
+    { name: "Cat", icon: "🐱", build: () => fit([
+      ...mask(0, ["##........##", "###......###", "############", "############", "############", ".##########.", "..########..", ".##########.", "############", "############", "##.##..##.##"], 0, 0),
+      ...mask(1, ["", "", "...######...", "...######...", "...######...", "", "", "...######...", "...######...", "...######..."], 0, 0)]) },
+    { name: "Ziggurat", icon: "🏯", build: () => fit([...rect(0, 10, 8, 0, 0), ...rect(1, 8, 6, 2, 2), ...rect(2, 4, 4, 6, 4)]) },
+    { name: "Flower", icon: "🌸", build: () => fit(flowerPts()) }
+  ];
+
+  const FACES = [];
+  const add = (cp, color, label, grp) => FACES.push({ ch: String.fromCodePoint(cp) + "\uFE0E", color, label, grp });
+  for (let i = 0; i < 9; i++) add(0x1F007 + i, "#b91c1c", i + 1, FACES.length);
+  for (let i = 0; i < 9; i++) add(0x1F010 + i, "#15803d", i + 1, FACES.length);
+  for (let i = 0; i < 9; i++) add(0x1F019 + i, "#1d4ed8", i + 1, FACES.length);
+  for (let i = 0; i < 4; i++) add(0x1F000 + i, "#111827", "ESWN"[i], FACES.length);
+  add(0x1F004, "#dc2626", "中", FACES.length); add(0x1F005, "#16a34a", "發", FACES.length); add(0x1F006, "#1e3a8a", "白", FACES.length);
+  for (let i = 0; i < 4; i++) add(0x1F022 + i, "#be185d", "🌸", "flower");
+  for (let i = 0; i < 4; i++) add(0x1F026 + i, "#c2410c", "🍂", "season");
+  const deck = () => { const d = []; for (let f = 0; f < 34; f++) for (let k = 0; k < 4; k++) d.push(f); for (let f = 34; f < 42; f++) d.push(f); return d; };
+  const rnd = n => Math.floor(Math.random() * n), shuf = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const match = (a, b) => a !== b && FACES[tiles[a].f].grp === FACES[tiles[b].f].grp;
+
+  let L = 0, tiles = [], order = [], free = [], sel = -1, hintPair = null, history = [], t0 = 0, elapsed = 0, started = false, won = false, running = false, muted = false;
+  const M = { tw: 40, th: 52, ox: 0, oy: 0, minX: 0, minY: 0, dep: 4 };
+  const bests = () => { try { return JSON.parse(localStorage.getItem("mahjong-best")) || {}; } catch (e) { return {}; } };
+  const fmt = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
+  function isFree(i, alive) {
+    const t = tiles[i]; let left = false, right = false;
+    for (const j of alive) {
+      if (j === i) continue; const o = tiles[j];
+      if (Math.abs(o.y - t.y) >= 2) continue;
+      if (o.z > t.z && Math.abs(o.x - t.x) < 2) return false;
+      if (o.z === t.z) { const d = t.x - o.x; if (d > 0 && d <= 2) left = true; if (d < 0 && d >= -2) right = true; }
+    }
+    return !(left && right);
+  }
+  const aliveList = () => { const a = []; tiles.forEach((t, i) => { if (t.alive) a.push(i); }); return a; };
+  function refresh() { const a = aliveList(); free = tiles.map((t, i) => t.alive && isFree(i, a)); }
+  function findMove() {
+    const by = {}; free.forEach((v, i) => { if (v) { const g = FACES[tiles[i].f].grp; (by[g] = by[g] || []).push(i); } });
+    const all = []; for (const g in by) for (let a = 0; a < by[g].length; a++) for (let b = a + 1; b < by[g].length; b++) all.push([by[g][a], by[g][b]]);
+    return all;
+  }
+
+  // Deal by playing the given tiles out pair by pair, so every deal is solvable.
+  function assign(idxs, faces) {
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const groups = {}; faces.forEach(f => { (groups[FACES[f].grp] = groups[FACES[f].grp] || []).push(f); });
+      const pairs = []; for (const g in groups) { shuf(groups[g]); for (let k = 0; k + 1 < groups[g].length; k += 2) pairs.push([groups[g][k], groups[g][k + 1]]); }
+      shuf(pairs);
+      const rem = new Set(idxs), out = {}, saved = tiles.map(t => t.alive); let ok = true;
+      tiles.forEach((t, i) => { t.alive = rem.has(i); });
+      for (const p of pairs) {
+        const a = [...rem], fr = a.filter(i => isFree(i, a));
+        if (fr.length < 2) { ok = false; break; }
+        const x = fr.splice(rnd(fr.length), 1)[0], y = fr[rnd(fr.length)];
+        out[x] = p[0]; out[y] = p[1]; rem.delete(x); rem.delete(y); tiles[x].alive = false; tiles[y].alive = false;
+      }
+      tiles.forEach((t, i) => { t.alive = saved[i]; });
+      if (ok) { for (const i in out) tiles[i].f = out[i]; return true; }
+    }
+    return false;
+  }
+
+  function metrics() {
+    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, zm = 0;
+    tiles.forEach(t => { minX = Math.min(minX, t.x); maxX = Math.max(maxX, t.x + 2); minY = Math.min(minY, t.y); maxY = Math.max(maxY, t.y + 2); zm = Math.max(zm, t.z); });
+    const wu = (maxX - minX) / 2, hu = (maxY - minY) / 2;
+    const tw = Math.min(64, (W - 50 - zm * 6) / wu, (H - 50 - zm * 6) / hu / 1.3);
+    M.tw = tw; M.th = tw * 1.3; M.dep = tw * 0.09; M.minX = minX; M.minY = minY;
+    M.ox = (W - wu * tw) / 2 + zm * M.dep / 2 + M.dep; M.oy = (H - hu * M.th) / 2 + zm * M.dep / 2 + M.dep;
+  }
+  const pos = t => [M.ox + (t.x - M.minX) * M.tw / 2 - t.z * M.dep, M.oy + (t.y - M.minY) * M.th / 2 - t.z * M.dep];
+
+  function startLayout(i) {
+    L = i; tiles = LAYOUTS[i].build().map(p => ({ x: p[0], y: p[1], z: p[2], f: -1, alive: true }));
+    order = tiles.map((_, k) => k).sort((a, b) => tiles[a].z - tiles[b].z || tiles[a].y - tiles[b].y || tiles[a].x - tiles[b].x);
+    assign(tiles.map((_, k) => k), shuf(deck()));
+    metrics(); sel = -1; hintPair = null; history = []; elapsed = 0; started = false; won = false; running = true;
+    $("#win").classList.remove("show"); $("#title").classList.add("hidden"); $("#game").classList.remove("hidden");
+    $("#lname").textContent = LAYOUTS[i].icon + " " + LAYOUTS[i].name; refresh(); ui(); say("Match two free tiles.");
+  }
+  function ui() {
+    $("#left").textContent = aliveList().length; $("#moves").textContent = won ? 0 : findMove().length;
+    $("#undo").disabled = !history.length || won; $("#hint").disabled = won;
+  }
+  const say = s => { $("#status").textContent = s; };
+
+  function shuffle(auto) {
+    const a = aliveList(), old = a.map(i => tiles[i].f);
+    if (assign(a, old.slice())) { sel = -1; hintPair = null; refresh(); ui(); say(auto ? "No moves left, so the tiles were shuffled!" : "Shuffled (still solvable)."); tone(300, .15, "triangle"); }
+  }
+  function remove(a, b) {
+    history.push({ a, b, fa: tiles[a].f, fb: tiles[b].f }); tiles[a].alive = tiles[b].alive = false; sel = -1; hintPair = null; refresh();
+    tone(660, .08, "sine"); setTimeout(() => tone(880, .1, "sine"), 70);
+    if (!aliveList().length) return win();
+    if (!findMove().length) shuffle(true); else { ui(); say("Nice!"); }
+  }
+  function win() {
+    won = true; running = false; ui(); const b = bests(), k = LAYOUTS[L].name; let txt = "Time " + fmt(elapsed);
+    if (!b[k] || elapsed < b[k]) { b[k] = elapsed; try { localStorage.setItem("mahjong-best", JSON.stringify(b)); } catch (e) {} txt += " · New best!"; } else txt += " · Best " + fmt(b[k]);
+    $("#wintext").textContent = txt; $("#win").classList.add("show"); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, .2, "sine"), i * 120)); buildMenu();
+  }
+  function click(i) {
+    if (won || i < 0 || i >= tiles.length) return;
+    if (!started) { started = true; t0 = performance.now(); }
+    if (!tiles[i].alive) return;
+    if (!free[i]) { sel = -1; say("That tile is blocked."); tone(150, .1, "square"); return; }
+    if (sel === i) { sel = -1; return; }
+    if (sel >= 0 && match(sel, i)) return remove(sel, i);
+    if (sel >= 0) tone(200, .08, "square");
+    sel = i; hintPair = null; tone(520, .05, "sine");
+  }
+  function hint() {
+    if (won) return null; const m = findMove(); if (!m.length) { shuffle(true); return null; }
+    hintPair = m[rnd(m.length)]; sel = -1; say("Try the glowing pair."); return hintPair;
+  }
+  function undo() {
+    if (!history.length || won) return; const h = history.pop();
+    tiles[h.a].alive = tiles[h.b].alive = true; tiles[h.a].f = h.fa; tiles[h.b].f = h.fb; sel = -1; hintPair = null; refresh(); ui(); say("Move undone.");
+  }
+
+  let ac = null;
+  function tone(f, d, type) {
+    if (muted) return;
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(.08, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch (e) {}
+  }
+
+  function rr(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+  function draw(now) {
+    ctx.clearRect(0, 0, W, H);
+    const d = M.tw * 0.13, w = M.tw - d, h = M.th - d, pulse = .5 + .5 * Math.sin(now / 150);
+    for (const i of order) {
+      const t = tiles[i]; if (!t.alive) continue; const [x, y] = pos(t), isSel = i === sel, isHint = hintPair && (i === hintPair[0] || i === hintPair[1]);
+      ctx.fillStyle = "rgba(0,0,0,.25)"; rr(x + d + 2, y + d + 3, w, h, 6); ctx.fill();
+      ctx.fillStyle = "#0b6b4f"; rr(x + d, y + d, w, h, 6); ctx.fill();
+      ctx.strokeStyle = "#064e3b"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = isSel ? "#fde68a" : "#fffbeb"; rr(x, y, w, h, 6); ctx.fill();
+      ctx.strokeStyle = isSel ? "#f59e0b" : "#a8a29e"; ctx.lineWidth = isSel ? 3 : 1; ctx.stroke();
+      const f = FACES[t.f]; ctx.fillStyle = f.color; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.save(); rr(x + 1, y + 1, w - 2, h - 2, 5); ctx.clip();
+      ctx.font = `${h * 1.12}px "Segoe UI Symbol","Noto Sans Symbols 2","Apple Symbols","DejaVu Sans",serif`; ctx.fillText(f.ch, x + w / 2, y + h * 0.54);
+      ctx.restore();
+      ctx.font = `bold ${Math.max(9, w * .26)}px Arial`; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = f.color; ctx.fillText(f.label, x + 3, y + 2);
+      if (!free[i]) { ctx.fillStyle = "rgba(15,23,42,.28)"; rr(x, y, w, h, 6); ctx.fill(); }
+      if (isHint) { ctx.strokeStyle = `rgba(34,211,238,${.5 + .5 * pulse})`; ctx.lineWidth = 4; rr(x - 1, y - 1, w + 2, h + 2, 7); ctx.stroke(); }
+    }
+  }
+  function frame(now) {
+    if (running) { if (started) elapsed = (now - t0) / 1000; $("#time").textContent = fmt(elapsed); }
+    if (!$("#game").classList.contains("hidden")) draw(now); requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  cv.addEventListener("pointerdown", e => {
+    const r = cv.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width, py = (e.clientY - r.top) * H / r.height;
+    for (let k = order.length - 1; k >= 0; k--) { const i = order[k], t = tiles[i]; if (!t.alive) continue; const [x, y] = pos(t); if (px >= x && px <= x + M.tw && py >= y && py <= y + M.th) return click(i); }
+    sel = -1;
+  });
+
+  let chosen = 0;
+  function buildMenu() {
+    const b = bests(); $("#layouts").innerHTML = "";
+    LAYOUTS.forEach((l, i) => { const e = document.createElement("button"); e.type = "button"; e.className = i === chosen ? "sel" : ""; e.innerHTML = `<span style="font-size:2rem">${l.icon}</span>${l.name}<small>${b[l.name] ? "Best " + fmt(b[l.name]) : "No best yet"}</small>`; e.onclick = () => { chosen = i; buildMenu(); }; $("#layouts").append(e); });
+  }
+  function menu() { running = false; $("#win").classList.remove("show"); $("#game").classList.add("hidden"); $("#title").classList.remove("hidden"); buildMenu(); }
+  $("#play").onclick = () => startLayout(chosen); $("#menu").onclick = menu; $("#winmenu").onclick = menu;
+  $("#again").onclick = () => startLayout(L); $("#newdeal").onclick = () => startLayout(L);
+  $("#hint").onclick = hint; $("#undo").onclick = undo; $("#shuffle").onclick = () => { if (!won) shuffle(false); };
+  $("#mute").onclick = () => { muted = !muted; $("#mute").textContent = muted ? "🔇" : "🔊"; };
+  document.addEventListener("keydown", e => { if (e.key === "h") hint(); else if (e.key === "u") undo(); else if (e.key === "s" && !won && running) shuffle(false); });
+  buildMenu();
+  window.__mj = { start: startLayout, hint, click, undo, shuffle, count: () => aliveList().length, won: () => won, tiles: () => tiles };
+})();
+</script><script src="../ads.js"></script></body></html>
