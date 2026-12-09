@@ -28,7 +28,7 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 <main>
 <a href="../">&larr; All games</a>
 <h1>Cliff Flips</h1>
-<p>Click to run and jump, hold to tuck and spin, let go to stretch out and slow down. Land on your feet on the point squares of the landing mat. Each flip is worth 100!</p>
+<p>Click to run and jump, hold to tuck and spin, let go to stretch out and slow down. Switch between back flips, front flips and gainers (B). Trampoline stages bounce you very high, and every third stage has bonus hoops (+50). Land on your feet on the point squares of the landing mat. Each flip is worth 100!</p>
 <div class="bar"><div>Stage<b id="lv">1</b></div><div>Points needed<b id="goal">100</b></div><div>This jump<b id="cur">0</b></div><div>Total<b id="sc">0</b></div><div>Best<b id="best">0</b></div></div>
 <div class="wrap"><canvas id="c" width="800" height="500"></canvas><div class="hud" id="flips"></div><div class="hud" id="banner"></div></div>
 <div id="msg">Click to jump!</div>
@@ -38,16 +38,16 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 <script>
 const $=i=>document.getElementById(i),c=$("c"),W=800,H5=500;
 const LK="cliffFlipsStage",BK="cliffFlipsBest2",G=900,TAU=Math.PI*2,HIP=37,CONTACT=37;
-const THEMES=["Cliff","House","Island","Tower","Bridge"],SQ=[10,25,50,25,10];
-const PAL={Cliff:{sky:["#5bb8f0","#bae6fd","#fde68a"],sea:0x1fb6d8,fog:0xd6f0fb,rock:0x8b6a43,top:0x4ade80},House:{sky:["#60a5fa","#dbeafe","#fef3c7"],sea:0x2aa6dd,fog:0xe0eefc,rock:0xb45309,top:0x991b1b},Island:{sky:["#0ea5e9","#a5f3fc","#fde68a"],sea:0x22c7c0,fog:0xdaf6f3,rock:0xd9b779,top:0x86efac},Tower:{sky:["#fb923c","#fde68a","#fef3c7"],sea:0x2f7fd0,fog:0xfde7c0,rock:0x94a3b8,top:0xcbd5e1},Bridge:{sky:["#a78bfa","#fbcfe8","#fde68a"],sea:0x4a86e0,fog:0xf4d9ec,rock:0x78716c,top:0xa8a29e}};
+const THEMES=["Cliff","House","Island","Tower","Bridge","Trampoline"],SQ=[10,25,50,25,10];
+const PAL={Cliff:{sky:["#5bb8f0","#bae6fd","#fde68a"],sea:0x1fb6d8,fog:0xd6f0fb,rock:0x8b6a43,top:0x4ade80},House:{sky:["#60a5fa","#dbeafe","#fef3c7"],sea:0x2aa6dd,fog:0xe0eefc,rock:0xb45309,top:0x991b1b},Island:{sky:["#0ea5e9","#a5f3fc","#fde68a"],sea:0x22c7c0,fog:0xdaf6f3,rock:0xd9b779,top:0x86efac},Tower:{sky:["#fb923c","#fde68a","#fef3c7"],sea:0x2f7fd0,fog:0xfde7c0,rock:0x94a3b8,top:0xcbd5e1},Bridge:{sky:["#a78bfa","#fbcfe8","#fde68a"],sea:0x4a86e0,fog:0xf4d9ec,rock:0x78716c,top:0xa8a29e},Trampoline:{sky:["#38bdf8","#bae6fd","#fef9c3"],sea:0,fog:0xdff3fb,rock:0xb91c1c,top:0xfacc15}};
 let stage=Math.max(1,parseInt(localStorage.getItem(LK))||1),best=parseInt(localStorage.getItem(BK))||0,total=0;
-let dirn=-1,held=false,st="ready",T=0,P,L,part=[],resT=0,ok=false,got=0,hit=-1,slow=1,flipsNow=0;
+let dirn=-1,mode=0,bonusHit=0,tramp=null,held=false,st="ready",T=0,P,L,part=[],resT=0,ok=false,got=0,hit=-1,slow=1,flipsNow=0;
 let rag=0,tk=0,runPh=0,ct=0,flail=0,crashed=false,shake=0,rings=[],bub=[],bannerT=0;
 // sound effects (WebAudio)
 let AC=null,mute=localStorage.getItem("cliffFlipsMute")==="1",lastFlips=0;
 function tone(f,d,type,vol,to){if(mute)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;o.type=type||"sine";o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(vol||.12,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d)}catch(e){}}
 function noise(d,vol){if(mute||!AC)return;const n=AC.sampleRate*d,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;g.gain.value=vol;s.connect(g);g.connect(AC.destination);s.start()}
-const flightT=h=>(300+Math.sqrt(300*300+2*G*h))/G;
+const flightT=(h,v=300)=>(v+Math.sqrt(v*v+2*G*h))/G;
 
 // ---------- three.js setup ----------
 const renderer=new THREE.WebGLRenderer({canvas:c,antialias:true});
@@ -112,7 +112,7 @@ function sprite(txt){
 }
 function buildScene(){
   if(scn){scene.remove(scn);scn.traverse(o=>{if(o.geometry)o.geometry.dispose()})}
-  scn=new THREE.Group();scene.add(scn);clouds=[];tiles=[];
+  scn=new THREE.Group();scene.add(scn);clouds=[];tiles=[];tramp=null;
   const pal=PAL[L.theme],Y0=-L.h,Hh=L.h+300;
   const box=(w,h,d,col,x,y,z,mat)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat||new THREE.MeshLambertMaterial({color:col}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;scn.add(m);return m};
   // sky gradient, fog, light direction
@@ -120,7 +120,7 @@ function buildScene(){
   scene.fog=new THREE.Fog(pal.fog,900,3200);
   sun.position.set(-150,520,380);sun.target.position.set(150,Y0/2,0);
   // solid ground
-  const GR={Cliff:0x32cd32,House:0x4cc43c,Island:0xf0d9a0,Tower:0xaab4bf,Bridge:0x6cc04a};
+  const GR={Cliff:0x32cd32,House:0x4cc43c,Island:0xf0d9a0,Tower:0xaab4bf,Bridge:0x6cc04a,Trampoline:0x5fd35f};
   const gm=new THREE.Mesh(new THREE.PlaneGeometry(4200,2400).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial({color:GR[L.theme]}));gm.position.set(900,Y0,-300);gm.receiveShadow=true;scn.add(gm);
   for(let i=0;i<14;i++){const tr=new THREE.Group(),x=L.base+L.zw/2+120+i*60+(i%3)*20,z=-160-(i*53)%300*(i%2?1:-.6);tr.add(mesh(new THREE.CylinderGeometry(4,5,26,6),new THREE.MeshLambertMaterial({color:0x7c4a1d}),0,13,0,true),mesh(new THREE.ConeGeometry(18,46,7),new THREE.MeshLambertMaterial({color:i%2?0x2f9e44:0x38b653}),0,48,0,true));tr.position.set(x,Y0,z);scn.add(tr)}
   // take-off structure (top surface at y=0, edge at x=0)
@@ -151,6 +151,13 @@ function buildScene(){
     for(let k=0;k<Math.ceil(Hh/60);k++)for(const z of [58,-58]){const d=box(160,4,4,0,-86,-9-k*60-30,z,pole);d.rotation.z=Math.atan2(60,148)*(k%2?1:-1);box(148,4,4,0,-86,-9-k*60,z,pole)}
     for(const x of [-150,-110,-70,-30])box(3,16,3,0,x,8,58,new THREE.MeshLambertMaterial({color:0xf59e0b}));
     box(150,3,3,0,-86,15,58,new THREE.MeshLambertMaterial({color:0xf59e0b}));
+  }else if(th==="Trampoline"){
+    box(230,Hh-8,150,0,-100,-(Hh-8)/2-8,0,new THREE.MeshLambertMaterial({color:pal.rock}));
+    box(236,8,156,0,-100,-4,0,new THREE.MeshLambertMaterial({color:pal.top}));
+    box(236,4,6,0,-100,-8,78,new THREE.MeshLambertMaterial({color:0xffffff}));
+    tramp=new THREE.Group();tramp.position.set(-55,0,0);
+    tramp.add(mesh(new THREE.CylinderGeometry(52,52,5,16),new THREE.MeshLambertMaterial({color:0x111827}),0,3,0,true),mesh(new THREE.CylinderGeometry(44,44,6,16),new THREE.MeshLambertMaterial({color:0x2563eb}),0,6,0,true),mesh(new THREE.TorusGeometry(50,4,6,18).rotateX(Math.PI/2),new THREE.MeshLambertMaterial({color:0xef4444}),0,7,0,true));
+    scn.add(tramp);
   }else{
     box(290,14,116,0,-145,-7,0,new THREE.MeshLambertMaterial({color:0xa8a29e}));
     box(296,4,10,0,-145,17,58,new THREE.MeshLambertMaterial({color:0xe7e5e4}));box(296,4,10,0,-145,17,-58,new THREE.MeshLambertMaterial({color:0xe7e5e4}));
@@ -171,6 +178,7 @@ function buildScene(){
   for(let i=0;i<8;i++){const cg=new THREE.Group();for(let k=0;k<4;k++){const s=new THREE.Mesh(new THREE.SphereGeometry(26+k%2*10,12,8),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.92,fog:false}));s.scale.set(1.6,.7,1);s.position.set(k*34-50,k%2*8,0);cg.add(s)}
     cg.position.set(-600+i*330,160+(i*53)%160,-700-(i%3)*120);cg.userData.sp=6+i%3*3;scn.add(cg);clouds.push(cg)}
   const sunM=new THREE.Mesh(new THREE.SphereGeometry(60,20,14),new THREE.MeshBasicMaterial({color:0xfff7ae,fog:false}));sunM.position.set(1100,Y0+470,-1700);scn.add(sunM);
+  for(const hp of L.hoops){hp.m=new THREE.Mesh(new THREE.TorusGeometry(hp.r,4,8,20),new THREE.MeshLambertMaterial({color:0xf59e0b}));hp.m.position.set(hp.x,-hp.y,0);hp.m.castShadow=true;scn.add(hp.m)}
   scn.traverse(m=>{if(m.material&&m.material.isMeshLambertMaterial){m.material.flatShading=true;m.material.needsUpdate=true}});
   blob=new THREE.Mesh(new THREE.CircleGeometry(1,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x001830,transparent:true,opacity:.3,depthWrite:false}));scn.add(blob);
 }
@@ -179,12 +187,14 @@ for(let i=0;i<4;i++){const m=new THREE.Mesh(new THREE.RingGeometry(.92,1,48).rot
 for(let i=0;i<70;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(2.4,6,5),pm.clone());m.visible=false;scene.add(m);partMeshes.push(m)}
 // ---------- game logic ----------
 function setup(){
-  const s=stage-1,h=140+8*Math.min(s,14),ft=flightT(h),sw=Math.max(34,46-s);
+  const s=stage-1,th=THEMES[s%THEMES.length],vy=th==="Trampoline"?560:300,h=th==="Trampoline"?40+3*Math.min(s,14):140+8*Math.min(s,14),ft=flightT(h,vy),sw=Math.max(34,46-s);
   // dropping out of the tuck brakes you a little, so the nominal landing assumes holding all the way
-  L={h,theme:THEMES[s%THEMES.length],goal:100+25*Math.min(6,Math.floor(s/2)),sw,zw:sw*5,base:210*ft-28+(Math.random()*24-12)};
+  L={h,vy,hoops:[],theme:th,goal:100+25*Math.min(6,Math.floor(s/2)),sw,zw:sw*5,base:210*ft-28+(Math.random()*24-12)};
+  if(stage%3===0)for(const f of [.3,.5,.7]){const t=ft*f;L.hoops.push({x:-30+210*t,y:-HIP-vy*t+G*t*t/2,r:46,done:0})}
+  bonusHit=0;
   P={x:-125,y:-HIP,vx:0,vy:0,a:0,w:0};tk=0;runPh=0;ct=0;flail=0;crashed=false;shake=0;rings=[];bub=[];
   part=[];st="ready";T=0;held=false;got=0;hit=-1;slow=1;bannerT=0;
-  $("lv").textContent=stage+" ("+L.theme+")";$("goal").textContent=L.goal;$("cur").textContent=0;$("sc").textContent=total;$("best").textContent=best;
+  $("lv").textContent=stage+" ("+L.theme+(L.hoops.length?", Hoops":"")+")";$("goal").textContent=L.goal;$("cur").textContent=0;$("sc").textContent=total;$("best").textContent=best;
   $("msg").textContent="Click to jump!";$("flips").textContent="";$("banner").textContent="";
   buildScene();initCam();
 }
@@ -199,7 +209,7 @@ c.addEventListener("pointerdown",e=>{e.preventDefault();press()});
 addEventListener("pointerup",release);addEventListener("pointercancel",release);
 addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();if(!e.repeat)press()}if(e.code==="KeyB")toggle()});
 addEventListener("keyup",e=>{if(e.code==="Space")release()});
-function toggle(){dirn=-dirn;$("dir").textContent=dirn>0?"Front flips":"Back flips"}
+function toggle(){mode=(mode+1)%3;dirn=mode===1?1:-1;$("dir").textContent=["Back flips","Front flips","Gainer (high)"][mode]}
 $("dir").onclick=toggle;
 $("snd").textContent=mute?"Sound: off":"Sound: on";
 $("snd").onclick=()=>{mute=!mute;localStorage.setItem("cliffFlipsMute",mute?"1":"0");$("snd").textContent=mute?"Sound: off":"Sound: on"};
@@ -217,12 +227,12 @@ function land(){
   if(!inZone)m="You missed the mat!";
   else if(!upright&&!dive)m="Belly flop! Land on your feet.";
   else{
-    got=flips*100+SQ[idx]+(perfect?25:0)-(dive&&!upright?20:0);
+    got=flips*100+SQ[idx]+(perfect?25:0)-(dive&&!upright?20:0)+50*bonusHit;
     if(got>=L.goal){
       ok=true;total+=got;[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.3,"triangle",.14),i*110));
       for(let i=0;i<60;i++){const a=Math.random()*TAU,r=40+Math.random()*130;part.push({x:P.x,y:L.h-60,z:(Math.random()-.5)*40,vx:Math.cos(a)*r,vy:-120-Math.random()*260,vz:(Math.random()-.5)*80,l:1.6,c:[0xef4444,0xfde047,0x22c55e,0x3b82f6,0xf472b6,0xffffff][i%6]})}
       if(total>best){best=total;localStorage.setItem(BK,best)}
-      m=(perfect?"PERFECT! ":dive?"Head first! ":"Nice! ")+flips+" flip"+(flips==1?"":"s")+" + square "+SQ[idx]+" = "+got+" points!";
+      m=(perfect?"PERFECT! ":dive?"Head first! ":"Nice! ")+flips+" flip"+(flips==1?"":"s")+" + square "+SQ[idx]+(bonusHit?" + "+bonusHit+" hoop"+(bonusHit==1?"":"s"):"")+" = "+got+" points!";
     }else m=got+" points, you need "+L.goal+". Try more flips or a better square!";
     $("cur").textContent=got;$("sc").textContent=total;$("best").textContent=best;
   }
@@ -236,7 +246,7 @@ function step(rt){
   const tkT=(st==="air"&&held)||st==="crouch"?1:0;tk+=(tkT-tk)*Math.min(1,rt*(tkT?14:9));
   if(st==="ready")runPh+=rt*2;
   if(st==="run"){runPh+=rt*17;P.x+=210*rt;if(P.x>=-34){st="crouch";ct=0;tone(200,.12,"square",.05,120)}}
-  else if(st==="crouch"){ct+=rt;if(ct>=.14){tone(250,.35,"sawtooth",.06,700);st="air";lastFlips=0;P.vx=210;P.vy=-300;P.w=0;P.a=0;P.x=-30}}
+  else if(st==="crouch"){ct+=rt;if(ct>=.14){tone(250,.35,"sawtooth",.06,700);st="air";lastFlips=0;{const vyl=mode===2?L.vy+120:L.vy;P.vx=210*flightT(L.h,L.vy)/flightT(L.h,vyl);P.vy=-vyl}if(L.theme==="Trampoline")tone(140,.4,"sine",.18,520);P.w=0;P.a=0;P.x=-30}}
   else if(st==="air"){
     const asp=Math.abs(P.w);
     if(held)P.w=dirn*Math.min(22,asp+45*dt);else P.w*=Math.exp(-6*dt);
@@ -247,7 +257,8 @@ function step(rt){
     $("flips").textContent="Flips: "+flipsNow+"  (+"+flipsNow*100+")";
     if(flipsNow>lastFlips){lastFlips=flipsNow;tone(520+flipsNow*90,.25,"triangle",.14);tone(780+flipsNow*90,.3,"sine",.08);$("banner").style.color="#fde047";$("banner").textContent="FLIP! +100";bannerT=.8}
     if(bannerT>0){bannerT-=rt;if(bannerT<=0)$("banner").textContent=""}
-    P.vy+=G*dt;P.x+=P.vx*dt;P.y+=P.vy*dt;
+    const px0=P.x;P.vy+=G*dt;P.x+=P.vx*dt;P.y+=P.vy*dt;
+    for(const hp of L.hoops)if(!hp.done&&px0<hp.x&&P.x>=hp.x){if(Math.abs(P.y-hp.y)<hp.r+6){hp.done=1;bonusHit++;hp.m.material.color.setHex(0x22c55e);tone(880,.2,"square",.08,1320);$("banner").style.color="#86efac";$("banner").textContent="HOOP! +50";bannerT=.8}else{hp.done=-1;hp.m.material.color.setHex(0x9ca3af)}}
     if(P.y>=L.h-CONTACT&&P.vy>0)land();
   }else if(st==="result"){
     resT+=rt;
@@ -293,6 +304,7 @@ function render(dt){
   ringMeshes.forEach((m,i)=>{const r=rings[i];if(r&&r.t>=0){m.visible=true;m.position.set(r.x,Y0+2,0);m.scale.set(10+r.t*110,1,10+r.t*70);m.material.opacity=Math.max(0,.85-r.t*.65)}else m.visible=false});
   const all=part.map(q=>({x:q.x,y:q.y,z:q.z,o:Math.min(1,q.l),s:q.c?1.3:1,c:q.c||0xffffff})).concat(bub.map(b=>({x:b.x,y:b.y,z:b.z,o:b.l*.7,s:.8,c:0xffffff})));
   partMeshes.forEach((m,i)=>{const q=all[i];if(q){m.visible=true;m.position.set(q.x,-q.y,q.z);m.material.opacity=q.o;m.material.color.setHex(q.c);m.scale.setScalar(q.s)}else m.visible=false});
+  if(tramp)tramp.scale.y=st==="crouch"?1-.55*Math.min(1,ct/.14):1;
   camStep(dt);renderer.render(scene,cam);
 }
 let last=0;
