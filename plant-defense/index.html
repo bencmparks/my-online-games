@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plant Defense | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 58rem); padding: 1rem 1.25rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .4rem 0; color: #fef08a; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #86efac; border-radius: .6rem; background: #052e16; touch-action: none; }
+    button { padding: .55rem 1rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; margin: 0 .2rem; } #status { min-height: 1.4rem; color: #fef08a; font-weight: bold; margin: .4rem 0 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🌻 Plant Defense</h1>
+  <canvas id="game" width="900" height="600" aria-label="Plant Defense game"></canvas>
+  <div><button id="pause" type="button">⏸ Pause (P)</button><button id="speed" type="button">Speed 1x</button><button id="shovelBtn" type="button">⛏ Shovel (S)</button><button id="menu" type="button">☰ Menu</button></div>
+  <p id="status" aria-live="polite">Pick a seed packet, then click the lawn. Click falling sun to collect it.</p>
+</main><script>
+(() => {
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), statusEl = document.querySelector("#status");
+  const LX = 70, TY = 100, CW = 90, CH = 90, ROWS = 5, COLS = 9, W = 900, H = 600, KEY = "plantDefenseProgress";
+  const PL = {
+    sunflower: { name: "Sunflower", cost: 50, cd: 7.5, hp: 300, unlock: 1 },
+    peashooter: { name: "Peashooter", cost: 100, cd: 7.5, hp: 300, unlock: 1 },
+    wallnut: { name: "Wall-nut", cost: 50, cd: 25, hp: 4000, unlock: 2 },
+    cherry: { name: "Cherry Bomb", cost: 150, cd: 40, hp: 300, unlock: 3 },
+    potato: { name: "Potato Mine", cost: 25, cd: 25, hp: 300, unlock: 4 },
+    snowpea: { name: "Snow Pea", cost: 175, cd: 7.5, hp: 300, unlock: 5 },
+    chomper: { name: "Chomper", cost: 150, cd: 7.5, hp: 300, unlock: 6 }
+  };
+  const ORDER = ["peashooter", "sunflower", "wallnut", "snowpea", "cherry", "potato", "chomper"];
+  const ZT = {
+    basic: { hp: 200, speed: 17, hat: 0 }, cone: { hp: 200, speed: 17, hat: 370 }, bucket: { hp: 200, speed: 16, hat: 1100 },
+    runner: { hp: 160, speed: 38, hat: 0 }, pole: { hp: 250, speed: 40, hat: 0 }
+  };
+  let save = { unlocked: 1 };
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.unlocked > 0) save = s; } catch (e) {}
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
+
+  let mode = "title", G = null, ui = [], speed = 1, paused = false, mouse = { x: 0, y: 0 }, clock = 0, popups = [];
+
+  function levelInfo(n) {
+    const waves = 3 + Math.floor(n / 3), pool = [["basic", 10]];
+    if (n >= 2) pool.push(["cone", 1 + n]);
+    if (n >= 3) pool.push(["runner", 0.5 + n / 4]);
+    if (n >= 4) pool.push(["bucket", 2 + n]);
+    if (n >= 5) pool.push(["pole", 2 + n]);
+    return { waves, pool, first: n === 1 ? 30 : 24 };
+  }
+  function newGame(n) {
+    const li = levelInfo(n);
+    G = { level: n, li, t: 0, sun: 150, plants: [], zombies: [], peas: [], suns: [], fx: [], queue: [], wave: 0, lastWave: 0, nextWave: li.first, skyT: 6,
+      mowers: Array.from({ length: ROWS }, (_, r) => ({ row: r, x: 38, on: false, gone: false })), cd: {}, sel: null, shovel: false, over: null, banner: null, bannerT: 0,
+      avail: ORDER.filter(k => PL[k].unlock <= n), total: 0, killed: 0 };
+    G.avail.forEach(k => { G.cd[k] = k === "sunflower" || k === "peashooter" ? 0 : PL[k].cd * 0.5; });
+    mode = "play"; paused = false; setStatus("Level " + n + ": defend your lawn!");
+  }
+  function setStatus(s) { statusEl.textContent = s; }
+  function pickType(li) {
+    const tot = li.pool.reduce((a, p) => a + p[1], 0); let r = Math.random() * tot;
+    for (const p of li.pool) { if ((r -= p[1]) <= 0) return p[0]; }
+    return "basic";
+  }
+  function spawnWave() {
+    const g = G, n = g.level, final = g.wave === g.li.waves - 1;
+    let size = Math.round(1.2 + n * 0.5 + g.wave * 0.9);
+    if (final) { size = Math.round(size * 1.5); g.banner = "A HUGE WAVE OF ZOMBIES IS APPROACHING!"; g.bannerT = 4; setStatus("Final wave!"); }
+    else if (g.wave > 0) { g.banner = "Wave " + (g.wave + 1); g.bannerT = 2; }
+    for (let i = 0; i < size; i++) g.queue.push({ at: g.t + Math.random() * (final ? 8 : 5), type: pickType(g.li), row: Math.floor(Math.random() * ROWS) });
+    g.total += size; g.wave++; g.lastWave = g.t; g.nextWave = g.t + 30;
+  }
+  const px = c => LX + c * CW + CW / 2, py = r => TY + r * CH + CH / 2;
+  function plantAt(r, c) { return G.plants.find(p => p.row === r && p.col === c); }
+  function tryPlant(type, r, c) {
+    const g = G, d = PL[type];
+    if (!d || !g.avail.includes(type) || plantAt(r, c) || g.sun < d.cost || g.cd[type] > 0) return false;
+    g.sun -= d.cost; g.cd[type] = d.cd;
+    g.plants.push({ type, row: r, col: c, hp: d.hp, max: d.hp, t: type === "sunflower" ? 5 : type === "cherry" ? 1 : type === "potato" ? 12 : 0, shoot: 0, chew: 0, age: 0 });
+    return true;
+  }
+  function addSun(x, y, ty, v, fall) { G.suns.push({ x, y, ty, v, life: 12, fall }); }
+  function collect(s) { G.sun += s.v; popups.push({ x: 40, y: 50, t: 0.6, s: "+" + s.v }); G.suns.splice(G.suns.indexOf(s), 1); }
+  function hurt(z, d) {
+    z.hp -= d; z.flash = 0.1;
+    if (z.hp <= 0 && !z.dead) { z.dead = true; G.killed++; }
+  }
+  function boom(x, y, rad, dmg, row) {
+    G.zombies.forEach(z => { if (Math.hypot(z.x - x, py(z.row) - y) < rad) hurt(z, dmg); });
+    G.fx.push({ x, y, t: 0.5, r: rad, k: "boom" });
+  }
+
+  function step(dt) {
+    const g = G; if (!g || g.over) return;
+    g.t += dt;
+    for (const k in g.cd) if (g.cd[k] > 0) g.cd[k] -= dt;
+    g.skyT -= dt;
+    if (g.skyT <= 0) { g.skyT = 6; addSun(LX + 20 + Math.random() * (COLS * CW - 40), -20, TY + 40 + Math.random() * (ROWS * CH - 80), 25, true); }
+    if (g.bannerT > 0) g.bannerT -= dt;
+    if (g.wave < g.li.waves && (g.t >= g.nextWave || (g.t - g.lastWave > 14 && g.wave > 0 && !g.zombies.length && !g.queue.length))) spawnWave();
+    for (let i = g.queue.length - 1; i >= 0; i--) {
+      const q = g.queue[i];
+      if (g.t >= q.at) { const d = ZT[q.type]; g.zombies.push({ type: q.type, row: q.row, x: W + 30 + Math.random() * 30, hp: d.hp + d.hat, hat: d.hat, slow: 0, jump: 0, jumped: false, walk: Math.random() * 6, flash: 0, speed: d.speed * (0.92 + Math.random() * 0.16) }); g.queue.splice(i, 1); }
+    }
+    for (const s of g.suns) {
+      s.life -= dt;
+      if (s.fall && s.y < s.ty) s.y += 55 * dt; else if (s.fall) s.fall = false;
+      if (!s.fall && s.vy !== undefined) { s.vy += 500 * dt; s.y += s.vy * dt; s.x += s.vx * dt; if (s.y >= s.ty) { s.y = s.ty; s.vy = undefined; } }
+    }
+    g.suns = g.suns.filter(s => s.life > 0);
+    for (const p of g.plants) {
+      p.age += dt;
+      const x = px(p.col), y = py(p.row);
+      if (p.type === "sunflower") { p.t -= dt; if (p.t <= 0) { p.t = 12; const s = { x, y: y - 10, ty: y + 25, v: 25, life: 12, vx: 25 + Math.random() * 25, vy: -170 }; g.suns.push(s); } }
+      else if (p.type === "peashooter" || p.type === "snowpea") {
+        p.shoot -= dt;
+        if (p.shoot <= 0 && g.zombies.some(z => z.row === p.row && z.x > x && z.x < W + 10 && !z.dead)) { p.shoot = 1.4; g.peas.push({ x: x + 28, row: p.row, snow: p.type === "snowpea" }); }
+      } else if (p.type === "cherry") { p.t -= dt; if (p.t <= 0) { boom(x, y, CW * 1.6, 1800); p.hp = 0; } }
+      else if (p.type === "potato") {
+        if (p.t > 0) p.t -= dt;
+        else if (g.zombies.some(z => z.row === p.row && !z.dead && Math.abs(z.x - x) < 55)) { boom(x, y, 65, 1800); p.hp = 0; }
+      } else if (p.type === "chomper") {
+        if (p.chew > 0) p.chew -= dt;
+        else { const z = g.zombies.find(z => z.row === p.row && !z.dead && z.x > x && z.x < x + CW * 1.1 && !z.jump); if (z) { z.dead = true; g.killed++; p.chew = 25; p.bite = 0.4; } }
+        if (p.bite > 0) p.bite -= dt;
+      }
+    }
+    for (const b of g.peas) {
+      b.x += 330 * dt;
+      const z = g.zombies.find(z => z.row === b.row && !z.dead && Math.abs(z.x - b.x) < 24);
+      if (z) { hurt(z, 20); if (b.snow) z.slow = 4; b.hit = true; g.fx.push({ x: b.x, y: py(b.row) - 14, t: 0.2, r: 8, k: "splat", snow: b.snow }); }
+    }
+    g.peas = g.peas.filter(b => !b.hit && b.x < W + 20);
+    for (const z of g.zombies) {
+      if (z.dead) continue;
+      if (z.flash > 0) z.flash -= dt; z.hat = Math.max(0, Math.min(z.hat, z.hp - ZT[z.type].hp));
+      if (z.slow > 0) z.slow -= dt;
+      const f = z.slow > 0 ? 0.5 : 1;
+      z.walk += dt * f * 4;
+      if (z.jump > 0) { z.jump -= dt; z.x += z.jv * dt; continue; }
+      const col = Math.floor((z.x - 30 - LX) / CW), tgt = col >= 0 && col < COLS ? plantAt(z.row, col) : null;
+      if (tgt && tgt.hp > 0) {
+        if (z.type === "pole" && !z.jumped) { z.jumped = true; z.jump = 0.7; z.jv = -(z.x - (LX + tgt.col * CW + 20)) / 0.7; z.speed = 17; continue; }
+        tgt.hp -= 100 * f * dt; z.eating = true;
+      } else { z.eating = false; z.x -= z.speed * f * dt; }
+      const m = g.mowers[z.row];
+      if (z.x < LX - 5 && !m.gone && !m.on) m.on = true;
+      if (z.x < 10 && !g.over) { g.over = "lose"; setStatus("The zombies ate your brains!"); }
+    }
+    for (const m of g.mowers) if (m.on) {
+      m.x += 420 * dt;
+      g.zombies.forEach(z => { if (z.row === m.row && !z.dead && Math.abs(z.x - m.x) < 45) hurt(z, 9999); });
+      if (m.x > W + 40) { m.on = false; m.gone = true; }
+    }
+    g.zombies = g.zombies.filter(z => { if (z.dead) { g.fx.push({ x: z.x, y: py(z.row), t: 0.5, r: 30, k: "puff" }); return false; } return true; });
+    g.plants = g.plants.filter(p => p.hp > 0);
+    for (const e of g.fx) e.t -= dt; g.fx = g.fx.filter(e => e.t > 0);
+    if (g.wave >= g.li.waves && !g.queue.length && !g.zombies.length && !g.over) {
+      g.over = "win";
+      const newPlant = ORDER.find(k => PL[k].unlock === g.level + 1);
+      g.reward = newPlant ? PL[newPlant].name : null;
+      if (g.level >= save.unlocked && g.level < 10) { save.unlocked = g.level + 1; persist(); }
+      setStatus("Level cleared!");
+    }
+  }
+
+  // ---------- drawing ----------
+  function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+  function circ(x, y, r, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+  function eyes(x, y, d, r) { circ(x - d, y, r, "#fff"); circ(x + d, y, r, "#fff"); circ(x - d + 1, y, r * 0.5, "#111"); circ(x + d + 1, y, r * 0.5, "#111"); }
+  function drawPlant(type, x, y, p, scale) {
+    const age = p ? p.age : clock, bob = Math.sin(age * 3) * 1.5;
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale || 1, scale || 1); ctx.lineWidth = 2; ctx.strokeStyle = "#1b4d1b";
+    if (type === "peashooter" || type === "snowpea") {
+      const c = type === "snowpea" ? "#6ec6ff" : "#5fcf4b";
+      ctx.fillStyle = "#3a9d2e"; ctx.fillRect(-3, 6, 6, 26); ctx.beginPath(); ctx.ellipse(-12, 26, 14, 6, -0.4, 0, 7); ctx.fill();
+      circ(-2, -4 + bob, 24, c); ctx.stroke(); circ(22, -2 + bob, 11, c); ctx.stroke(); circ(30, -2 + bob, 5, "#1b4d1b");
+      eyes(2, -12 + bob, 7, 5);
+      if (type === "snowpea") { ctx.fillStyle = "#fff"; [-14, -4, 6].forEach(o => { ctx.beginPath(); ctx.moveTo(o - 4, -24 + bob); ctx.lineTo(o, -34 + bob); ctx.lineTo(o + 4, -24 + bob); ctx.fill(); }); }
+      else { ctx.fillStyle = "#3a9d2e"; ctx.beginPath(); ctx.ellipse(-24, -8 + bob, 7, 11, 0.3, 0, 7); ctx.fill(); }
+    } else if (type === "sunflower") {
+      ctx.fillStyle = "#3a9d2e"; ctx.fillRect(-3, 8, 6, 26); ctx.beginPath(); ctx.ellipse(-12, 26, 13, 6, -0.4, 0, 7); ctx.fill(); ctx.beginPath(); ctx.ellipse(12, 22, 13, 6, 0.4, 0, 7); ctx.fill();
+      for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283 + Math.sin(age) * 0.1; ctx.fillStyle = "#ffd23a"; ctx.beginPath(); ctx.ellipse(Math.cos(a) * 24, -6 + bob + Math.sin(a) * 24, 11, 6, a, 0, 7); ctx.fill(); }
+      circ(0, -6 + bob, 17, "#a0661e"); ctx.stroke(); eyes(0, -10 + bob, 6, 4); ctx.strokeStyle = "#3b1f05"; ctx.beginPath(); ctx.arc(0, -4 + bob, 6, 0.2, 2.9); ctx.stroke();
+    } else if (type === "wallnut") {
+      const hp = p ? p.hp / p.max : 1;
+      ctx.fillStyle = "#c68642"; ctx.strokeStyle = "#6b3e12"; ctx.beginPath(); ctx.ellipse(0, 2, 27, 33, 0, 0, 7); ctx.fill(); ctx.stroke();
+      eyes(0, -6, 9, 6); ctx.beginPath(); ctx.arc(0, 8, 8, 0.3, 2.8); ctx.stroke();
+      if (hp < 0.66) { ctx.beginPath(); ctx.moveTo(-18, -18); ctx.lineTo(-8, -10); ctx.lineTo(-14, -2); ctx.stroke(); }
+      if (hp < 0.33) { ctx.beginPath(); ctx.moveTo(18, 6); ctx.lineTo(8, 14); ctx.lineTo(16, 24); ctx.stroke(); }
+    } else if (type === "cherry") {
+      const big = p && p.t < 0.5 ? 1.25 : 1;
+      ctx.strokeStyle = "#3a9d2e"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-16, 0); ctx.quadraticCurveTo(-6, -30, 4, -34); ctx.moveTo(16, 0); ctx.quadraticCurveTo(10, -30, 4, -34); ctx.stroke();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#7a0f0f"; circ(-16, 8, 19 * big, "#e0262b"); ctx.stroke(); circ(16, 8, 19 * big, "#e0262b"); ctx.stroke(); eyes(-16, 4, 5, 4); eyes(16, 4, 5, 4);
+      ctx.fillStyle = "#4caf50"; ctx.beginPath(); ctx.ellipse(10, -34, 10, 5, -0.4, 0, 7); ctx.fill();
+    } else if (type === "potato") {
+      const armed = !p || p.t <= 0;
+      ctx.fillStyle = "#7a5230"; ctx.beginPath(); ctx.ellipse(0, 22, 30, 12, 0, 0, 7); ctx.fill();
+      if (armed) { ctx.fillStyle = "#b98a4c"; ctx.strokeStyle = "#6b4a1f"; ctx.beginPath(); ctx.ellipse(0, 8, 22, 20, 0, 0, 7); ctx.fill(); ctx.stroke(); eyes(0, 4, 7, 4); circ(0, -16, 4 + (Math.sin(age * 8) > 0 ? 2 : 0), "#e0262b"); ctx.fillStyle = "#6b4a1f"; ctx.fillRect(-1, -14, 2, 8); }
+      else { ctx.fillStyle = "#9a6e3d"; ctx.beginPath(); ctx.ellipse(0, 16, 14, 8, 0, 0, 7); ctx.fill(); }
+    } else if (type === "chomper") {
+      const open = p && p.chew > 0 ? 0.1 : 0.55 + Math.sin(age * 4) * 0.12;
+      ctx.fillStyle = "#3a9d2e"; ctx.fillRect(-3, 6, 6, 28);
+      ctx.fillStyle = "#9b4fd1"; ctx.strokeStyle = "#4a1e6d";
+      ctx.beginPath(); ctx.arc(0, -8 + bob, 26, Math.PI + open * 0.4, -open * 0.4 + 0.2); ctx.lineTo(0, -8 + bob); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -8 + bob, 26, open * 0.5, Math.PI - open * 0.5 - 0.2); ctx.lineTo(0, -8 + bob); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#d9534f"; ctx.beginPath(); ctx.moveTo(0, -8 + bob); ctx.lineTo(24, -8 + bob - open * 22); ctx.lineTo(24, -8 + bob + open * 22); ctx.fill();
+      ctx.fillStyle = "#fff"; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(6 + i * 6, -8 + bob - open * 14); ctx.lineTo(9 + i * 6, -8 + bob - open * 14 + 6); ctx.lineTo(12 + i * 6, -8 + bob - open * 14); ctx.fill(); }
+      eyes(-4, -26 + bob, 6, 4);
+    }
+    ctx.restore();
+  }
+  function drawZombie(z) {
+    const x = z.x, y = py(z.row) + 10, w = Math.sin(z.walk) * 5, d = ZT[z.type];
+    ctx.save(); ctx.translate(x, y); ctx.lineWidth = 2; ctx.strokeStyle = "#233";
+    if (z.jump > 0) ctx.translate(0, -Math.sin((0.7 - z.jump) / 0.7 * Math.PI) * 60);
+    const skin = z.flash > 0 ? "#e8ffd0" : z.slow > 0 ? "#8fc9d6" : "#9bc78a";
+    ctx.fillStyle = "#555"; ctx.fillRect(-12 + w, 14, 9, 26); ctx.fillRect(3 - w, 14, 9, 26);
+    ctx.fillStyle = z.type === "runner" ? "#c0392b" : "#7a6a52"; rr(-16, -22, 32, 40, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#c33"; ctx.fillRect(-2, -18, 5, 20);
+    ctx.fillStyle = skin; const ay = z.eating ? Math.sin(z.walk * 3) * 5 : 0;
+    ctx.fillRect(-34, -12 + ay, 22, 8); ctx.fillRect(-30, 0 - ay, 20, 8); ctx.strokeRect(-34, -12 + ay, 22, 8);
+    circ(0, -36, 18, skin); ctx.stroke(); eyes(-6, -39, 6, 5); ctx.fillStyle = "#222"; ctx.fillRect(-12, -28, 14, 4);
+    if (z.type === "cone" && z.hat > 0) { ctx.fillStyle = "#f08a24"; ctx.beginPath(); ctx.moveTo(-14, -48); ctx.lineTo(0, -80); ctx.lineTo(14, -48); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    if (z.type === "bucket" && z.hat > 0) { ctx.fillStyle = "#aab4be"; ctx.beginPath(); ctx.moveTo(-17, -78); ctx.lineTo(17, -78); ctx.lineTo(20, -48); ctx.lineTo(-20, -48); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = "#8c96a0"; ctx.fillRect(-18, -66, 36, 4); }
+    if (z.type === "pole") { ctx.strokeStyle = "#a06b2a"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(-38, -10); ctx.lineTo(24, -48); ctx.stroke(); ctx.fillStyle = "#3c6"; ctx.fillRect(-18, -54, 36, 6); }
+    if (z.type === "runner") { ctx.fillStyle = "#fff"; ctx.fillRect(-18, -52, 36, 5); }
+    ctx.restore();
+  }
+  function btn(x, y, w, h, label, fn, col, tcol) {
+    const over = mouse.x > x && mouse.x < x + w && mouse.y > y && mouse.y < y + h;
+    ctx.fillStyle = col || "#fef08a"; ctx.globalAlpha = over ? 1 : 0.9; rr(x, y, w, h, 10); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = "#14532d"; ctx.lineWidth = 3; ctx.stroke(); ctx.fillStyle = tcol || "#14532d"; ctx.font = "bold 22px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+    ui.push({ x, y, w, h, fn });
+  }
+  function text(s, x, y, size, col, align) { ctx.font = "bold " + size + "px Arial"; ctx.textAlign = align || "center"; ctx.textBaseline = "middle"; ctx.fillStyle = col; ctx.fillText(s, x, y); }
+  function bg() {
+    const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#7ec8ff"); gr.addColorStop(0.35, "#bfe8ff"); gr.addColorStop(1, "#5aa83a"); ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  }
+  function drawTitle() {
+    bg(); ctx.fillStyle = "#4e9a2c"; ctx.fillRect(0, 380, W, 220);
+    text("🌻 Plant Defense", W / 2, 130, 66, "#fff7b0");
+    text("Stop the zombie horde before it reaches your house!", W / 2, 200, 24, "#14532d");
+    drawPlant("sunflower", 220, 460, null, 1.6); drawPlant("peashooter", 330, 460, null, 1.6); drawPlant("wallnut", 450, 460, null, 1.4);
+    drawZombie({ type: "cone", row: 3.4, x: 620, hp: 600, hat: 300, walk: clock * 2, jump: 0, slow: 0, flash: 0 }); drawZombie({ type: "basic", row: 3.4, x: 740, hp: 270, hat: 0, walk: clock * 2 + 2, jump: 0, slow: 0, flash: 0 });
+    btn(W / 2 - 110, 250, 220, 60, save.unlocked > 1 ? "Continue" : "Play", () => { mode = "select"; });
+    btn(W / 2 - 110, 325, 220, 44, "Level select", () => { mode = "select"; }, "#bbf7d0");
+  }
+  function drawSelect() {
+    bg(); text("Choose a level", W / 2, 60, 44, "#14532d");
+    for (let i = 1; i <= 10; i++) {
+      const c = (i - 1) % 5, r = Math.floor((i - 1) / 5), x = 60 + c * 160, y = 130 + r * 180, ok = i <= save.unlocked;
+      btn(x, y, 140, 140, "", ok ? () => newGame(i) : () => {}, ok ? "#fef08a" : "#9aa5a0");
+      text(ok ? String(i) : "🔒", x + 70, y + 50, ok ? 50 : 40, "#14532d");
+      const np = ORDER.find(k => PL[k].unlock === i);
+      text(np ? "New: " + PL[np].name : i === 10 ? "Final battle" : "Zombies +", x + 70, y + 110, 15, "#14532d");
+      if (i < save.unlocked) text("★", x + 118, y + 20, 22, "#e08a00");
+    }
+    btn(20, 540, 120, 44, "← Back", () => { mode = "title"; }, "#bbf7d0");
+  }
+  function drawPlay() {
+    const g = G; bg();
+    ctx.fillStyle = "#6b4a2a"; ctx.fillRect(0, 0, W, 92); ctx.fillStyle = "#523820"; ctx.fillRect(0, 88, W, 4);
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) { ctx.fillStyle = (r + c) % 2 ? "#6cc04a" : "#5fb13e"; ctx.fillRect(LX + c * CW, TY + r * CH, CW, CH); }
+    ctx.fillStyle = "#4e9a2c"; ctx.fillRect(0, 92, LX, ROWS * CH + 8); ctx.fillRect(0, TY + ROWS * CH, W, H - TY - ROWS * CH);
+    ctx.fillStyle = "#c9a36b"; ctx.fillRect(0, 92, 8, ROWS * CH + 8);
+    rr(8, 8, 72, 76, 8); ctx.fillStyle = "#fff4c2"; ctx.fill(); circ(44, 32, 16, "#ffd23a"); text(String(g.sun), 44, 66, 22, "#7a4a00");
+    g.avail.forEach((k, i) => {
+      const x = 90 + i * 70, d = PL[k], ready = g.cd[k] <= 0, afford = g.sun >= d.cost;
+      rr(x, 6, 64, 80, 6); ctx.fillStyle = g.sel === k ? "#fff08a" : "#e9dcb8"; ctx.fill(); ctx.strokeStyle = g.sel === k ? "#e08a00" : "#523820"; ctx.lineWidth = 3; ctx.stroke();
+      ctx.save(); ctx.beginPath(); ctx.rect(x, 6, 64, 80); ctx.clip(); drawPlant(k, x + 32, 40, null, 0.6); ctx.restore();
+      text(String(d.cost), x + 32, 76, 15, afford ? "#222" : "#c22");
+      text(String(i + 1), x + 8, 15, 11, "#555");
+      if (!ready) { ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(x, 6, 64, 80 * (g.cd[k] / d.cd)); } else if (!afford) { ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.fillRect(x, 6, 64, 80); }
+      ui.push({ x, y: 6, w: 64, h: 80, fn: () => { g.shovel = false; g.sel = g.sel === k ? null : k; } });
+    });
+    const sx = 90 + g.avail.length * 70 + 6;
+    rr(sx, 6, 64, 80, 6); ctx.fillStyle = g.shovel ? "#fff08a" : "#e9dcb8"; ctx.fill(); ctx.strokeStyle = g.shovel ? "#e08a00" : "#523820"; ctx.stroke(); text("⛏", sx + 32, 40, 36, "#333"); text("Shovel", sx + 32, 74, 13, "#222");
+    ui.push({ x: sx, y: 6, w: 64, h: 80, fn: toggleShovel });
+    text("Level " + g.level, W - 70, 20, 20, "#fff7b0");
+    const prog = Math.min(1, g.killed / Math.max(1, g.total || 1)) * (g.wave / g.li.waves);
+    rr(W - 140, 40, 120, 14, 7); ctx.fillStyle = "#3b2a14"; ctx.fill(); rr(W - 140, 40, Math.max(0, 120 * prog), 14, 7); ctx.fillStyle = "#e0482e"; ctx.fill();
+    for (let i = 1; i <= g.li.waves; i++) { const fx = W - 140 + 120 * i / g.li.waves; ctx.fillStyle = i === g.li.waves ? "#ff0" : "#fff"; ctx.fillRect(fx - 1, 36, 2, 22); }
+    text("Waves " + Math.min(g.wave, g.li.waves) + "/" + g.li.waves, W - 80, 72, 13, "#fff7b0");
+    g.mowers.forEach(m => { if (m.gone) return; const y = py(m.row) + 14; ctx.save(); ctx.translate(m.x, y); ctx.fillStyle = "#d33"; rr(-22, -14, 44, 22, 6); ctx.fill(); ctx.strokeStyle = "#222"; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = "#999"; ctx.fillRect(-4, -26, 8, 12); circ(-14, 10, 8, "#333"); circ(14, 10, 8, "#333"); ctx.restore(); });
+    const hr = Math.floor((mouse.y - TY) / CH), hc = Math.floor((mouse.x - LX) / CW);
+    if ((g.sel || g.shovel) && hr >= 0 && hr < ROWS && hc >= 0 && hc < COLS) { ctx.fillStyle = g.shovel ? "rgba(255,80,80,.25)" : "rgba(255,255,255,.3)"; ctx.fillRect(LX + hc * CW, TY + hr * CH, CW, CH); if (g.sel && !plantAt(hr, hc)) { ctx.globalAlpha = 0.5; drawPlant(g.sel, px(hc), py(hr), null, 1); ctx.globalAlpha = 1; } }
+    const items = [];
+    g.plants.forEach(p => items.push({ r: p.row, f: () => drawPlant(p.type, px(p.col), py(p.row), p, 1) }));
+    g.zombies.forEach(z => items.push({ r: z.row + 0.1, f: () => drawZombie(z) }));
+    items.sort((a, b) => a.r - b.r).forEach(i => i.f());
+    g.peas.forEach(b => { circ(b.x, py(b.row) - 14, 8, b.snow ? "#9fe0ff" : "#4fc43a"); ctx.strokeStyle = "#1b4d1b"; ctx.lineWidth = 2; ctx.stroke(); });
+    g.fx.forEach(e => {
+      ctx.globalAlpha = Math.max(0, Math.min(1, e.t * 2));
+      if (e.k === "boom") { circ(e.x, e.y, e.r * (1.2 - e.t), "#ff8a1f"); circ(e.x, e.y, e.r * (1.2 - e.t) * 0.6, "#ffe14a"); }
+      else if (e.k === "puff") { circ(e.x, e.y, 20 + (0.5 - e.t) * 40, "#ddd"); }
+      else circ(e.x, e.y, e.r, e.snow ? "#bfe9ff" : "#9ee08a");
+      ctx.globalAlpha = 1;
+    });
+    g.suns.forEach(s => { ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(clock); ctx.fillStyle = "#ffd23a"; for (let i = 0; i < 8; i++) { ctx.rotate(0.785); ctx.fillRect(-3, 18, 6, 9); } ctx.restore(); circ(s.x, s.y, 18, "#ffe45e"); ctx.strokeStyle = "#e89b00"; ctx.lineWidth = 2; ctx.stroke(); circ(s.x - 5, s.y - 3, 2.5, "#7a4a00"); circ(s.x + 5, s.y - 3, 2.5, "#7a4a00"); });
+    popups.forEach(p => text(p.s, p.x, p.y - (0.6 - p.t) * 30, 20, "#ffe45e"));
+    if (g.bannerT > 0) { ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, 270, W, 70); text(g.banner, W / 2, 305, 34, g.banner.startsWith("A HUGE") ? "#ff6b4a" : "#fff"); }
+    if (paused && !g.over) { ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, 0, W, H); text("Paused", W / 2, 280, 60, "#fff"); text("Press P or the Pause button", W / 2, 340, 22, "#ddd"); }
+    if (g.over) {
+      ctx.fillStyle = "rgba(0,0,0,.65)"; ctx.fillRect(0, 0, W, H);
+      if (g.over === "win") {
+        text("Level cleared! 🌻", W / 2, 190, 52, "#fff7b0");
+        if (g.reward) text("New plant unlocked: " + g.reward + "!", W / 2, 250, 28, "#9ef08a");
+        if (g.level < 10) btn(W / 2 - 110, 300, 220, 56, "Next level", () => newGame(g.level + 1)); else text("You defended the lawn from every wave. You win!", W / 2, 260, 26, "#fff");
+      } else { text("The zombies ate your brains!", W / 2, 200, 46, "#ff6b4a"); btn(W / 2 - 110, 300, 220, 56, "Try again", () => newGame(g.level)); }
+      btn(W / 2 - 110, 375, 220, 50, "Level select", () => { mode = "select"; }, "#bbf7d0");
+    }
+  }
+  function toggleShovel() { if (G && mode === "play") { G.shovel = !G.shovel; G.sel = null; } }
+  function togglePause() { if (mode === "play" && G && !G.over) { paused = !paused; document.querySelector("#pause").textContent = paused ? "▶ Resume (P)" : "⏸ Pause (P)"; } }
+
+  function click(x, y) {
+    for (let i = ui.length - 1; i >= 0; i--) { const b = ui[i]; if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { b.fn(); return; } }
+    if (mode !== "play" || paused || G.over) return;
+    const g = G;
+    for (const s of [...g.suns].reverse()) if (Math.hypot(s.x - x, s.y - y) < 32) { collect(s); return; }
+    const r = Math.floor((y - TY) / CH), c = Math.floor((x - LX) / CW);
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return;
+    if (g.shovel) { const p = plantAt(r, c); if (p) { g.plants.splice(g.plants.indexOf(p), 1); g.shovel = false; } return; }
+    if (g.sel) { if (tryPlant(g.sel, r, c)) { g.sel = null; } else if (!plantAt(r, c)) setStatus(g.sun < PL[g.sel].cost ? "Not enough sun!" : "That seed is still recharging."); }
+  }
+  function pos(e) { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height }; }
+  canvas.addEventListener("pointermove", e => { mouse = pos(e); });
+  canvas.addEventListener("pointerdown", e => { mouse = pos(e); click(mouse.x, mouse.y); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "p" || e.key === "P") togglePause();
+    else if (e.key === "s" || e.key === "S") toggleShovel();
+    else if (e.key === "Escape" && G) { G.sel = null; G.shovel = false; }
+    else if (mode === "play" && G && /^[1-7]$/.test(e.key)) { const k = G.avail[+e.key - 1]; if (k) { G.shovel = false; G.sel = G.sel === k ? null : k; } }
+  });
+  document.querySelector("#pause").onclick = togglePause;
+  document.querySelector("#shovelBtn").onclick = toggleShovel;
+  document.querySelector("#speed").onclick = e => { speed = speed % 3 + 1; e.target.textContent = "Speed " + speed + "x"; };
+  document.querySelector("#menu").onclick = () => { mode = "title"; paused = false; document.querySelector("#pause").textContent = "⏸ Pause (P)"; };
+
+  let last = 0;
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts; clock += dt;
+    popups.forEach(p => p.t -= dt); popups = popups.filter(p => p.t > 0);
+    if (mode === "play" && !paused) for (let i = 0; i < speed; i++) step(dt);
+    ui = [];
+    if (mode === "title") drawTitle(); else if (mode === "select") drawSelect(); else drawPlay();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__pd = { newGame, step, tryPlant, collect, get g() { return G; }, save, ROWS, COLS, px, py };
+})();
+</script><script src="../ads.js"></script></body></html>
