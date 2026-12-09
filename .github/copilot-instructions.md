@@ -191,6 +191,7 @@ Keep a list of my games here.
 - Bird Slinger (`bird-slinger/`, slingshot physics: red, yellow dash, blue split and black bomb birds vs wood, stone and glass structures; 25 levels, 3 stars, level select, saved progress)
 - 2048 Classic (`2048-classic/`, 4x4 sliding merge puzzle with 3x3 to 6x6 boards, 4 themes, 3 undos, best score per size)
 - Sniper Shot (`sniper-shot/`, scope-view sniper game, 20 cartoon missions, wind, moving targets, limited bullets, hold Shift to steady, 3 stars)
+- Super Pixel Bros (`super-pixel-bros/`, pixel platformer with 12 levels in 4 worlds, mushrooms, fire flowers, moving platforms, boss every world, saved progress)
 - Tank Battalion (`tank-battalion/`, Battle City style, guard the eagle base, 20 stages, 4 enemy tank kinds, 5 power-ups, bricks/steel/water/bushes/ice, 1 or 2 player co-op)
 - Boxing Random (`boxing-random/`, one-button ragdoll boxing, random round twists (low gravity, big gloves, slippery floor), first to 5, 2 players or Robot)
 - Paper Plane (`paper-plane/`, paper plane glider, steer with pointer, updrafts, stars, 3 environments unlocked by distance, hi-score)
