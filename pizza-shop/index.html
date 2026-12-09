@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pizza Shop | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #7c2d12; color: #fff7ed; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #7c2d12, #9a3412); }
+    main { width: min(100%, 52rem); padding: 1rem 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(124 45 18 / 90%); text-align: center; } a { color: #fed7aa; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas { display: block; width: 100%; height: auto; margin: .6rem auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #fef3c7; touch-action: none; user-select: none; }
+    p { margin: .3rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🍕 Pizza Shop</h1>
+  <canvas id="game" width="800" height="560" aria-label="Pizza Shop game"></canvas>
+  <p>Click or drag from the bins onto the pizza. Click an oven slot to take a pizza out. Drag across the pizza to cut it.</p>
+</main><script>
+(() => {
+  "use strict";
+  const cv = document.getElementById("game"), c = cv.getContext("2d"), W = 800, H = 560, SAVE = "pizza-shop-save";
+  const TOPS = {
+    pepperoni: { n: "Pepperoni", c: "#c0392b" }, mushroom: { n: "Mushroom", c: "#d9c7a8" }, olive: { n: "Olives", c: "#2b2b2b" },
+    sausage: { n: "Sausage", c: "#8b4a2b" }, pepper: { n: "Peppers", c: "#3f9a3f" }, pineapple: { n: "Pineapple", c: "#f4d03f" }, bacon: { n: "Bacon", c: "#e07a5f" }
+  };
+  const TOP_COST = { sausage: 30, pepper: 50, pineapple: 70, bacon: 90 };
+  const SAUCES = { tomato: { n: "Tomato", c: "#d8432e" }, white: { n: "White", c: "#f5efe0" }, bbq: { n: "BBQ", c: "#6b2f1a" } };
+  const SIZES = { S: { n: "Small", r: 85, p: 6 }, M: { n: "Medium", r: 105, p: 8 }, L: { n: "Large", r: 125, p: 10 } };
+  const BAKES = { Light: 6, Normal: 9, Well: 12 }, BAKE_MAX = 18, DAY_LEN = 180, NEED_TOP = 4;
+  const OVEN_COST = [40, 90], DOUGH_COST = [30, 60, 100], PX = 390, PY = 365;
+  const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  let save = load();
+  function load() {
+    const d = { coins: 0, day: 1, tops: ["pepperoni", "mushroom", "olive"], oven: 0, dough: 0, best: 0 };
+    try { const s = JSON.parse(localStorage.getItem(SAVE)); if (s && typeof s === "object") Object.assign(d, s); } catch (e) { /* fresh save */ }
+    return d;
+  }
+  function persist() { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch (e) { /* ignore */ } }
+
+  let scene = "title", orders = [], oven = [], cur = null, dayT = 0, spawnT = 0, nextId = 1, stats = { served: 0, lost: 0, acc: 0, coins: 0, tips: 0 }, floats = [], toast = null, sel = null, painting = false, lastP = null, drag = null, cutStart = null, mouse = { x: 0, y: 0 }, buttons = [], result = null, time = 0;
+
+  function startDay() {
+    orders = []; oven = []; cur = null; dayT = 0; spawnT = 1; nextId = 1; floats = []; toast = null; sel = null; painting = false; drag = null; cutStart = null; result = null;
+    stats = { served: 0, lost: 0, acc: 0, coins: 0, tips: 0 };
+    scene = "play";
+  }
+  function makeOrder() {
+    const day = save.day, tops = {}, avail = save.tops.slice(), n = Math.min(3, 1 + Math.floor(Math.random() * (1 + Math.floor(day / 2))));
+    for (let i = 0; i < n && avail.length; i++) tops[avail.splice(Math.floor(Math.random() * avail.length), 1)[0]] = NEED_TOP;
+    const sauces = ["tomato"]; if (day >= 2) sauces.push("white"); if (day >= 4) sauces.push("bbq");
+    const o = { id: nextId++, size: pick(["S", "M", "L"]), sauce: pick(sauces), cheese: Math.random() < 0.3 ? "extra" : "normal", tops, bake: pick(Object.keys(BAKES)), state: "waiting",
+      max: Math.max(45, 80 - day * 3), skin: pick(["#f5cfa0", "#e0ac69", "#c68642", "#8d5524", "#ffdbb4"]), hair: pick(["#3b2314", "#111", "#c9822b", "#e5e5e5", "#7a3b1d"]), hue: Math.floor(rnd(0, 360)) };
+    o.patience = o.max;
+    o.price = SIZES[o.size].p + Object.keys(tops).length * 2 + (o.cheese === "extra" ? 1 : 0) + (o.sauce === "tomato" ? 0 : 1);
+    return o;
+  }
+  const orderById = id => orders.find(o => o.id === id);
+  const slots = () => 2 + save.oven;
+  const rollsNeeded = () => 5 - save.dough;
+  const needSauce = p => Math.round(p.r / 14), needCheese = p => Math.round(p.r / 10) * (orderById(p.order) && orderById(p.order).cheese === "extra" ? 2 : 1);
+
+  function selectOrder(o) {
+    if (cur || o.state !== "waiting") { if (cur) say("Finish your current pizza first!"); return; }
+    o.state = "making"; sel = null;
+    cur = { order: o.id, stage: "dough", size: null, r: 30, rolls: 0, sauce: null, dabs: [], shreds: [], cheeseDabs: 0, tops: [], bake: 0, cuts: [] };
+  }
+  function say(t) { toast = { t, life: 2 }; }
+  function float(x, y, text, color) { floats.push({ x, y, text, color, life: 1.6 }); }
+  function setStage(s) { cur.stage = s; sel = s === "cheese" ? "cheese" : null; }
+  function trash() { if (!cur) return; const o = orderById(cur.order); if (o) o.state = "waiting"; cur = null; sel = null; }
+  function toOven() {
+    const i = Array.from({ length: slots() }).findIndex((_, j) => !oven[j]);
+    if (i < 0) { say("Oven is full!"); return; }
+    cur.stage = "bake"; cur.bake = 0; oven[i] = cur; cur = null; sel = null;
+  }
+
+  function binsFor() {
+    if (!cur) return [];
+    const list = cur.stage === "sauce" ? Object.keys(SAUCES).map(k => ({ key: k, label: SAUCES[k].n, color: SAUCES[k].c }))
+      : cur.stage === "cheese" ? [{ key: "cheese", label: "Cheese", color: "#f7d95a" }]
+      : cur.stage === "top" ? save.tops.map(k => ({ key: k, label: TOPS[k].n, color: TOPS[k].c })) : [];
+    list.forEach((b, i) => { b.x = 12 + (i % 2) * 78; b.y = 205 + Math.floor(i / 2) * 70; b.w = 72; b.h = 64; });
+    return list;
+  }
+  const ovenRect = i => ({ x: 610, y: 190 + i * 87, w: 182, h: 82 });
+  const inPizza = (x, y, m) => cur && Math.hypot(x - PX, y - PY) <= cur.r - (m || 0);
+
+  function addDab(x, y) {
+    const p = cur, lx = x - PX, ly = y - PY;
+    if (p.stage === "sauce" && sel && SAUCES[sel]) {
+      if (p.sauce !== sel) { p.sauce = sel; p.dabs = []; }
+      p.dabs.push({ x: lx, y: ly });
+    } else if (p.stage === "cheese") {
+      p.cheeseDabs++;
+      for (let i = 0; i < 4; i++) { const a = rnd(0, 6.28), d = rnd(0, 16); p.shreds.push({ x: lx + Math.cos(a) * d, y: ly + Math.sin(a) * d, a: rnd(0, 3.14) }); }
+    }
+  }
+  function placeTop(x, y) {
+    if (cur.stage !== "top" || !sel || !TOPS[sel]) return;
+    cur.tops.push({ k: sel, x: x - PX, y: y - PY, a: rnd(0, 6.28) });
+  }
+
+  function evaluate(p, o) {
+    const sizeS = p.size === o.size ? 1 : 0, sauceS = (p.sauce === o.sauce ? 0.6 : 0) + 0.4 * Math.min(1, p.dabs.length / needSauce(p));
+    const ratio = p.cheeseDabs / needCheese(p), cheeseS = ratio < 0.9 ? ratio / 0.9 : ratio <= 1.3 ? 1 : Math.max(0, 1 - (ratio - 1.3) * 1.2);
+    let tsum = 0, tn = 0, extra = 0;
+    for (const k of Object.keys(TOPS)) {
+      const cnt = p.tops.filter(t => t.k === k).length;
+      if (o.tops[k]) { tsum += clamp(1 - Math.abs(cnt - o.tops[k]) / o.tops[k], 0, 1); tn++; } else extra += cnt;
+    }
+    const topS = clamp(tsum / Math.max(1, tn) - extra * 0.15, 0, 1), bakeS = clamp(1 - Math.abs(p.bake - BAKES[o.bake]) / BAKES[o.bake] * 2.5, 0, 1);
+    const acc = sizeS * 0.15 + sauceS * 0.15 + cheeseS * 0.15 + topS * 0.3 + bakeS * 0.2 + 0.05;
+    return { acc, sizeS, sauceS, cheeseS, topS, bakeS };
+  }
+  function serve() {
+    const p = cur, o = orderById(p.order);
+    if (!o) { cur = null; say("The customer left!"); return; }
+    const r = evaluate(p, o), pay = Math.round(o.price * r.acc), tip = r.acc < 0.5 ? 0 : Math.round(o.price * 0.6 * (o.patience / o.max) * r.acc);
+    save.coins += pay + tip; stats.coins += pay; stats.tips += tip; stats.served++; stats.acc += r.acc;
+    float(PX, PY - 40, "+$" + (pay + tip), "#16a34a");
+    result = { life: 3, acc: r.acc, pay, tip, r, bake: p.bake, want: o.bake };
+    orders.splice(orders.indexOf(o), 1); cur = null; sel = null; persist();
+  }
+  function finishDay() {
+    save.day++; stats.avg = stats.served ? stats.acc / stats.served : 0; save.best = Math.max(save.best, stats.coins + stats.tips); persist();
+    scene = "summary";
+  }
+
+  function update(dt) {
+    time += dt;
+    if (toast && (toast.life -= dt) <= 0) toast = null;
+    if (result && (result.life -= dt) <= 0) result = null;
+    if (scene !== "play") return;
+    dayT += dt;
+    if (dayT < DAY_LEN) {
+      spawnT -= dt;
+      if (orders.length === 0 && spawnT > 2) spawnT = 2;
+      if (spawnT <= 0 && orders.length < 4) { orders.push(makeOrder()); spawnT = rnd(14, 20) - Math.min(save.day, 8) * 0.8; }
+    }
+    for (const o of orders.slice()) {
+      o.patience -= dt;
+      if (o.patience <= 0) {
+        stats.lost++; orders.splice(orders.indexOf(o), 1); float(100, 110, "A customer left!", "#dc2626");
+        if (cur && cur.order === o.id) { cur = null; sel = null; }
+        for (let i = 0; i < oven.length; i++) if (oven[i] && oven[i].order === o.id) oven[i] = null;
+      }
+    }
+    for (const p of oven) if (p) p.bake = Math.min(p.bake + dt, BAKE_MAX + 4);
+    for (const f of floats) { f.life -= dt; f.y -= 20 * dt; }
+    floats = floats.filter(f => f.life > 0);
+    if (dayT >= DAY_LEN && orders.length === 0) finishDay();
+  }
+
+  // ---------- input ----------
+  function pos(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  const hit = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  cv.addEventListener("pointerdown", e => {
+    const m = pos(e); mouse = m;
+    for (const b of buttons) if (!b.off && hit(b, m.x, m.y)) { b.fn(); return; }
+    if (scene !== "play") return;
+    for (let i = 0; i < orders.length; i++) if (hit({ x: 10 + i * 195, y: 45, w: 190, h: 125 }, m.x, m.y)) { selectOrder(orders[i]); return; }
+    for (let i = 0; i < slots(); i++) if (hit(ovenRect(i), m.x, m.y) && oven[i]) {
+      if (cur) { say("Finish your current pizza first!"); return; }
+      cur = oven[i]; oven[i] = null; cur.stage = "cut"; cur.cuts = []; sel = null; return;
+    }
+    if (!cur) return;
+    for (const b of binsFor()) if (hit(b, m.x, m.y)) { sel = b.key; drag = { key: b.key, sx: m.x, sy: m.y, moved: false }; return; }
+    if (cur.stage === "dough" && cur.size) {
+      if (Math.hypot(m.x - PX, m.y - PY) <= cur.r + 10) {
+        cur.rolls++; cur.r = 30 + (SIZES[cur.size].r - 30) * Math.min(1, cur.rolls / rollsNeeded());
+        if (cur.rolls >= rollsNeeded()) { cur.r = SIZES[cur.size].r; setStage("sauce"); }
+      }
+    } else if ((cur.stage === "sauce" || cur.stage === "cheese") && sel && inPizza(m.x, m.y, 6)) { painting = true; lastP = m; addDab(m.x, m.y); }
+    else if (cur.stage === "top" && sel && inPizza(m.x, m.y, 6)) placeTop(m.x, m.y);
+    else if (cur.stage === "cut" && inPizza(m.x, m.y, -20)) cutStart = m;
+  });
+  cv.addEventListener("pointermove", e => {
+    const m = pos(e); mouse = m;
+    if (drag && Math.hypot(m.x - drag.sx, m.y - drag.sy) > 6) drag.moved = true;
+    if (painting && cur && inPizza(m.x, m.y, 6) && Math.hypot(m.x - lastP.x, m.y - lastP.y) >= 16) { addDab(m.x, m.y); lastP = m; }
+  });
+  function up(e) {
+    const m = pos(e);
+    if (drag && drag.moved && cur && inPizza(m.x, m.y, 6)) { if (cur.stage === "top") placeTop(m.x, m.y); else addDab(m.x, m.y); }
+    if (cutStart && cur && cur.stage === "cut") {
+      const dx = m.x - cutStart.x, dy = m.y - cutStart.y, len = Math.hypot(dx, dy);
+      if (len < 40) cur.cuts.push(cur.cuts.length * Math.PI / 3 + 0.3);
+      else {
+        const dist = Math.abs(dx * (cutStart.y - PY) - dy * (cutStart.x - PX)) / len;
+        if (dist < 35) cur.cuts.push(Math.atan2(dy, dx)); else say("Cut through the middle!");
+      }
+      if (cur.cuts.length >= 3) cur.stage = "serve";
+    }
+    drag = null; painting = false; cutStart = null;
+  }
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+
+  // ---------- drawing helpers ----------
+  function rr(x, y, w, h, r, fill, stroke) {
+    c.beginPath(); c.roundRect(x, y, w, h, r);
+    if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = 2; c.stroke(); }
+  }
+  function txt(t, x, y, size, color, align, bold) { c.font = (bold === false ? "" : "bold ") + size + "px Arial, sans-serif"; c.fillStyle = color || "#3b1d0a"; c.textAlign = align || "left"; c.textBaseline = "middle"; c.fillText(t, x, y); }
+  function btn(x, y, w, h, label, fn, color, off) {
+    buttons.push({ x, y, w, h, fn, off, label });
+    const hov = !off && hit({ x, y, w, h }, mouse.x, mouse.y);
+    rr(x, y + 3, w, h, 10, "rgba(0,0,0,.25)"); rr(x, y, w, h, 10, off ? "#a8a29e" : hov ? "#fde68a" : color || "#fbbf24", "#92400e");
+    txt(label, x + w / 2, y + h / 2, 16, off ? "#57534e" : "#7c2d12", "center");
+  }
+  function crustColor(t) {
+    const stops = [[0, [243, 217, 165]], [6, [230, 180, 100]], [9, [208, 140, 62]], [12, [160, 96, 40]], [18, [40, 25, 15]]];
+    t = clamp(t, 0, 18);
+    for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const a = stops[i - 1], b = stops[i], f = (t - a[0]) / (b[0] - a[0]); return "rgb(" + a[1].map((v, j) => Math.round(v + (b[1][j] - v) * f)).join(",") + ")"; }
+    return "rgb(40,25,15)";
+  }
+  function topShape(k, x, y, a, z) {
+    c.save(); c.translate(x, y); c.rotate(a); c.scale(z, z);
+    if (k === "pepperoni") { c.fillStyle = "#c0392b"; c.beginPath(); c.arc(0, 0, 10, 0, 7); c.fill(); c.fillStyle = "#e26a5a"; c.beginPath(); c.arc(-3, -3, 2, 0, 7); c.arc(3, 3, 2, 0, 7); c.fill(); }
+    else if (k === "mushroom") { c.fillStyle = "#e6d5b8"; c.beginPath(); c.arc(0, -2, 9, Math.PI, 0); c.fill(); c.fillRect(-3, -2, 6, 9); c.strokeStyle = "#9a8566"; c.lineWidth = 1; c.stroke(); }
+    else if (k === "olive") { c.strokeStyle = "#222"; c.lineWidth = 4; c.beginPath(); c.arc(0, 0, 6, 0, 7); c.stroke(); }
+    else if (k === "sausage") { c.fillStyle = "#8b4a2b"; c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill(); c.fillStyle = "#c27a54"; c.fillRect(-4, -2, 3, 3); c.fillRect(2, 2, 3, 3); }
+    else if (k === "pepper") { c.strokeStyle = "#3f9a3f"; c.lineWidth = 4; c.beginPath(); c.arc(0, 0, 8, 0.4, 4.2); c.stroke(); }
+    else if (k === "pineapple") { c.fillStyle = "#f4d03f"; c.beginPath(); c.moveTo(-8, 6); c.lineTo(8, 6); c.lineTo(0, -8); c.closePath(); c.fill(); c.strokeStyle = "#c9a400"; c.lineWidth = 1; c.stroke(); }
+    else if (k === "bacon") { c.fillStyle = "#e07a5f"; c.fillRect(-11, -4, 22, 8); c.fillStyle = "#f6c4b4"; c.fillRect(-11, -1, 22, 2.5); }
+    c.restore();
+  }
+  function drawPizza(p, x, y, s) {
+    const r = p.r * s;
+    c.fillStyle = "rgba(0,0,0,.22)"; c.beginPath(); c.ellipse(x + 3, y + 6 * s + 2, r + 2, r, 0, 0, 7); c.fill();
+    c.fillStyle = crustColor(p.bake); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    c.strokeStyle = "rgba(0,0,0,.18)"; c.lineWidth = 2; c.stroke();
+    c.save(); c.beginPath(); c.arc(x, y, Math.max(1, r - 9 * s), 0, 7); c.clip();
+    if (p.sauce) { c.fillStyle = SAUCES[p.sauce].c; for (const d of p.dabs) { c.beginPath(); c.arc(x + d.x * s, y + d.y * s, 24 * s, 0, 7); c.fill(); } }
+    c.fillStyle = "#f7d95a"; for (const h of p.shreds) { c.save(); c.translate(x + h.x * s, y + h.y * s); c.rotate(h.a); c.fillRect(-5 * s, -1.5 * s, 10 * s, 3 * s); c.restore(); }
+    for (const t of p.tops) topShape(t.k, x + t.x * s, y + t.y * s, t.a, s);
+    if (p.bake > 9) { c.fillStyle = "rgba(25,8,0," + Math.min(0.75, (p.bake - 9) / 12) + ")"; c.fillRect(x - r, y - r, r * 2, r * 2); }
+    c.restore();
+    if (p.cuts && p.cuts.length) { c.save(); c.beginPath(); c.arc(x, y, r, 0, 7); c.clip(); c.strokeStyle = "rgba(255,255,255,.85)"; c.lineWidth = 2; for (const a of p.cuts) { c.beginPath(); c.moveTo(x - Math.cos(a) * r, y - Math.sin(a) * r); c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.stroke(); } c.restore(); }
+  }
+  function face(x, y, o, r) {
+    const f = o.patience / o.max;
+    c.fillStyle = o.hair; c.beginPath(); c.arc(x, y - 3, r + 2, Math.PI, 0); c.fill();
+    c.fillStyle = o.skin; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    c.fillStyle = o.hair; c.beginPath(); c.arc(x, y - 4, r, Math.PI * 1.05, Math.PI * 1.95); c.fill();
+    c.fillStyle = "#222"; c.beginPath(); c.arc(x - 7, y - 1, 2.4, 0, 7); c.arc(x + 7, y - 1, 2.4, 0, 7); c.fill();
+    c.strokeStyle = "#7a2a1a"; c.lineWidth = 2; c.beginPath();
+    if (f > 0.6) c.arc(x, y + 5, 7, 0.1, Math.PI - 0.1); else if (f > 0.3) { c.moveTo(x - 6, y + 11); c.lineTo(x + 6, y + 11); } else c.arc(x, y + 14, 7, Math.PI + 0.2, -0.2);
+    c.stroke();
+    c.fillStyle = "hsl(" + o.hue + ",70%,55%)"; c.fillRect(x - r, y + r + 2, r * 2, 8);
+  }
+
+  // ---------- scenes ----------
+  function bg() {
+    c.fillStyle = "#fff1d6"; c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 20; i++) { c.fillStyle = i % 2 ? "#f1c9a1" : "#e8b88a"; c.fillRect(i * 40, 175, 40, 385); }
+    c.fillStyle = "#b45309"; c.fillRect(0, 172, W, 6);
+  }
+  function drawTitle() {
+    c.fillStyle = "#fde68a"; c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? "#fecaca" : "#fff"; c.fillRect(i * 50, 0, 50, 120); }
+    c.fillStyle = "#dc2626"; c.fillRect(0, 118, W, 8);
+    const big = { r: 105, bake: 8, sauce: "tomato", dabs: [], shreds: [], tops: [], cuts: [0.3, 1.35, 2.4] };
+    for (let i = 0; i < 40; i++) { const d = Math.sqrt(i / 40) * 85, ang = i * 2.4; big.dabs.push({ x: Math.cos(ang) * d, y: Math.sin(ang) * d }); }
+    for (let i = 0; i < 70; i++) { const ang = i * 2.4 + 1, d = Math.sqrt(i / 70) * 88; big.shreds.push({ x: Math.cos(ang) * d, y: Math.sin(ang) * d, a: i }); }
+    const ks = ["pepperoni", "mushroom", "olive"]; for (let i = 0; i < 12; i++) { const ang = i * 2.1, d = 25 + (i % 4) * 18; big.tops.push({ k: ks[i % 3], x: Math.cos(ang) * d, y: Math.sin(ang) * d, a: i }); }
+    drawPizza(big, 400, 270, 1 + Math.sin(time * 2) * 0.02);
+    txt("PIZZA SHOP", 400, 70, 56, "#b91c1c", "center");
+    txt("Day " + save.day + "  ·  Coins $" + save.coins + "  ·  Best day $" + save.best, 400, 405, 18, "#7c2d12", "center");
+    btn(300, 430, 200, 50, "Open the shop!", startDay);
+    btn(300, 490, 95, 40, "Upgrades", () => { scene = "shop"; }, "#fdba74");
+    btn(405, 490, 95, 40, "Reset", () => { if (confirm("Erase your saved progress?")) { localStorage.removeItem(SAVE); save = load(); } }, "#e7e5e4");
+  }
+  function drawOrders() {
+    for (let i = 0; i < 4; i++) {
+      const x = 10 + i * 195, y = 45, o = orders[i];
+      if (!o) { rr(x, y, 190, 125, 10, "rgba(255,255,255,.35)", "#d6a77a"); continue; }
+      const mine = cur && cur.order === o.id;
+      rr(x, y, 190, 125, 10, o.state === "making" ? "#fef9c3" : "#fffdf5", mine ? "#ea580c" : "#d6a77a");
+      face(x + 30, y + 40, o, 20);
+      const f = clamp(o.patience / o.max, 0, 1);
+      rr(x + 8, y + 108, 174, 9, 4, "#e7e5e4"); rr(x + 8, y + 108, 174 * f, 9, 4, f > 0.5 ? "#22c55e" : f > 0.25 ? "#f59e0b" : "#ef4444");
+      txt("#" + o.id + " " + SIZES[o.size].n, x + 62, y + 14, 13, "#7c2d12");
+      txt(SAUCES[o.sauce].n + " sauce", x + 62, y + 30, 12, "#3b1d0a");
+      txt(o.cheese === "extra" ? "Extra cheese" : "Cheese", x + 62, y + 44, 12, "#3b1d0a");
+      let ly = 58; for (const k of Object.keys(o.tops)) { txt(o.tops[k] + " " + TOPS[k].n, x + 62, y + ly, 12, "#3b1d0a"); ly += 13; }
+      txt("Bake: " + o.bake, x + 62, y + 96, 12, "#b45309");
+      if (o.state === "making") txt("Making", x + 30, y + 80, 11, "#ca8a04", "center");
+    }
+  }
+  function drawOven() {
+    rr(600, 180, 196, 372, 12, "#78716c", "#44403c");
+    for (let i = 0; i < 4; i++) {
+      const r = ovenRect(i);
+      if (i >= slots()) { rr(r.x, r.y, r.w, r.h, 8, "#57534e"); txt("Locked", r.x + r.w / 2, r.y + r.h / 2, 14, "#a8a29e", "center"); continue; }
+      rr(r.x, r.y, r.w, r.h, 8, "#292524", "#a16207");
+      const p = oven[i]; if (!p) { txt("Empty oven", r.x + r.w / 2, r.y + r.h / 2, 14, "#78716c", "center"); continue; }
+      const cx = r.x + 42, cy = r.y + 41, o = orderById(p.order);
+      drawPizza(Object.assign({}, p, { cuts: null }), cx, cy, 28 / p.r);
+      c.lineWidth = 5; c.strokeStyle = "#57534e"; c.beginPath(); c.arc(cx, cy, 36, 0, 7); c.stroke();
+      const a0 = -Math.PI / 2, frac = Math.min(1, p.bake / BAKE_MAX);
+      c.strokeStyle = p.bake > 13 ? "#ef4444" : p.bake >= 8 ? "#22c55e" : "#fbbf24"; c.beginPath(); c.arc(cx, cy, 36, a0, a0 + frac * 6.283); c.stroke();
+      for (const k of Object.keys(BAKES)) { const a = a0 + BAKES[k] / BAKE_MAX * 6.283, goal = o && o.bake === k; c.strokeStyle = goal ? "#fff" : "#a8a29e"; c.lineWidth = goal ? 3 : 1.5; c.beginPath(); c.moveTo(cx + Math.cos(a) * 31, cy + Math.sin(a) * 31); c.lineTo(cx + Math.cos(a) * 41, cy + Math.sin(a) * 41); c.stroke(); }
+      txt("#" + p.order, r.x + 118, r.y + 20, 14, "#fef3c7", "center");
+      txt(p.bake.toFixed(1) + "s", r.x + 118, r.y + 42, 14, "#fef3c7", "center");
+      txt(o ? "Goal: " + o.bake : "", r.x + 118, r.y + 62, 12, "#fdba74", "center");
+      if (p.bake > 14) txt("BURNING!", r.x + 118, r.y + 76, 11, "#ef4444", "center");
+    }
+    txt("OVEN", 698, 183, 12, "#fef3c7", "center");
+  }
+  function drawPlay() {
+    buttons = []; bg(); drawOrders(); drawOven();
+    rr(0, 0, W, 38, 0, "#7c2d12");
+    txt("Day " + save.day, 12, 19, 18, "#fde68a"); txt("$" + save.coins, 110, 19, 18, "#fde68a");
+    const left = Math.max(0, Math.ceil(DAY_LEN - dayT)); txt(dayT >= DAY_LEN ? "Closing time!" : "Time " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"), 400, 19, 18, "#fff", "center");
+    txt("Served " + stats.served + "  Lost " + stats.lost, 790, 19, 15, "#fed7aa", "right");
+    if (!cur) { txt(orders.some(o => o.state === "waiting") ? "Click an order ticket to start a pizza" : "Waiting for customers…", PX, PY, 18, "#7c2d12", "center"); }
+    else {
+      const p = cur, o = orderById(p.order);
+      const names = { dough: "1. Roll the dough", sauce: "2. Spread sauce", cheese: "3. Sprinkle cheese", top: "4. Add toppings", cut: "5. Cut the pizza", serve: "6. Serve it!" };
+      txt(names[p.stage], PX, 195, 20, "#7c2d12", "center");
+      if (p.stage === "dough" && !p.size) {
+        txt("Pick a size", 92, 215, 16, "#7c2d12", "center");
+        ["S", "M", "L"].forEach((k, i) => btn(12, 232 + i * 56, 160, 48, SIZES[k].n, () => { p.size = k; }));
+      } else if (p.stage === "dough") {
+        c.fillStyle = "#f3d9a5"; c.beginPath(); c.arc(PX, PY, p.r, 0, 7); c.fill(); c.strokeStyle = "#c9a56b"; c.lineWidth = 3; c.stroke();
+        txt("Click the dough! " + p.rolls + "/" + rollsNeeded(), PX, PY, 16, "#7c2d12", "center");
+      } else drawPizza(p, PX, PY, 1);
+      for (const b of binsFor()) {
+        rr(b.x, b.y, b.w, b.h, 10, sel === b.key ? "#fde68a" : "#fff7ed", sel === b.key ? "#ea580c" : "#c08457");
+        if (TOPS[b.key]) topShape(b.key, b.x + 36, b.y + 26, 0, 1.3); else { c.fillStyle = b.color; c.beginPath(); c.arc(b.x + 36, b.y + 26, 15, 0, 7); c.fill(); c.strokeStyle = "#999"; c.lineWidth = 1; c.stroke(); }
+        txt(b.label, b.x + 36, b.y + 54, 12, "#3b1d0a", "center");
+      }
+      if (p.stage === "sauce") { txt("Sauce " + p.dabs.length + "/" + needSauce(p), 92, 460, 14, "#7c2d12", "center"); btn(12, 490, 160, 40, "Next ▶", () => { if (!p.sauce) say("Pick a sauce first!"); else setStage("cheese"); }); }
+      if (p.stage === "cheese") { txt("Cheese " + p.cheeseDabs + " (aim ~" + needCheese(p) + ")", 92, 460, 14, "#7c2d12", "center"); btn(12, 490, 160, 40, "Next ▶", () => setStage("top")); }
+      if (p.stage === "top") {
+        let ty = 400; if (o) for (const k of Object.keys(o.tops)) { const n = p.tops.filter(t => t.k === k).length; txt(TOPS[k].n + " " + n + "/" + o.tops[k], 92, ty, 13, n === o.tops[k] ? "#15803d" : "#7c2d12", "center"); ty += 16; }
+        btn(12, 490, 160, 40, "Bake it! ▶", toOven);
+      }
+      if (p.stage === "cut") txt("Drag across the pizza (" + p.cuts.length + "/3)", 92, 460, 13, "#7c2d12", "center");
+      if (p.stage === "serve") btn(PX - 70, 515, 140, 38, "Serve!", serve, "#86efac");
+      btn(PX + 100, 520, 90, 30, "Trash", trash, "#fecaca");
+    }
+    if (drag && drag.moved && cur) { const k = drag.key; if (TOPS[k]) topShape(k, mouse.x, mouse.y, 0, 1.2); else { c.fillStyle = k === "cheese" ? "#f7d95a" : SAUCES[k].c; c.beginPath(); c.arc(mouse.x, mouse.y, 10, 0, 7); c.fill(); } }
+    for (const f of floats) { c.globalAlpha = Math.min(1, f.life); txt(f.text, f.x, f.y, 22, f.color, "center"); c.globalAlpha = 1; }
+    if (toast) { rr(240, 480, 300, 30, 10, "rgba(124,45,18,.9)"); txt(toast.t, 390, 495, 15, "#fff", "center"); }
+    if (result) {
+      const r = result.r; rr(160, 230, 460, 150, 14, "rgba(255,251,235,.96)", "#ea580c");
+      const stars = result.acc > 0.9 ? 3 : result.acc > 0.7 ? 2 : result.acc > 0.4 ? 1 : 0;
+      txt("★".repeat(stars) + "☆".repeat(3 - stars), 390, 255, 28, "#f59e0b", "center");
+      txt("Accuracy " + Math.round(result.acc * 100) + "%   +$" + result.pay + "  Tip +$" + result.tip, 390, 290, 18, "#7c2d12", "center");
+      txt("Size " + Math.round(r.sizeS * 100) + "%  Sauce " + Math.round(r.sauceS * 100) + "%  Cheese " + Math.round(r.cheeseS * 100) + "%", 390, 322, 14, "#3b1d0a", "center");
+      txt("Toppings " + Math.round(r.topS * 100) + "%  Bake " + Math.round(r.bakeS * 100) + "% (" + result.bake.toFixed(1) + "s, goal " + BAKES[result.want] + "s)", 390, 346, 14, "#3b1d0a", "center");
+    }
+  }
+  function drawSummary() {
+    buttons = []; c.fillStyle = "#fde68a"; c.fillRect(0, 0, W, H);
+    txt("Day " + (save.day - 1) + " complete!", 400, 70, 40, "#b91c1c", "center");
+    const rows = [["Pizzas served", stats.served], ["Customers lost", stats.lost], ["Average accuracy", Math.round((stats.avg || 0) * 100) + "%"], ["Pizza earnings", "$" + stats.coins], ["Tips", "$" + stats.tips], ["Total today", "$" + (stats.coins + stats.tips)], ["Coins saved", "$" + save.coins]];
+    rows.forEach((r, i) => { txt(r[0], 250, 150 + i * 42, 22, "#7c2d12"); txt(String(r[1]), 560, 150 + i * 42, 22, "#7c2d12", "right"); });
+    btn(250, 470, 140, 50, "Upgrades", () => { scene = "shop"; }, "#fdba74"); btn(410, 470, 140, 50, "Next day", startDay);
+  }
+  function shopItems() {
+    const it = [];
+    if (save.oven < 2) it.push({ t: "Bigger Oven", d: slots() + " → " + (slots() + 1) + " slots", cost: OVEN_COST[save.oven], buy() { save.oven++; } });
+    else it.push({ t: "Bigger Oven", d: "Maxed (4 slots)", cost: 0 });
+    if (save.dough < 3) it.push({ t: "Faster Dough", d: "Roll in " + (rollsNeeded() - 1) + " clicks", cost: DOUGH_COST[save.dough], buy() { save.dough++; } });
+    else it.push({ t: "Faster Dough", d: "Maxed (2 clicks)", cost: 0 });
+    for (const k of Object.keys(TOP_COST)) it.push(save.tops.includes(k) ? { t: TOPS[k].n, d: "Unlocked", cost: 0, k } : { t: TOPS[k].n + " topping", d: "New topping for orders", cost: TOP_COST[k], k, buy() { save.tops.push(k); } });
+    return it;
+  }
+  function drawShop() {
+    buttons = []; c.fillStyle = "#fde68a"; c.fillRect(0, 0, W, H);
+    txt("Upgrade Shop", 400, 40, 36, "#b91c1c", "center"); txt("Coins: $" + save.coins, 400, 80, 22, "#7c2d12", "center");
+    shopItems().forEach((it, i) => {
+      const x = 30 + (i % 2) * 380, y = 110 + Math.floor(i / 2) * 78;
+      rr(x, y, 360, 68, 12, "#fffdf5", "#c08457");
+      if (it.k) topShape(it.k, x + 30, y + 34, 0, 1.6); else txt(it.t[0] === "B" ? "🔥" : "⚡", x + 30, y + 34, 26, "#000", "center");
+      txt(it.t, x + 60, y + 22, 17, "#7c2d12"); txt(it.d, x + 60, y + 46, 13, "#57534e", "left", false);
+      if (it.cost) btn(x + 262, y + 14, 90, 40, "$" + it.cost, () => { if (save.coins >= it.cost) { save.coins -= it.cost; it.buy(); persist(); } else say("Not enough coins!"); }, "#fbbf24", save.coins < it.cost);
+    });
+    btn(300, 490, 200, 50, "Next day ▶", startDay);
+    btn(20, 500, 100, 36, "Title", () => { scene = "title"; }, "#e7e5e4");
+    if (toast) { rr(240, 440, 300, 30, 10, "rgba(124,45,18,.9)"); txt(toast.t, 390, 455, 15, "#fff", "center"); }
+  }
+
+  let last = 0;
+  function frame(ts) {
+    const dt = Math.min(0.1, (ts - last) / 1000 || 0); last = ts;
+    update(dt);
+    if (scene === "title") { buttons = []; drawTitle(); } else if (scene === "play") drawPlay(); else if (scene === "summary") drawSummary(); else drawShop();
+    requestAnimationFrame(frame);
+  }
+  /*BOT*/
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>
