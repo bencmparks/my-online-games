@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uno Cards | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #064e3b; color: #ecfdf5; --w: 4.4rem; } * { box-sizing: border-box; }
+    body { display: grid; place-items: start center; min-height: 100vh; margin: 0; padding: 1rem; background: radial-gradient(circle at 50% 40%, #047857, #064e3b 70%); }
+    main { width: min(100%, 58rem); padding: 1rem 1.25rem 1.5rem; border: .2rem solid #6ee7b7; border-radius: 1.25rem; background: rgb(6 78 59 / 88%); text-align: center; position: relative; }
+    a { color: #a7f3d0; } h1 { margin: .4rem 0; color: #fde047; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #064e3b; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: default; }
+    button.alt { background: #a7f3d0; }
+    .hidden { display: none !important; }
+    #title label { display: block; margin: .7rem 0 .2rem; font-weight: bold; } .opts { display: flex; gap: .4rem; justify-content: center; flex-wrap: wrap; } .opts button { background: #065f46; color: #ecfdf5; border: .12rem solid #6ee7b7; } .opts button.on { background: #fde047; color: #064e3b; }
+    #stats { color: #a7f3d0; margin: .8rem 0; }
+    #players { display: flex; justify-content: space-around; gap: .5rem; flex-wrap: wrap; min-height: 6.5rem; }
+    .pl { min-width: 8rem; padding: .4rem .6rem; border-radius: .7rem; border: .15rem solid transparent; background: rgb(0 0 0 / 22%); }
+    .pl.turn { border-color: #fde047; box-shadow: 0 0 .8rem #fde047; } .pl b { display: block; } .pl small { color: #a7f3d0; }
+    .pl .backs { display: flex; justify-content: center; min-height: calc(var(--w) * .9); padding-left: 1.2rem; margin-top: .2rem; }
+    .pl .backs .card { --w: 2.2rem; margin-left: -1.2rem; }
+    .pl .uno { color: #fde047; font-weight: bold; }
+    #center { display: flex; align-items: center; justify-content: center; gap: 1.5rem; margin: .8rem 0; min-height: calc(var(--w) * 1.5 + 1rem); }
+    #drawPile { cursor: pointer; } #drawPile.can { box-shadow: 0 0 .9rem #fde047; border-color: #fde047; }
+    #colorDot { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: .2rem solid #fff; margin: auto; } #dirArrow { font-size: 1.8rem; }
+    #msg { min-height: 1.6rem; color: #fde047; font-weight: bold; }
+    #hand { display: flex; justify-content: center; flex-wrap: wrap; gap: .3rem; min-height: calc(var(--w) * 1.5 + .6rem); padding: .4rem; }
+    #hand .card { cursor: pointer; transition: transform .12s; } #hand .card.ok { transform: translateY(-.5rem); box-shadow: 0 0 .7rem #fde047; } #hand .card:not(.ok) { filter: brightness(.7); }
+    #actions { display: flex; gap: .6rem; justify-content: center; margin-top: .5rem; flex-wrap: wrap; }
+    #unoBtn { background: #ef4444; color: #fff; }
+    .card { width: var(--w); height: calc(var(--w) * 1.5); border-radius: calc(var(--w) * .12); border: calc(var(--w) * .06) solid #fff; position: relative; flex: none; user-select: none; color: #fff; font-weight: 900; font-family: Arial Black, Arial, sans-serif; box-shadow: 0 .15rem .35rem rgb(0 0 0 / 45%); overflow: hidden; }
+    .card.r { background: #dc2626; } .card.y { background: #eab308; } .card.g { background: #16a34a; } .card.b { background: #2563eb; } .card.w { background: #111827; }
+    .card .oval { position: absolute; inset: 14% 8%; background: #fff; border-radius: 50%; transform: rotate(35deg); display: grid; place-items: center; overflow: hidden; }
+    .card .oval i { transform: rotate(-35deg); font-style: normal; font-size: calc(var(--w) * .62); line-height: 1; text-shadow: calc(var(--w) * .03) calc(var(--w) * .03) 0 rgb(0 0 0 / 35%); }
+    .card.r .oval i { color: #dc2626; } .card.y .oval i { color: #eab308; } .card.g .oval i { color: #16a34a; } .card.b .oval i { color: #2563eb; }
+    .card.w .oval { background: conic-gradient(#dc2626 0 25%, #2563eb 0 50%, #16a34a 0 75%, #eab308 0); } .card.w .oval i { color: #fff; font-size: calc(var(--w) * .5); }
+    .card .cn { position: absolute; font-size: calc(var(--w) * .24); line-height: 1; } .card .cn.tl { left: 9%; top: 6%; } .card .cn.br { right: 9%; bottom: 6%; transform: rotate(180deg); }
+    .card.back { background: #111827; } .card.back::before { content: "UC"; position: absolute; inset: 22% 6%; display: grid; place-items: center; background: #dc2626; border-radius: 50%; transform: rotate(-25deg); color: #fde047; font-size: calc(var(--w) * .3); }
+    .fly { position: fixed; z-index: 50; pointer-events: none; margin: 0; }
+    .overlay { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgb(2 44 34 / 85%); border-radius: 1rem; }
+    .overlay > div { background: #065f46; border: .2rem solid #6ee7b7; border-radius: 1rem; padding: 1.2rem 1.6rem; max-width: 90%; }
+    .colorpick { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .6rem; } .colorpick button { min-width: 6rem; padding: 1rem; color: #fff; } .cr { background: #dc2626; } .cy { background: #eab308; color: #111 !important; } .cg { background: #16a34a; } .cb { background: #2563eb; }
+    table { margin: .6rem auto; border-collapse: collapse; } td, th { padding: .25rem .8rem; border-bottom: 1px solid #34d399; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🃏 Uno Cards</h1>
+  <section id="title">
+    <p>Match the colour, number or symbol. Empty your hand first, and shout UNO at one card! First to 200 points wins.</p>
+    <label>Robot opponents</label><div class="opts" id="optN"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3" class="on">3</button></div>
+    <label>Difficulty</label><div class="opts" id="optD"><button type="button" data-v="easy">Easy</button><button type="button" data-v="normal" class="on">Normal</button><button type="button" data-v="hard">Hard</button></div>
+    <label>Robot speed</label><div class="opts" id="optS"><button type="button" data-v="1.6">Slow</button><button type="button" data-v="1" class="on">Normal</button><button type="button" data-v="0.45">Fast</button></div>
+    <p id="stats"></p><button id="startBtn" type="button">Start match</button>
+    <p style="font-size:.85rem;color:#a7f3d0">Click a glowing card to play it. Click the deck to draw when you cannot play. Press UNO (or U) when you are down to one card, and press it again to catch a robot that forgot!</p>
+  </section>
+  <section id="game" class="hidden">
+    <div id="players"></div>
+    <div id="center"><div id="drawPile" class="card back" title="Draw a card"></div><div id="discard"></div><div><div id="colorDot"></div><div id="dirArrow">⟳</div></div></div>
+    <div id="msg" aria-live="polite"></div>
+    <div id="hand"></div>
+    <div id="actions"><button id="unoBtn" type="button">UNO!</button><button id="drawBtn" type="button">Draw card</button><button id="passBtn" type="button" class="alt hidden">Keep &amp; pass</button><button id="quitBtn" type="button" class="alt">Quit</button></div>
+  </section>
+  <div id="overlay" class="overlay hidden"><div id="overlayBox"></div></div>
+</main><script src="../shared/profile.js"></script><script>
+(function () {
+  "use strict";
+  const $ = s => document.querySelector(s), TEST = window.UNO_TEST || null;
+  const COLORS = ["r", "y", "g", "b"], CNAME = { r: "Red", y: "Yellow", g: "Green", b: "Blue" }, CHEX = { r: "#dc2626", y: "#eab308", g: "#16a34a", b: "#2563eb", w: "#111827" };
+  const SYM = { S: "⊘", R: "⇄", D: "+2", W: "★", F: "+4" }, NAMES = ["You", "Bolt", "Gizmo", "Pixel"], TARGET = 200;
+  const saved = (typeof GameProfiles !== "undefined" ? GameProfiles.getGame("uno-cards", null) : null) || { wins: 0, matches: 0, rounds: 0, best: 0 };
+  function save() { if (typeof GameProfiles !== "undefined") GameProfiles.saveGame("uno-cards", saved); }
+  const opt = { n: 3, diff: "normal", speed: 1 };
+  let S = null, waiting = null, token = 0, errors = [];
+  const diffNow = () => (TEST && TEST.diff) || opt.diff;
+
+  const sleep = ms => new Promise(r => setTimeout(r, TEST ? 0 : ms * opt.speed));
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  function makeDeck() {
+    const d = [];
+    for (const c of COLORS) { d.push({ c, v: "0" }); for (let k = 0; k < 2; k++) { for (let v = 1; v <= 9; v++) d.push({ c, v: String(v) }); for (const v of "SRD") d.push({ c, v }); } }
+    for (let k = 0; k < 4; k++) { d.push({ c: "w", v: "W" }); d.push({ c: "w", v: "F" }); }
+    return shuffle(d);
+  }
+  const points = card => /\d/.test(card.v) ? +card.v : (card.c === "w" ? 50 : 20);
+  const legal = (card, top, color) => card.c === "w" || card.c === color || card.v === top.v;
+  const cardLabel = c => (c.c === "w" ? "Wild" : CNAME[c.c]) + " " + ({ S: "Skip", R: "Reverse", D: "Draw 2", W: "", F: "Draw 4" }[c.v] ?? c.v);
+
+  function cardEl(card, extra) {
+    const e = document.createElement("div");
+    if (!card) { e.className = "card back " + (extra || ""); return e; }
+    const t = SYM[card.v] || card.v;
+    e.className = "card " + card.c + " " + (extra || "");
+    e.innerHTML = `<span class="cn tl">${t}</span><div class="oval"><i>${t}</i></div><span class="cn br">${t}</span>`;
+    e.title = cardLabel(card);
+    return e;
+  }
+  const order = { r: 0, y: 1, g: 2, b: 3, w: 4 };
+  const sortHand = h => h.sort((a, b) => order[a.c] - order[b.c] || a.v.localeCompare(b.v));
+
+  const nxt = (i, steps = 1) => { const n = S.players.length; return (((i + S.dir * steps) % n) + n) % n; };
+  function drawFromDeck() {
+    if (!S.deck.length) {
+      if (S.discard.length <= 1) return null;
+      const top = S.discard.pop(); S.deck = shuffle(S.discard.splice(0)); S.discard = [top];
+    }
+    return S.deck.pop();
+  }
+  function giveCards(p, k) { let got = 0; for (let i = 0; i < k; i++) { const c = drawFromDeck(); if (!c) break; p.hand.push(c); got++; } if (p.hand.length > 2) p.called = false; return got; }
+  function checkIntegrity(where) {
+    const total = S.deck.length + S.discard.length + S.players.reduce((a, p) => a + p.hand.length, 0);
+    if (total !== 108) errors.push(`card count ${total} at ${where}`);
+  }
+  function say(t) { $("#msg").textContent = t; }
+
+  const rect = el => el.getBoundingClientRect();
+  async function fly(card, from, to, ms) {
+    if (TEST || !from || !to) return;
+    const e = cardEl(card, "fly"); e.style.left = from.left + "px"; e.style.top = from.top + "px"; e.style.setProperty("--w", Math.max(from.width, 40) + "px");
+    document.body.appendChild(e);
+    const dx = to.left - from.left, dy = to.top - from.top;
+    try { await e.animate([{ transform: "none" }, { transform: `translate(${dx}px,${dy}px)` }], { duration: ms * Math.min(1, opt.speed + .2), easing: "ease-in-out", fill: "forwards" }).finished; } catch (_) { }
+    e.remove();
+  }
+  const pRect = i => rect(document.querySelector(`[data-p="${i}"] .backs`) || $("#hand"));
+  const centerRect = () => rect($("#discard"));
+  const drawRect = () => rect($("#drawPile"));
+
+  function render() {
+    if (!S) return;
+    const pl = $("#players"); pl.innerHTML = "";
+    S.players.forEach((p, i) => {
+      if (i === 0 && !TEST) return;
+      const d = document.createElement("div"); d.className = "pl" + (S.cur === i && !S.over ? " turn" : ""); d.dataset.p = i;
+      d.innerHTML = `<b>${p.name}${p.called && p.hand.length === 1 ? ' <span class="uno">UNO!</span>' : ""}</b><small>${p.hand.length} cards · ${p.score} pts</small><div class="backs"></div>`;
+      const b = d.querySelector(".backs"); for (let k = 0; k < Math.min(p.hand.length, 10); k++) b.appendChild(cardEl(null));
+      pl.appendChild(d);
+    });
+    const me = S.players[0];
+    if (!TEST) { const you = document.createElement("div"); you.className = "pl" + (S.cur === 0 && !S.over ? " turn" : ""); you.innerHTML = `<b>You${me.called && me.hand.length === 1 ? ' <span class="uno">UNO!</span>' : ""}</b><small>${me.hand.length} cards · ${me.score} pts</small>`; pl.appendChild(you); }
+    const top = S.discard[S.discard.length - 1];
+    $("#discard").replaceChildren(top ? cardEl(top) : "");
+    $("#colorDot").style.background = CHEX[S.color]; $("#colorDot").title = CNAME[S.color];
+    $("#dirArrow").textContent = S.dir === 1 ? "⟳" : "⟲";
+    const myTurn = S.turnHuman && waiting;
+    const hand = $("#hand"); hand.innerHTML = "";
+    sortHand(me.hand).forEach(c => {
+      const ok = myTurn && legal(c, top, S.color) && (!S.drawn || S.drawn === c);
+      const e = cardEl(c, ok ? "ok" : ""); e.addEventListener("click", () => act({ type: "play", card: c })); hand.appendChild(e);
+    });
+    const canPlay = myTurn && me.hand.some(c => legal(c, top, S.color));
+    $("#drawPile").classList.toggle("can", !!(myTurn && !canPlay && !S.drawn));
+    $("#drawBtn").disabled = !(myTurn && !canPlay && !S.drawn);
+    $("#passBtn").classList.toggle("hidden", !(myTurn && S.drawn));
+    $("#unoBtn").textContent = S.players.some((p, i) => i && p.hand.length === 1 && !p.called) ? "Catch UNO!" : "UNO!";
+  }
+  function act(a) { if (waiting) { const w = waiting; waiting = null; w(a); } }
+  function ask() { return new Promise(r => { waiting = r; render(); }); }
+
+  function showOverlay(html) { $("#overlayBox").innerHTML = html; $("#overlay").classList.remove("hidden"); }
+  const hideOverlay = () => $("#overlay").classList.add("hidden");
+  function chooseColor() {
+    return new Promise(r => {
+      showOverlay(`<h2>Choose a colour</h2><div class="colorpick">${COLORS.map(c => `<button type="button" class="c${c}" data-c="${c}">${CNAME[c]}</button>`).join("")}</div>`);
+      $("#overlayBox").querySelectorAll("[data-c]").forEach(b => b.addEventListener("click", () => { hideOverlay(); r(b.dataset.c); }));
+    });
+  }
+
+  function bestColor(hand) {
+    const cnt = { r: 0, y: 0, g: 0, b: 0 }; hand.forEach(c => { if (c.c !== "w") cnt[c.c]++; });
+    const m = Math.max(...COLORS.map(c => cnt[c])); if (m === 0) return COLORS[Math.floor(Math.random() * 4)];
+    return shuffle(COLORS.filter(c => cnt[c] === m))[0];
+  }
+  function robotPick(p, plays) {
+    const diff = diffNow();
+    if (diff === "easy") return plays[Math.floor(Math.random() * plays.length)];
+    const threat = S.players[nxt(S.cur)].hand.length <= 2;
+    const nonWild = plays.filter(c => c.c !== "w"), wild = plays.filter(c => c.c === "w");
+    if (diff === "normal") { const pool = nonWild.length ? nonWild : wild; return pool[Math.floor(Math.random() * pool.length)]; }
+    const actions = nonWild.filter(c => /[SRD]/.test(c.v));
+    if (threat) { const hit = actions.length ? actions : wild.filter(c => c.v === "F"); if (hit.length) return hit[0]; }
+    if (nonWild.length) {
+      const cnt = {}; p.hand.forEach(c => cnt[c.c] = (cnt[c.c] || 0) + 1);
+      return nonWild.slice().sort((a, b) => (points(b) + (cnt[b.c] || 0) * 3) - (points(a) + (cnt[a.c] || 0) * 3))[0];
+    }
+    return wild.slice().sort(a => a.v === "W" ? -1 : 1)[0];
+  }
+
+  async function playCard(i, card, color) {
+    const p = S.players[i], top = S.discard[S.discard.length - 1];
+    if (!legal(card, top, S.color)) errors.push(`illegal play ${cardLabel(card)} on ${cardLabel(top)} (${S.color}) by ${p.name}`);
+    const idx = p.hand.indexOf(card); if (idx < 0) { errors.push("card not in hand"); return; }
+    const from = i === 0 && !TEST ? rect([...$("#hand").children][idx] || $("#hand")) : (TEST ? null : pRect(i));
+    await fly(card, from, TEST ? null : centerRect(), 380);
+    p.hand.splice(idx, 1); S.discard.push(card); S.drawn = null;
+    S.color = card.c === "w" ? color : card.c;
+    let skip = false, msg = `${p.name} played ${cardLabel(card)}${card.c === "w" ? " → " + CNAME[color] : ""}.`;
+    if (card.v === "S") { skip = true; msg += ` ${S.players[nxt(i)].name} is skipped.`; }
+    else if (card.v === "R") { S.dir *= -1; if (S.players.length === 2) skip = true; msg += " Direction reversed."; }
+    else if (card.v === "D" || card.v === "F") {
+      const v = S.players[nxt(i)], k = card.v === "D" ? 2 : 4; giveCards(v, k); skip = true; msg += ` ${v.name} draws ${k}.`;
+    }
+    S.cur = nxt(i, skip ? 2 : 1);
+    say(msg); render(); checkIntegrity("play");
+  }
+
+  async function doDraw(i) {
+    const p = S.players[i];
+    await fly(null, TEST ? null : drawRect(), TEST ? null : (i === 0 ? rect($("#hand")) : pRect(i)), 320);
+    const c = drawFromDeck(); if (!c) { say(`${p.name} cannot draw — deck is empty.`); return null; }
+    p.hand.push(c); if (p.hand.length > 2) p.called = false;
+    render(); checkIntegrity("draw"); return c;
+  }
+
+  async function unoWindow(i) {
+    const p = S.players[i];
+    if (p.hand.length !== 1 || p.called) return;
+    if (!(p.human && !TEST)) {
+      const miss = { easy: .35, normal: .2, hard: .06 }[diffNow()];
+      if (Math.random() > miss) { p.called = true; say(`${p.name} says UNO!`); render(); return; }
+    }
+    S.vuln = i; render();
+    await sleep(p.human && !TEST ? 2200 : 1900);
+    if (S.vuln === i && !p.called && p.hand.length === 1) {
+      const watchers = S.players.filter((q, k) => k !== i && (TEST || !q.human));
+      const prob = { easy: .4, normal: .7, hard: 1 }[diffNow()];
+      if ((i === 0 || TEST) && watchers.length && Math.random() < prob) {
+        giveCards(p, 2); say(`${watchers[0].name} caught ${p.name} forgetting UNO! +2 cards.`); S.stats.caughtBy++; checkIntegrity("robot catch");
+      }
+    }
+    S.vuln = -1; render();
+  }
+  function pressUno() {
+    if (!S || S.over || TEST) return;
+    const me = S.players[0];
+    const t = S.players.findIndex((p, i) => i && p.hand.length === 1 && !p.called && S.vuln === i);
+    if (t > 0) { const p = S.players[t]; giveCards(p, 2); p.called = true; S.vuln = -1; say(`You caught ${p.name}! +2 cards for them.`); S.stats.caught++; render(); checkIntegrity("catch"); }
+    else if (me.hand.length <= 2 && !me.called) { me.called = true; say("You shouted UNO!"); render(); }
+    else say("Nobody to catch right now.");
+  }
+
+  async function takeTurn(mytoken) {
+    const i = S.cur, p = S.players[i], isHuman = i === 0 && !TEST;
+    S.turnHuman = isHuman; S.drawn = null; render();
+    let top = S.discard[S.discard.length - 1];
+    if (!isHuman) {
+      say(`${p.name} is thinking…`); await sleep(850); if (mytoken !== token) return;
+      const diff = diffNow();
+      let plays = p.hand.filter(c => legal(c, top, S.color));
+      if (diff === "easy" && plays.length && Math.random() < .15) plays = [];
+      if (!plays.length) {
+        const c = await doDraw(i); if (mytoken !== token) return;
+        if (c && legal(c, top, S.color) && !(diff === "easy" && Math.random() < .3)) { plays = [c]; say(`${p.name} drew and plays it.`); await sleep(500); }
+        else { say(`${p.name} draws a card and passes.`); S.cur = nxt(i); await sleep(400); return; }
+      }
+      const card = robotPick(p, plays), color = card.c === "w" ? bestColor(p.hand.filter(c => c !== card)) : null;
+      await playCard(i, card, color);
+    } else {
+      say("Your turn — play a card or draw.");
+      for (;;) {
+        const a = await ask(); if (mytoken !== token) return;
+        top = S.discard[S.discard.length - 1];
+        if (a.type === "play") {
+          if (!legal(a.card, top, S.color) || (S.drawn && S.drawn !== a.card)) { say("That card cannot be played."); continue; }
+          let color = null; if (a.card.c === "w") { S.turnHuman = false; render(); color = await chooseColor(); if (mytoken !== token) return; }
+          S.turnHuman = false; await playCard(0, a.card, color); break;
+        }
+        if (a.type === "draw") {
+          if (S.drawn || p.hand.some(c => legal(c, top, S.color))) { say("You can only draw when you have no playable card."); continue; }
+          S.turnHuman = false; const c = await doDraw(0); if (mytoken !== token) return;
+          if (c && legal(c, S.discard[S.discard.length - 1], S.color)) { S.drawn = c; S.turnHuman = true; say("You drew a playable card — play it or keep it."); continue; }
+          say("No playable card — turn passes."); S.cur = nxt(0); await sleep(600); break;
+        }
+        if (a.type === "pass" && S.drawn) { S.drawn = null; S.cur = nxt(0); S.turnHuman = false; say("You kept the card."); break; }
+      }
+    }
+    S.turnHuman = false; S.drawn = null;
+    if (p.hand.length === 0) return;
+    await unoWindow(i);
+  }
+
+  async function runRound() {
+    const mytoken = token;
+    while (!S.over) {
+      await takeTurn(mytoken); if (mytoken !== token) return;
+      const w = S.players.find(p => p.hand.length === 0);
+      if (w) { await endRound(w); return; }
+      if (++S.turns > 3000) { errors.push("turn limit"); S.over = true; finish(null); return; }
+    }
+  }
+
+  function startRound() {
+    const n = opt.n + 1, prev = S ? S.players : null;
+    S = { players: [], deck: makeDeck(), discard: [], dir: 1, cur: (S ? S.round : 0) % n, color: "r", turns: 0, over: false, vuln: -1, round: (S ? S.round : 0) + 1, stats: S ? S.stats : { caught: 0, caughtBy: 0 }, turnHuman: false, drawn: null };
+    for (let i = 0; i < n; i++) S.players.push({ name: NAMES[i], human: i === 0, hand: [], called: false, score: prev ? prev[i].score : 0 });
+    for (let k = 0; k < 7; k++) S.players.forEach(p => p.hand.push(S.deck.pop()));
+    let first = S.deck.pop(); while (first.v === "F") { S.deck.unshift(first); first = S.deck.pop(); }
+    S.discard.push(first); S.color = first.c === "w" ? COLORS[Math.floor(Math.random() * 4)] : first.c;
+    const sp = S.players[S.cur]; let note = "";
+    if (first.v === "S") { S.cur = nxt(S.cur); note = ` ${sp.name} is skipped.`; }
+    else if (first.v === "R") { S.dir = -1; if (n === 2) S.cur = nxt(S.cur); note = " Direction reversed."; }
+    else if (first.v === "D") { giveCards(sp, 2); S.cur = nxt(S.cur); note = ` ${sp.name} draws 2.`; }
+    checkIntegrity("deal"); return note;
+  }
+  async function dealAnim() {
+    if (TEST) return;
+    const full = S.players.map(p => p.hand); S.players.forEach(p => p.hand = []);
+    render();
+    for (let k = 0; k < 7; k++) for (let i = 0; i < S.players.length; i++) {
+      await fly(null, drawRect(), i === 0 ? rect($("#hand")) : pRect(i), 220);
+      S.players[i].hand.push(full[i][k]); render(); await sleep(40);
+    }
+    S.players.forEach((p, i) => p.hand = full[i]); render();
+  }
+
+  async function newRound() {
+    const mytoken = token; hideOverlay();
+    const note = startRound();
+    $("#title").classList.add("hidden"); $("#game").classList.remove("hidden");
+    say(`Round ${S.round} — dealing…`); render();
+    await dealAnim(); if (mytoken !== token) return;
+    say(`Round ${S.round}.${note}`); render();
+    runRound();
+  }
+
+  async function endRound(w) {
+    S.over = true; render();
+    const pts = S.players.reduce((a, p) => a + p.hand.reduce((b, c) => b + points(c), 0), 0);
+    w.score += pts; if (w.human && !TEST) saved.rounds++;
+    const matchWin = w.score >= TARGET;
+    if (TEST) { if (matchWin) finish(w); else newRound(); return; }
+    if (matchWin) { saved.matches++; if (w.human) saved.wins++; saved.best = Math.max(saved.best, w.score); }
+    save();
+    const rows = S.players.map(p => `<tr><td>${p.name}${p === w ? " 🏆" : ""}</td><td>${p.hand.length} cards left</td><td>${p.score}</td></tr>`).join("");
+    say(`${w.name} went out and scores ${pts}!`);
+    showOverlay(`<h2>${matchWin ? (w.human ? "🎉 You win the match!" : w.name + " wins the match") : w.human ? "You win the round!" : w.name + " wins the round"}</h2><p>+${pts} points</p><table><tr><th>Player</th><th>Hand</th><th>Score</th></tr>${rows}</table><p>First to ${TARGET} wins.</p><button id="nextBtn" type="button">${matchWin ? "Back to title" : "Next round"}</button>`);
+    $("#nextBtn").addEventListener("click", () => { if (matchWin) toTitle(); else newRound(); });
+  }
+  function finish(w) { window.__unoResult = { winner: w ? w.name : null, scores: S.players.map(p => p.score), rounds: S.round, errors, caught: S.stats.caught, caughtBy: S.stats.caughtBy }; }
+
+  function toTitle() { token++; waiting = null; hideOverlay(); S = null; $("#game").classList.add("hidden"); $("#title").classList.remove("hidden"); showStats(); }
+  function showStats() { $("#stats").textContent = `Matches won: ${saved.wins} of ${saved.matches} · Rounds won: ${saved.rounds} · Best score: ${saved.best}`; }
+  function startMatch() { token++; waiting = null; S = null; errors = []; newRound(); }
+
+  function bindOpts(id, key, num) { $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; $(id).querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); opt[key] = num ? +b.dataset.v : b.dataset.v; }); }
+  bindOpts("#optN", "n", true); bindOpts("#optD", "diff"); bindOpts("#optS", "speed", true);
+  $("#startBtn").addEventListener("click", startMatch);
+  $("#drawPile").addEventListener("click", () => act({ type: "draw" })); $("#drawBtn").addEventListener("click", () => act({ type: "draw" }));
+  $("#passBtn").addEventListener("click", () => act({ type: "pass" })); $("#unoBtn").addEventListener("click", pressUno);
+  $("#quitBtn").addEventListener("click", toTitle);
+  document.addEventListener("keydown", e => { if (!S) return; if (e.key === "u" || e.key === "U") pressUno(); });
+  showStats();
+  if (TEST) { opt.n = TEST.n; opt.diff = TEST.diff; startMatch(); }
+})();
+</script><script src="../ads.js"></script></body></html>
