@@ -183,6 +183,7 @@ Keep a list of my games here.
 - Crowd Runner (`crowd-runner/`, pseudo-3D stickman crowd run: pick gates (+5, x2, -3, /2), dodge saws and spikes, win the end fight vs a bigger crowd or boss; 30 levels, coins, skin shop)
 - Sprint 100 (`sprint-100/`, track and field: 100 m sprint, long jump, hurdles, javelin; 2 players on one keyboard or vs robots Easy/Normal/Hard, medals, points, saved personal bests)
 - Color Switch (`color-switch/`, bounce a colour-changing ball up through rotating rings, squares, bars and crosses, pass only matching colours; stars, colour orbs, ball skins)
+- Penalty Kicks (`penalty-kicks/`, penalty shoot-out vs a diving keeper (Easy/Normal/Hard) or local 2 Player where a friend picks the dive; 5 kicks each then sudden death, custom flag and kit)
 
 ## ads
 
