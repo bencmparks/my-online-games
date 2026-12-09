@@ -39,7 +39,7 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 const $=i=>document.getElementById(i),c=$("c"),W=800,H5=500;
 const LK="cliffFlipsStage",BK="cliffFlipsBest2",G=900,TAU=Math.PI*2,HIP=37,CONTACT=37;
 const THEMES=["Cliff","House","Island","Tower","Bridge"],SQ=[10,25,50,25,10];
-const PAL={Cliff:{sky:["#38bdf8","#bae6fd","#fde68a"],sea:0x1fb6d8,fog:0xd6f0fb,rock:0x8b6a43,top:0x4ade80},House:{sky:["#60a5fa","#dbeafe","#fef3c7"],sea:0x2aa6dd,fog:0xe0eefc,rock:0xb45309,top:0x991b1b},Island:{sky:["#0ea5e9","#a5f3fc","#fde68a"],sea:0x22c7c0,fog:0xdaf6f3,rock:0xd9b779,top:0x86efac},Tower:{sky:["#fb923c","#fde68a","#fef3c7"],sea:0x2f7fd0,fog:0xfde7c0,rock:0x94a3b8,top:0xcbd5e1},Bridge:{sky:["#a78bfa","#fbcfe8","#fde68a"],sea:0x4a86e0,fog:0xf4d9ec,rock:0x78716c,top:0xa8a29e}};
+const PAL={Cliff:{sky:["#5bb8f0","#bae6fd","#fde68a"],sea:0x1fb6d8,fog:0xd6f0fb,rock:0x8b6a43,top:0x4ade80},House:{sky:["#60a5fa","#dbeafe","#fef3c7"],sea:0x2aa6dd,fog:0xe0eefc,rock:0xb45309,top:0x991b1b},Island:{sky:["#0ea5e9","#a5f3fc","#fde68a"],sea:0x22c7c0,fog:0xdaf6f3,rock:0xd9b779,top:0x86efac},Tower:{sky:["#fb923c","#fde68a","#fef3c7"],sea:0x2f7fd0,fog:0xfde7c0,rock:0x94a3b8,top:0xcbd5e1},Bridge:{sky:["#a78bfa","#fbcfe8","#fde68a"],sea:0x4a86e0,fog:0xf4d9ec,rock:0x78716c,top:0xa8a29e}};
 let stage=Math.max(1,parseInt(localStorage.getItem(LK))||1),best=parseInt(localStorage.getItem(BK))||0,total=0;
 let dirn=-1,held=false,st="ready",T=0,P,L,part=[],resT=0,ok=false,got=0,hit=-1,slow=1,flipsNow=0;
 let tk=0,runPh=0,ct=0,flail=0,crashed=false,shake=0,rings=[],bub=[],bannerT=0;
@@ -58,27 +58,27 @@ const hemi=new THREE.HemisphereLight(0xffffff,0x6b8aa0,.75),sun=new THREE.Direct
 sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
 Object.assign(sun.shadow.camera,{left:-450,right:450,top:450,bottom:-450,near:10,far:1600});sun.shadow.bias=-.0008;
 scene.add(hemi,sun,sun.target);
-const MAT={skin:new THREE.MeshLambertMaterial({color:0xf1c27d}),shirt:new THREE.MeshLambertMaterial({color:0xef4444}),shorts:new THREE.MeshLambertMaterial({color:0x2563eb}),dark:new THREE.MeshLambertMaterial({color:0x1d4ed8}),hair:new THREE.MeshLambertMaterial({color:0x3b2210}),shoe:new THREE.MeshLambertMaterial({color:0x222222}),eye:new THREE.MeshBasicMaterial({color:0x111111})};
+const MAT={skin:new THREE.MeshLambertMaterial({color:0xf1c27d}),shirt:new THREE.MeshLambertMaterial({color:0xef4444}),shorts:new THREE.MeshLambertMaterial({color:0x22c55e}),dark:new THREE.MeshLambertMaterial({color:0x16a34a}),hair:new THREE.MeshLambertMaterial({color:0x3b2210}),shoe:new THREE.MeshLambertMaterial({color:0x222222}),eye:new THREE.MeshBasicMaterial({color:0x111111})};
 const mesh=(geo,mat,x,y,z,cast)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x||0,y||0,z||0);m.castShadow=!!cast;return m};
-const cap=(r,len,mat)=>mesh(new THREE.CapsuleGeometry(r,len,4,10),mat,0,0,0,true);
+const cap=(r,len,mat)=>mesh(new THREE.CapsuleGeometry(r,len,1,5),mat,0,0,0,true);
 const grp=(parent,x,y,z)=>{const g=new THREE.Group();g.position.set(x||0,y||0,z||0);parent.add(g);return g};
 // stick figure: hip at the root origin, limbs are pivoted groups rotated about z
 const FG=(()=>{
   const root=new THREE.Group(),body=grp(root),yaw=grp(body);yaw.rotation.y=-.4;
-  const pel=mesh(new THREE.SphereGeometry(7,14,10),MAT.shorts,0,0,0,true);pel.scale.set(1,.75,1.1);yaw.add(pel);
+  const pel=mesh(new THREE.SphereGeometry(7,7,5),MAT.shorts,0,0,0,true);pel.scale.set(1,.75,1.1);yaw.add(pel);
   const tor=grp(yaw);const tm=cap(5.5,14,MAT.shirt);tm.position.y=11;tor.add(tm);
-  const hd=grp(tor,0,36);hd.scale.setScalar(1.45);hd.add(mesh(new THREE.SphereGeometry(8,16,12),MAT.skin,0,0,0,true));
-  const hair=mesh(new THREE.SphereGeometry(8.5,16,10,0,TAU,0,Math.PI*.55),MAT.hair,-.8,.8,0,true);hd.add(hair);
+  const hd=grp(tor,0,36);hd.scale.setScalar(1.45);hd.add(mesh(new THREE.SphereGeometry(8,7,5),MAT.skin,0,0,0,true));
+  const hair=mesh(new THREE.SphereGeometry(8.5,7,4,0,TAU,0,Math.PI*.55),MAT.hair,-.8,.8,0,true);hd.add(hair);
   hd.add(mesh(new THREE.SphereGeometry(1.2,8,6),MAT.eye,6.2,1.2,3.2),mesh(new THREE.SphereGeometry(1.2,8,6),MAT.eye,6.2,1.2,-3.2));
   const legs=[],arms=[];
   for(const z of [4,-4]){
-    const th=grp(yaw,0,0,z);th.add(mesh(new THREE.CapsuleGeometry(4,9,4,8),z>0?MAT.shorts:MAT.dark,0,-8.5,0,true));
-    const sh=grp(th,0,-17);sh.add(mesh(new THREE.CapsuleGeometry(3.4,10.4,4,8),z>0?MAT.shorts:MAT.dark,0,-8.6,0,true));
+    const th=grp(yaw,0,0,z);th.add(mesh(new THREE.CapsuleGeometry(4,9,1,5),z>0?MAT.shorts:MAT.dark,0,-8.5,0,true));
+    const sh=grp(th,0,-17);sh.add(mesh(new THREE.CapsuleGeometry(3.4,10.4,1,5),z>0?MAT.shorts:MAT.dark,0,-8.6,0,true));
     sh.add(mesh(new THREE.BoxGeometry(9,3.6,5.5),MAT.shoe,2.6,-18.6,0,true));legs.push({th,sh});
   }
   for(const z of [8.5,-8.5]){
-    const up=grp(tor,0,21,z);up.add(mesh(new THREE.CapsuleGeometry(3,6,4,8),MAT.skin,0,-6,0,true));
-    const fo=grp(up,0,-12);fo.add(mesh(new THREE.CapsuleGeometry(2.6,6.4,4,8),MAT.skin,0,-6,0,true));fo.add(mesh(new THREE.SphereGeometry(3,8,6),MAT.skin,0,-13,0,true));arms.push({up,fo});
+    const up=grp(tor,0,21,z);up.add(mesh(new THREE.CapsuleGeometry(3,6,1,5),MAT.skin,0,-6,0,true));
+    const fo=grp(up,0,-12);fo.add(mesh(new THREE.CapsuleGeometry(2.6,6.4,1,5),MAT.skin,0,-6,0,true));fo.add(mesh(new THREE.SphereGeometry(3,5,4),MAT.skin,0,-13,0,true));arms.push({up,fo});
   }
   scene.add(root);return{root,body,yaw,tor,hd,legs,arms};
 })();
@@ -120,7 +120,7 @@ function buildScene(){
   scene.fog=new THREE.Fog(pal.fog,900,3200);
   sun.position.set(-150,520,380);sun.target.position.set(150,Y0/2,0);
   // solid ground
-  const GR={Cliff:0x6fcf5a,House:0x7ccf6a,Island:0xf0d9a0,Tower:0xaab4bf,Bridge:0x93c56e};
+  const GR={Cliff:0x32cd32,House:0x4cc43c,Island:0xf0d9a0,Tower:0xaab4bf,Bridge:0x6cc04a};
   const gm=new THREE.Mesh(new THREE.PlaneGeometry(4200,2400).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial({color:GR[L.theme]}));gm.position.set(900,Y0,-300);gm.receiveShadow=true;scn.add(gm);
   for(let i=0;i<14;i++){const tr=new THREE.Group(),x=L.base+L.zw/2+120+i*60+(i%3)*20,z=-160-(i*53)%300*(i%2?1:-.6);tr.add(mesh(new THREE.CylinderGeometry(4,5,26,6),new THREE.MeshLambertMaterial({color:0x7c4a1d}),0,13,0,true),mesh(new THREE.ConeGeometry(18,46,7),new THREE.MeshLambertMaterial({color:i%2?0x2f9e44:0x38b653}),0,48,0,true));tr.position.set(x,Y0,z);scn.add(tr)}
   // take-off structure (top surface at y=0, edge at x=0)
@@ -171,8 +171,10 @@ function buildScene(){
   for(let i=0;i<8;i++){const cg=new THREE.Group();for(let k=0;k<4;k++){const s=new THREE.Mesh(new THREE.SphereGeometry(26+k%2*10,12,8),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.92,fog:false}));s.scale.set(1.6,.7,1);s.position.set(k*34-50,k%2*8,0);cg.add(s)}
     cg.position.set(-600+i*330,160+(i*53)%160,-700-(i%3)*120);cg.userData.sp=6+i%3*3;scn.add(cg);clouds.push(cg)}
   const sunM=new THREE.Mesh(new THREE.SphereGeometry(60,20,14),new THREE.MeshBasicMaterial({color:0xfff7ae,fog:false}));sunM.position.set(1100,Y0+470,-1700);scn.add(sunM);
+  scn.traverse(m=>{if(m.material&&m.material.isMeshLambertMaterial){m.material.flatShading=true;m.material.needsUpdate=true}});
   blob=new THREE.Mesh(new THREE.CircleGeometry(1,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x001830,transparent:true,opacity:.3,depthWrite:false}));scn.add(blob);
 }
+for(const k in MAT){MAT[k].flatShading=true;MAT[k].needsUpdate=true}
 for(let i=0;i<4;i++){const m=new THREE.Mesh(new THREE.RingGeometry(.92,1,48).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,side:THREE.DoubleSide}));m.visible=false;scene.add(m);ringMeshes.push(m)}
 for(let i=0;i<70;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(2.4,6,5),pm.clone());m.visible=false;scene.add(m);partMeshes.push(m)}
 // ---------- game logic ----------
