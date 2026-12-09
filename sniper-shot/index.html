@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sniper Shot | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 52rem); padding: 1.5rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .6rem 0; color: #fef08a; }
+    canvas { display: block; width: min(100%, 50rem); height: auto; margin: 1rem auto; border: .2rem solid #86efac; border-radius: .6rem; background: #052e16; touch-action: none; user-select: none; cursor: pointer; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; } #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🎯 Sniper Shot</h1><p>Take out the marked targets. Don't hit civilians!</p>
+  <canvas id="game" width="800" height="560" aria-label="Sniper Shot game"></canvas>
+  <button id="sound" type="button">🔊 Sound: on</button> <button id="menu" type="button">Missions</button>
+  <p id="status" aria-live="polite">Move the mouse to aim, click to shoot, hold Shift to steady.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), statusEl = document.querySelector("#status");
+  const W = 1200, H = 560, CW = 800, CH = 560, SCX = 400, SCY = 280, SR = 255, Z = 4, DELAY = 0.25, GY0 = 300, GY1 = 540;
+  const NAMES = ["Quiet Street", "Market Day", "Rooftop Run", "Desert Stop", "Midnight Square", "Harbor Walk", "Bazaar Rush", "Sunset Plaza", "Snow Village", "Night Bridge", "Old Town", "Dusty Crossroads", "Festival", "Frozen Pier", "Moonlit Park", "Grand Market", "Canyon Camp", "Winter Fair", "Neon Boulevard", "The Final Shot"];
+  const THEMES = [
+    { sky: ["#7dd3fc", "#e0f2fe"], far: "#86efac", ground: ["#d6c9a0", "#b8a878"], bld: ["#f87171", "#fbbf24", "#a78bfa", "#60a5fa", "#fb923c"], sun: "#fde047", night: false },
+    { sky: ["#fdba74", "#fef3c7"], far: "#fcd34d", ground: ["#f3d9a0", "#d9b26b"], bld: ["#d97706", "#b45309", "#f59e0b", "#c2410c", "#fbbf24"], sun: "#fff7ed", night: false },
+    { sky: ["#fb7185", "#fde68a"], far: "#a78bfa", ground: ["#9ca3af", "#6b7280"], bld: ["#7c3aed", "#db2777", "#2563eb", "#0d9488", "#ea580c"], sun: "#fef08a", night: false },
+    { sky: ["#bae6fd", "#f8fafc"], far: "#e2e8f0", ground: ["#f1f5f9", "#cbd5e1"], bld: ["#94a3b8", "#fca5a5", "#93c5fd", "#fcd34d", "#a5b4fc"], sun: "#ffffff", night: false },
+    { sky: ["#1e1b4b", "#4338ca"], far: "#312e81", ground: ["#475569", "#334155"], bld: ["#1e293b", "#334155", "#3730a3", "#581c87", "#0f172a"], sun: "#fef9c3", night: true }
+  ];
+  const store = typeof GameProfiles !== "undefined" ? GameProfiles : { getGame: (n, d) => d, saveGame() {} };
+  const save = Object.assign({ stars: [], best: [], sound: true }, store.getGame("sniper-shot", {}));
+  if (!Array.isArray(save.stars)) save.stars = []; if (!Array.isArray(save.best)) save.best = [];
+  const persist = () => store.saveGame("sniper-shot", save);
+
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function missionDef(i) {
+    const targets = Math.min(6, 1 + Math.floor(i / 3)), civs = Math.min(22, 4 + i);
+    return { i, name: NAMES[i], targets, civs, bullets: targets + 3 - Math.floor(i / 7), wind: i < 3 ? 0 : Math.min(5, 1 + i * 0.25), moverChance: i < 2 ? 0 : Math.min(0.9, 0.1 * i), speed: 8 + i * 2, time: i >= 10 ? 120 - (i - 10) * 4 : 0, theme: i % 5 };
+  }
+
+  let state = "title", t = 0, mission = null, people = [], shots = [], floaters = [], scenery = null, buttons = [];
+  let ax = W / 2, ay = 380, kick = 0, cd = 0, bullets = 0, shotsUsed = 0, headshots = 0, score = 0, timeLeft = 0, wind = 0, breath = 1, gasp = 0, steady = false, steadyPtr = null, touchPtr = null;
+  let endTimer = 0, endWin = false, endMsg = "", result = null, shiftHeld = false;
+
+  let audio = null;
+  const sfx = (kind) => {
+    if (!save.sound) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const a = audio, n = a.currentTime, g = a.createGain(); g.connect(a.destination);
+      if (kind === "shot") { const b = a.createBuffer(1, a.sampleRate * 0.35, a.sampleRate), d = b.getChannelData(0); for (let k = 0; k < d.length; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / d.length, 3); const s = a.createBufferSource(); s.buffer = b; g.gain.value = 0.35; s.connect(g); s.start(n); return; }
+      const o = a.createOscillator(); o.connect(g);
+      const f = { hit: [520, 780, 0.15], head: [660, 1320, 0.3], bad: [220, 90, 0.4], win: [440, 880, 0.5], click: [500, 500, 0.05], miss: [300, 200, 0.12] }[kind] || [400, 400, 0.1];
+      o.type = kind === "bad" ? "sawtooth" : "square"; o.frequency.setValueAtTime(f[0], n); o.frequency.exponentialRampToValueAtTime(f[1], n + f[2]); g.gain.setValueAtTime(0.12, n); g.gain.exponentialRampToValueAtTime(0.001, n + f[2]); o.start(n); o.stop(n + f[2]);
+    } catch (e) { /* audio unavailable */ }
+  };
+  const soundBtn = document.querySelector("#sound");
+  const syncSound = () => { soundBtn.textContent = save.sound ? "🔊 Sound: on" : "🔇 Sound: off"; };
+  soundBtn.onclick = () => { save.sound = !save.sound; persist(); syncSound(); sfx("click"); };
+  document.querySelector("#menu").onclick = () => { state = "select"; };
+  syncSound();
+
+  function unlocked(i) { return i === 0 || (save.stars[i - 1] || 0) > 0; }
+
+  function startMission(i) {
+    mission = missionDef(i); state = "brief"; people = []; shots = []; floaters = [];
+    const r = rng(1000 + i * 77), th = THEMES[mission.theme];
+    scenery = { th, bld: [], props: [] };
+    for (let x = -50; x < W + 50; x += 60 + r() * 60) { const w = 70 + r() * 90, h = 60 + r() * 150; scenery.bld.push({ x, w, h, c: th.bld[Math.floor(r() * 5)] }); }
+    for (let k = 0; k < 14; k++) scenery.props.push({ x: r() * W, y: GY0 - 2 + r() * 14, k: Math.floor(r() * 3) });
+    const place = (isTarget) => {
+      for (let tries = 0; tries < 80; tries++) {
+        const y = GY0 + 20 + r() * (GY1 - GY0 - 20), x = 70 + r() * (W - 140);
+        if (people.every(p => Math.abs(p.x - x) > 30 || Math.abs(p.y - y) > 34)) {
+          const moves = r() < mission.moverChance, dir = r() < 0.5 ? -1 : 1;
+          people.push({ x, y, h: 34 + (y - GY0) / (GY1 - GY0) * 26, vx: moves ? dir * (mission.speed * (0.6 + r() * 0.8)) : 0, target: isTarget, alive: true, down: 0, col: isTarget ? "#dc2626" : ["#2563eb", "#16a34a", "#f59e0b", "#9333ea", "#0891b2", "#ec4899", "#65a30d"][Math.floor(r() * 7)], hair: ["#3b2314", "#111827", "#f59e0b", "#9a3412", "#e5e7eb"][Math.floor(r() * 5)], hat: !isTarget && r() < 0.35, skin: ["#fcd9b6", "#e0ac69", "#8d5524", "#f1c27d"][Math.floor(r() * 4)], ph: r() * 6 });
+          return;
+        }
+      }
+    };
+    for (let k = 0; k < mission.targets; k++) place(true);
+    for (let k = 0; k < mission.civs; k++) place(false);
+    wind = mission.wind ? (r() < 0.5 ? -1 : 1) * mission.wind : 0;
+    bullets = mission.bullets; shotsUsed = 0; headshots = 0; score = 0; timeLeft = mission.time; cd = 0.3; breath = 1; gasp = 0; kick = 0;
+    const tg = people.find(p => p.target); ax = tg ? tg.x : W / 2; ay = 400; endTimer = 0; result = null;
+    statusEl.textContent = "Mission " + (i + 1) + ": " + mission.name;
+  }
+  function begin() { if (state === "brief") state = "play"; }
+
+  const swayAmp = () => (gasp > 0 ? 2.2 : steady ? 0.12 : 1) * 7;
+  function sway() { const a = swayAmp(); return { x: (Math.sin(t * 1.3) + 0.5 * Math.sin(t * 2.9 + 1)) * a, y: (Math.cos(t * 1.1 + 2) + 0.5 * Math.sin(t * 2.3)) * a * 0.8 }; }
+  function predict(p, dt) {
+    let x = p.x, v = p.vx, tt = dt;
+    while (tt > 0 && v) { const lim = v > 0 ? W - 40 - x : x - 40, d = Math.abs(v) * tt; if (d <= lim) { x += v * tt; break; } const t1 = lim / Math.abs(v); x += v * t1; v = -v; tt -= t1; }
+    return x;
+  }
+  const headOf = (p, x) => ({ x: x === undefined ? p.x : x, y: p.y - p.h * 0.82, r: p.h * 0.15 + 1 });
+
+  function fire() {
+    if (state !== "play" || cd > 0 || bullets <= 0 || endTimer > 0) return;
+    const s = sway(); bullets--; shotsUsed++; cd = 0.8; kick = 1; sfx("shot");
+    shots.push({ t: DELAY, x: ax + s.x + wind * 3, y: ay + s.y });
+  }
+  function resolveShot(s) {
+    const order = people.filter(p => p.alive).sort((a, b) => b.y - a.y);
+    for (const p of order) {
+      const h = headOf(p), dx = s.x - h.x, dy = s.y - h.y;
+      if (dx * dx + dy * dy <= h.r * h.r) return hit(p, true);
+    }
+    for (const p of order) if (Math.abs(s.x - p.x) <= p.h * 0.22 && s.y >= p.y - p.h * 0.7 && s.y <= p.y) return hit(p, false);
+    floaters.push({ x: s.x, y: s.y - 6, t: 0.8, txt: "miss", col: "#e5e7eb" }); sfx("miss");
+  }
+  function hit(p, head) {
+    p.alive = false; p.down = 0.01;
+    if (p.target) {
+      score += head ? 250 : 100; if (head) headshots++;
+      floaters.push({ x: p.x, y: p.y - p.h - 8, t: 1.2, txt: head ? "HEADSHOT +250" : "+100", col: head ? "#fde047" : "#fff" }); sfx(head ? "head" : "hit");
+    } else {
+      floaters.push({ x: p.x, y: p.y - p.h - 8, t: 1.2, txt: "Civilian!", col: "#f87171" }); sfx("bad");
+      finish(false, "You hit a civilian!");
+    }
+  }
+  function finish(win, msg) { if (endTimer > 0) return; endTimer = win ? 1.0 : 0.9; endWin = win; endMsg = msg; }
+  function conclude() {
+    const i = mission.i; let stars = 0;
+    if (endWin) {
+      score += bullets * 50; stars = 1; if (shotsUsed <= mission.targets + 1) stars = 2; if (headshots >= mission.targets) stars = 3;
+      if (stars > (save.stars[i] || 0)) save.stars[i] = stars;
+      if (score > (save.best[i] || 0)) save.best[i] = score;
+      persist(); sfx("win");
+    }
+    result = { win: endWin, msg: endMsg, stars, score, shots: shotsUsed, headshots };
+    state = "result";
+  }
+
+  function step(dt) {
+    t += dt; if (kick > 0) kick = Math.max(0, kick - dt * 3);
+    for (const f of floaters) f.t -= dt; floaters = floaters.filter(f => f.t > 0);
+    for (const p of people) {
+      p.ph += dt * 8;
+      if (p.alive) { p.x += p.vx * dt; if (p.x < 40) { p.x = 40; p.vx = Math.abs(p.vx); } else if (p.x > W - 40) { p.x = W - 40; p.vx = -Math.abs(p.vx); } } else if (p.down > 0) p.down += dt;
+    }
+    if (state !== "play") return;
+    steady = steadyPtr !== null || shiftHeld;
+    if (gasp > 0) { gasp -= dt; if (gasp <= 0) breath = 0.4; }
+    else if (steady) { breath -= dt / 3.5; if (breath <= 0) { breath = 0; gasp = 1.5; } }
+    else breath = Math.min(1, breath + dt * 0.3);
+    if (cd > 0) cd -= dt;
+    for (const s of shots) { s.t -= dt; if (s.t <= 0) { s.done = true; resolveShot(s); } }
+    shots = shots.filter(s => !s.done);
+    if (endTimer > 0) { endTimer -= dt; if (endTimer <= 0) conclude(); return; }
+    if (mission.time) { timeLeft -= dt; if (timeLeft <= 0) { timeLeft = 0; finish(false, "Time ran out!"); return; } }
+    if (!people.some(p => p.target && p.alive)) finish(true, "All targets down!");
+    else if (bullets <= 0 && !shots.length) finish(false, "Out of bullets!");
+  }
+
+  // ---- drawing ----
+  function drawPerson(c, p) {
+    c.save(); c.translate(p.x, p.y);
+    const h = p.h;
+    c.fillStyle = "rgba(0,0,0,.25)"; c.beginPath(); c.ellipse(0, 0, h * 0.28, h * 0.07, 0, 0, 7); c.fill();
+    if (!p.alive) { const k = Math.min(1, p.down * 5); c.rotate(k * Math.PI / 2 * (Math.floor(p.x) % 2 ? 1 : -1)); c.translate(0, -h * 0.1 * k); }
+    const sw = p.alive && p.vx ? Math.sin(p.ph) * h * 0.08 : 0;
+    c.fillStyle = "#1f2937"; c.fillRect(-h * 0.14 + sw, -h * 0.25, h * 0.11, h * 0.25); c.fillRect(h * 0.03 - sw, -h * 0.25, h * 0.11, h * 0.25);
+    c.fillStyle = p.col; c.beginPath(); c.roundRect(-h * 0.2, -h * 0.7, h * 0.4, h * 0.48, h * 0.1); c.fill();
+    c.fillStyle = p.skin; c.fillRect(-h * 0.26, -h * 0.64, h * 0.07, h * 0.28); c.fillRect(h * 0.19, -h * 0.64, h * 0.07, h * 0.28);
+    const hr = h * 0.15 + 1, hy = -h * 0.82;
+    c.fillStyle = p.skin; c.beginPath(); c.arc(0, hy, hr, 0, 7); c.fill();
+    c.fillStyle = p.hair; c.beginPath(); c.arc(0, hy - hr * 0.2, hr, Math.PI, 0); c.fill();
+    if (p.hat) { c.fillStyle = "#92400e"; c.fillRect(-hr * 1.3, hy - hr * 0.5, hr * 2.6, hr * 0.3); c.fillRect(-hr * 0.8, hy - hr * 1.1, hr * 1.6, hr * 0.7); }
+    if (p.target) { c.fillStyle = "#111827"; c.fillRect(-hr, hy - hr * 0.35, hr * 2, hr * 0.5); }
+    c.fillStyle = "#111"; if (p.alive) { c.fillRect(-hr * 0.5, hy, 1.4, 1.6); c.fillRect(hr * 0.25, hy, 1.4, 1.6); } else { c.font = "bold 5px Arial"; c.textAlign = "center"; c.fillText("x x", 0, hy + 2.5); }
+    c.restore();
+    if (!p.alive) { for (let k = 0; k < 3; k++) { const a = t * 4 + k * 2.1; c.fillStyle = "#fde047"; c.font = "8px Arial"; c.textAlign = "center"; c.fillText("★", p.x + Math.cos(a) * 9, p.y - h * 0.9 + Math.sin(a) * 3); } }
+    else if (p.target) {
+      const by = p.y - h - 12 + Math.sin(t * 4) * 2;
+      c.fillStyle = "#dc2626"; c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.beginPath(); c.moveTo(p.x - 5, by - 6); c.lineTo(p.x + 5, by - 6); c.lineTo(p.x, by + 2); c.closePath(); c.fill(); c.stroke();
+    }
+  }
+  function drawWorld(c) {
+    const th = scenery.th;
+    let g = c.createLinearGradient(0, -200, 0, GY0); g.addColorStop(0, th.sky[0]); g.addColorStop(1, th.sky[1]); c.fillStyle = g; c.fillRect(-400, -300, W + 800, GY0 + 300);
+    c.fillStyle = th.sun; c.beginPath(); c.arc(900, 90, 38, 0, 7); c.fill();
+    if (th.night) { c.fillStyle = "#fff"; for (let k = 0; k < 40; k++) c.fillRect((k * 197) % W, (k * 89) % 220, 2, 2); }
+    c.fillStyle = th.far; c.beginPath(); c.moveTo(-400, GY0); for (let x = -400; x <= W + 400; x += 40) c.lineTo(x, GY0 - 50 - Math.sin(x * 0.01) * 25 - Math.sin(x * 0.037) * 15); c.lineTo(W + 400, GY0); c.fill();
+    for (const b of scenery.bld) {
+      c.fillStyle = b.c; c.fillRect(b.x, GY0 - b.h, b.w, b.h); c.fillStyle = "rgba(0,0,0,.18)"; c.fillRect(b.x, GY0 - b.h, b.w, 6);
+      for (let wx = b.x + 8; wx < b.x + b.w - 14; wx += 20) for (let wy = GY0 - b.h + 14; wy < GY0 - 14; wy += 22) { c.fillStyle = th.night && ((wx * 7 + wy) % 3 > 0) ? "#fde68a" : "rgba(255,255,255,.55)"; c.fillRect(wx, wy, 11, 13); }
+    }
+    g = c.createLinearGradient(0, GY0, 0, H); g.addColorStop(0, th.ground[0]); g.addColorStop(1, th.ground[1]); c.fillStyle = g; c.fillRect(-400, GY0, W + 800, H - GY0 + 300);
+    c.fillStyle = "rgba(0,0,0,.08)"; for (let y = GY0 + 40; y < H; y += 50) c.fillRect(-400, y, W + 800, 3);
+    for (const pr of scenery.props) {
+      if (pr.k === 0) { c.fillStyle = "#92400e"; c.fillRect(pr.x - 2, pr.y - 22, 4, 22); c.fillStyle = "#22c55e"; c.beginPath(); c.arc(pr.x, pr.y - 28, 13, 0, 7); c.fill(); }
+      else if (pr.k === 1) { c.fillStyle = "#a16207"; c.fillRect(pr.x - 9, pr.y - 14, 18, 14); c.strokeStyle = "#713f12"; c.lineWidth = 1; c.strokeRect(pr.x - 9, pr.y - 14, 18, 14); }
+      else { c.fillStyle = "#64748b"; c.fillRect(pr.x - 1, pr.y - 26, 2, 26); c.fillStyle = "#fde047"; c.beginPath(); c.arc(pr.x, pr.y - 28, 4, 0, 7); c.fill(); }
+    }
+    for (const p of [...people].sort((a, b) => a.y - b.y)) drawPerson(c, p);
+    for (const f of floaters) { c.globalAlpha = Math.min(1, f.t * 2); c.fillStyle = f.col; c.strokeStyle = "#000"; c.lineWidth = 2; c.font = "bold 9px Arial"; c.textAlign = "center"; const y = f.y - (1.2 - f.t) * 10; c.strokeText(f.txt, f.x, y); c.fillText(f.txt, f.x, y); c.globalAlpha = 1; }
+    for (const s of shots) { c.strokeStyle = "rgba(255,255,255,.7)"; c.lineWidth = 1; c.beginPath(); c.arc(s.x, s.y, 3 + (DELAY - s.t) * 20, 0, 7); c.stroke(); }
+  }
+  function btn(x, y, w, h, label, fn, opt = {}) {
+    buttons.push({ x, y, w, h, fn });
+    ctx.fillStyle = opt.col || "#fef08a"; ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.fill();
+    ctx.fillStyle = "#14532d"; ctx.font = "bold " + (opt.size || 22) + "px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, x + w / 2, y + h / 2 + 1); ctx.textBaseline = "alphabetic";
+  }
+  function stars(x, y, n, size) { ctx.font = size + "px Arial"; ctx.textAlign = "center"; for (let k = 0; k < 3; k++) { ctx.fillStyle = k < n ? "#fde047" : "rgba(255,255,255,.35)"; ctx.fillText("★", x + (k - 1) * size * 1.1, y); } }
+  function text(s, x, y, size, col, align) { ctx.font = "bold " + size + "px Arial"; ctx.fillStyle = col || "#fff"; ctx.textAlign = align || "center"; ctx.fillText(s, x, y); }
+  function backdrop() {
+    if (!scenery) { scenery = { th: THEMES[0], bld: [], props: [] }; const r = rng(5); for (let x = -50; x < W + 50; x += 90 + r() * 60) scenery.bld.push({ x, w: 90 + r() * 80, h: 80 + r() * 140, c: THEMES[0].bld[Math.floor(r() * 5)] }); }
+    ctx.save(); ctx.scale(CW / W, 1); drawWorld(ctx); ctx.restore(); ctx.fillStyle = "rgba(5,46,22,.55)"; ctx.fillRect(0, 0, CW, CH);
+  }
+  function drawScope() {
+    const s = sway(), vx = ax + s.x, vy = ay + s.y - kick * 4;
+    ctx.fillStyle = "#050505"; ctx.fillRect(0, 0, CW, CH);
+    ctx.save(); ctx.beginPath(); ctx.arc(SCX, SCY, SR, 0, 7); ctx.clip();
+    ctx.translate(SCX, SCY); ctx.scale(Z, Z); ctx.translate(-vx, -vy); drawWorld(ctx); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.arc(SCX, SCY, SR, 0, 7); ctx.clip();
+    const g = ctx.createRadialGradient(SCX, SCY, SR * 0.7, SCX, SCY, SR); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.55)"); ctx.fillStyle = g; ctx.fillRect(0, 0, CW, CH);
+    ctx.strokeStyle = "rgba(0,0,0,.85)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(SCX - SR, SCY); ctx.lineTo(SCX - 14, SCY); ctx.moveTo(SCX + 14, SCY); ctx.lineTo(SCX + SR, SCY); ctx.moveTo(SCX, SCY - SR); ctx.lineTo(SCX, SCY - 14); ctx.moveTo(SCX, SCY + 14); ctx.lineTo(SCX, SCY + SR); ctx.stroke();
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(SCX - SR, SCY); ctx.lineTo(SCX - 70, SCY); ctx.moveTo(SCX + 70, SCY); ctx.lineTo(SCX + SR, SCY); ctx.moveTo(SCX, SCY - SR); ctx.lineTo(SCX, SCY - 70); ctx.moveTo(SCX, SCY + 70); ctx.lineTo(SCX, SCY + SR); ctx.stroke();
+    ctx.fillStyle = "#000"; for (let k = 1; k <= 4; k++) for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.beginPath(); ctx.arc(SCX + d[0] * k * 28, SCY + d[1] * k * 28, 1.8, 0, 7); ctx.fill(); }
+    ctx.fillStyle = "rgba(220,38,38,.9)"; ctx.beginPath(); ctx.arc(SCX, SCY, 2, 0, 7); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "#111"; ctx.lineWidth = 14; ctx.beginPath(); ctx.arc(SCX, SCY, SR + 6, 0, 7); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(SCX, SCY, SR - 6, 3.6, 4.7); ctx.stroke();
+    text("Targets: " + people.filter(p => p.target && p.alive).length + "/" + mission.targets, 14, 28, 18, "#fef08a", "left");
+    for (let k = 0; k < mission.bullets; k++) { ctx.fillStyle = k < bullets ? "#fde047" : "rgba(255,255,255,.2)"; ctx.fillRect(14 + k * 12, 38, 7, 18); ctx.fillStyle = k < bullets ? "#b45309" : "rgba(255,255,255,.2)"; ctx.fillRect(14 + k * 12, 38, 7, 5); }
+    text("Score " + score, CW - 14, 28, 18, "#fff", "right");
+    if (mission.time) text("⏱ " + Math.ceil(timeLeft) + "s", CW - 14, 52, 18, timeLeft < 15 ? "#f87171" : "#fff", "right");
+    text("Mission " + (mission.i + 1) + " – " + mission.name, SCX, 22, 15, "#d1d5db");
+    text("WIND", 14, CH - 70, 13, "#bbf7d0", "left");
+    if (wind) { const len = Math.abs(wind) * 8, dir = Math.sign(wind), x0 = 54; ctx.strokeStyle = "#7dd3fc"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x0 - dir * len, CH - 52); ctx.lineTo(x0 + dir * len, CH - 52); ctx.lineTo(x0 + dir * len - dir * 8, CH - 58); ctx.moveTo(x0 + dir * len, CH - 52); ctx.lineTo(x0 + dir * len - dir * 8, CH - 46); ctx.stroke(); text(Math.abs(wind).toFixed(1), 14, CH - 28, 16, "#7dd3fc", "left"); }
+    else text("calm", 14, CH - 40, 15, "#7dd3fc", "left");
+    ctx.fillStyle = "rgba(255,255,255,.2)"; ctx.fillRect(SCX - 70, CH - 20, 140, 8); ctx.fillStyle = gasp > 0 ? "#ef4444" : "#4ade80"; ctx.fillRect(SCX - 70, CH - 20, 140 * (gasp > 0 ? 0 : breath), 8);
+    text(gasp > 0 ? "OUT OF BREATH" : "BREATH", SCX, CH - 26, 11, "#d1d5db");
+    ctx.fillStyle = steady ? "#4ade80" : "rgba(254,240,138,.85)"; ctx.beginPath(); ctx.arc(60, 190, 38, 0, 7); ctx.fill(); text("HOLD", 60, 186, 13, "#14532d"); text("STEADY", 60, 202, 13, "#14532d");
+    const mw = 200, mh = 93, mx = CW - mw - 10, my = CH - mh - 10, k = mw / W;
+    ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(mx - 2, my - 2, mw + 4, mh + 4); ctx.fillStyle = scenery.th.ground[0]; ctx.fillRect(mx, my + GY0 * mh / H, mw, mh - GY0 * mh / H); ctx.fillStyle = scenery.th.sky[0]; ctx.fillRect(mx, my, mw, GY0 * mh / H);
+    for (const p of people) if (p.alive) { ctx.fillStyle = p.target ? "#ef4444" : "#fff"; ctx.fillRect(mx + p.x * k - 1.5, my + (p.y - p.h * 0.5) * k - 1.5, 3, 3); }
+    ctx.strokeStyle = "#fde047"; ctx.lineWidth = 1.5; ctx.strokeRect(mx + (ax - SR / Z) * k, my + (ay - SR / Z) * k, 2 * SR / Z * k, 2 * SR / Z * k);
+    if (endTimer > 0) { ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, 0, CW, CH); text(endMsg, SCX, SCY, 34, endWin ? "#fde047" : "#f87171"); }
+  }
+  function render() {
+    ctx.clearRect(0, 0, CW, CH); buttons = []; ctx.textBaseline = "alphabetic";
+    if (state === "play") { drawScope(); return; }
+    backdrop();
+    if (state === "title") {
+      ctx.fillStyle = "#050505"; ctx.beginPath(); ctx.arc(SCX, 190, 120, 0, 7); ctx.fill(); ctx.strokeStyle = "#86efac"; ctx.lineWidth = 6; ctx.stroke();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(SCX - 120, 190); ctx.lineTo(SCX + 120, 190); ctx.moveTo(SCX, 70); ctx.lineTo(SCX, 310); ctx.stroke();
+      ctx.fillStyle = "#dc2626"; ctx.beginPath(); ctx.arc(SCX, 190, 14, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(SCX, 190, 7, 0, 7); ctx.fill();
+      text("SNIPER SHOT", SCX, 370, 54, "#fef08a");
+      text("20 missions · steady your breath · mind the wind", SCX, 405, 18, "#e5e7eb");
+      btn(SCX - 110, 430, 220, 60, "▶ Play", () => { state = "select"; sfx("click"); }, { size: 28 });
+      text("★ " + save.stars.reduce((a, b) => a + (b || 0), 0) + " / 60", SCX, 525, 18, "#fde047");
+    } else if (state === "select") {
+      text("Select Mission", SCX, 50, 34, "#fef08a");
+      for (let i = 0; i < 20; i++) {
+        const x = 60 + (i % 5) * 140, y = 80 + Math.floor(i / 5) * 105, ok = unlocked(i);
+        buttons.push({ x, y, w: 120, h: 90, fn: () => { if (ok) { sfx("click"); startMission(i); } } });
+        ctx.fillStyle = ok ? "#fef08a" : "#4b5563"; ctx.beginPath(); ctx.roundRect(x, y, 120, 90, 10); ctx.fill();
+        text(ok ? String(i + 1) : "🔒", x + 60, y + 38, 30, ok ? "#14532d" : "#d1d5db");
+        if (ok) stars(x + 60, y + 74, save.stars[i] || 0, 22);
+      }
+      btn(20, 505, 130, 40, "← Title", () => { state = "title"; sfx("click"); }, { size: 18 });
+    } else if (state === "brief") {
+      ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(100, 60, 600, 420);
+      text("Mission " + (mission.i + 1), SCX, 110, 20, "#bbf7d0"); text(mission.name, SCX, 155, 40, "#fef08a");
+      const lines = ["Take out " + mission.targets + " marked target" + (mission.targets > 1 ? "s" : "") + " (red shirt, red marker).", "Never hit a civilian – " + mission.civs + " are walking around.", "Bullets: " + mission.bullets + (mission.wind ? " · Wind blows your shot sideways" : " · No wind"), (mission.moverChance ? "Some people are moving – lead your shot." : "Everyone stands still.") + (mission.time ? " Time limit " + mission.time + "s." : ""), "Headshots are worth more. Hold Shift to steady."];
+      lines.forEach((l, k) => text(l, SCX, 215 + k * 34, 18, "#fff"));
+      btn(SCX - 100, 410, 200, 52, "Start!", () => { sfx("click"); begin(); }, { size: 26 });
+    } else if (state === "result") {
+      ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(100, 60, 600, 430);
+      text(result.win ? "Mission Complete!" : "Mission Failed", SCX, 120, 40, result.win ? "#fde047" : "#f87171"); text(result.msg, SCX, 160, 20, "#e5e7eb");
+      if (result.win) stars(SCX, 240, result.stars, 64);
+      text("Score " + result.score + " · Shots " + result.shots + " · Headshots " + result.headshots, SCX, 290, 20, "#fff");
+      if (result.win) text("★ clear · ★★ " + (mission.targets + 1) + " shots or fewer · ★★★ all headshots", SCX, 322, 15, "#bbf7d0");
+      btn(130, 380, 160, 52, "Retry", () => { sfx("click"); startMission(mission.i); begin(); }, { size: 22 });
+      btn(310, 380, 160, 52, "Missions", () => { sfx("click"); state = "select"; }, { size: 22 });
+      if (result.win && mission.i < 19) btn(490, 380, 180, 52, "Next ▶", () => { sfx("click"); startMission(mission.i + 1); }, { size: 22, col: "#86efac" });
+    }
+  }
+
+  // ---- input ----
+  function pos(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * CW, y: (e.clientY - r.top) / r.height * CH }; }
+  function aimTo(p) { ax = Math.max(0, Math.min(W, p.x / CW * W)); ay = Math.max(0, Math.min(H, p.y / CH * H)); }
+  const inSteady = p => (p.x - 60) ** 2 + (p.y - 190) ** 2 < 45 * 45;
+  canvas.addEventListener("pointerdown", e => {
+    const p = pos(e);
+    if (state === "play") {
+      canvas.setPointerCapture(e.pointerId);
+      if (inSteady(p)) { steadyPtr = e.pointerId; return; }
+      aimTo(p); if (e.pointerType === "mouse") fire(); else touchPtr = e.pointerId; return;
+    }
+    for (const b of buttons) if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { b.fn(); break; }
+  });
+  canvas.addEventListener("pointermove", e => { if (state === "play" && e.pointerId !== steadyPtr && (e.pointerType === "mouse" || e.pointerId === touchPtr)) aimTo(pos(e)); });
+  const up = e => { if (e.pointerId === steadyPtr) steadyPtr = null; if (e.pointerId === touchPtr) { touchPtr = null; if (e.type === "pointerup") fire(); } };
+  canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
+  addEventListener("keydown", e => {
+    if (e.key === "Shift") shiftHeld = true;
+    else if (e.key === " " && state === "play") { e.preventDefault(); fire(); }
+    else if (e.key === "Escape" && (state === "play" || state === "brief")) state = "select";
+  });
+  addEventListener("keyup", e => { if (e.key === "Shift") shiftHeld = false; });
+  addEventListener("blur", () => { shiftHeld = false; });
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+  let last = performance.now();
+  function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt); canvas.style.cursor = state === "play" ? "none" : "pointer"; render(); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+
+  // test hooks
+  function bot(i) {
+    startMission(i); begin();
+    for (let n = 0; n < 60 * 400 && state === "play"; n++) {
+      step(1 / 60);
+      if (state !== "play" || cd > 0 || endTimer > 0 || bullets <= 0) continue;
+      const tg = people.find(p => p.alive && p.target); if (!tg) continue;
+      const h = headOf(tg, predict(tg, DELAY)), s = sway();
+      ax = h.x - s.x - wind * 3; ay = h.y - s.y; fire();
+    }
+    return { win: result && result.win, stars: result && result.stars, shots: shotsUsed, score: result && result.score, msg: result && result.msg };
+  }
+  window.SniperTest = {
+    get state() { return state; }, bot, step, render, startMission, begin, fire, save,
+    civilianShot(i) { startMission(i); begin(); const c = people.find(p => !p.target), s = sway(); ax = predict(c, DELAY) - s.x - wind * 3; ay = c.y - c.h * 0.4 - s.y; cd = 0; fire(); for (let n = 0; n < 200 && state === "play"; n++) step(1 / 60); return result; },
+    outOfBullets(i) { startMission(i); begin(); bullets = 1; cd = 0; ax = 5; ay = 5; fire(); for (let n = 0; n < 200 && state === "play"; n++) step(1 / 60); return result; }
+  };
+})();
+</script><script src="../ads.js"></script></body></html>
