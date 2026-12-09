@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bridge Builder | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0c4a6e; color: #f0f9ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0c4a6e, #155e75); }
+    main { width: min(100%, 62rem); padding: 1.2rem; border: .2rem solid #7dd3fc; border-radius: 1.25rem; background: rgb(12 74 110 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .4rem 0; color: #fde68a; }
+    .wrap { position: relative; width: 100%; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #7dd3fc; border-radius: .6rem; background: #bae6fd; touch-action: none; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde68a; color: #0c4a6e; cursor: pointer; font: inherit; font-weight: bold; }
+    button:disabled { opacity: .45; cursor: default; } button.on { outline: .2rem solid #fff; background: #fbbf24; }
+    .bar { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin: .6rem 0; } #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; }
+    .overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; border-radius: .6rem; background: rgb(8 47 73 / 88%); padding: 1rem; overflow: auto; }
+    .overlay.show { display: flex; } .overlay h2 { margin: 0; font-size: 2rem; color: #fde68a; }
+    #levels { display: grid; grid-template-columns: repeat(5, 5.2rem); gap: .5rem; } #levels button { height: 4.4rem; line-height: 1.2; } #levels small { display: block; font-size: .8rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🌉 Bridge Builder</h1>
+  <div class="wrap">
+    <canvas id="game" width="960" height="540" aria-label="Bridge Builder game"></canvas>
+    <div class="overlay show" id="title"><h2>🌉 Bridge Builder</h2><p>Draw beams between joints to span the gap.<br>Press Play and the vehicles must drive across!</p><button id="startBtn" type="button">Start</button></div>
+    <div class="overlay" id="select"><h2>Choose a level</h2><div id="levels"></div><button id="selBack" type="button">Back</button></div>
+    <div class="overlay" id="result"><h2 id="resTitle"></h2><div id="resStars" style="font-size:2.2rem"></div><p id="resInfo"></p><div class="bar"><button id="resNext" type="button">Next level</button><button id="resAgain" type="button">Keep editing</button><button id="resMenu" type="button">Levels</button></div></div>
+  </div>
+  <div class="bar">
+    <button data-tool="road" type="button" class="on">1 Road</button><button data-tool="wood" type="button">2 Wood</button><button data-tool="steel" type="button">3 Steel</button><button data-tool="del" type="button">D Delete</button>
+    <button id="undo" type="button">Undo (Z)</button><button id="reset" type="button">Reset</button><button id="play" type="button">▶ Play (Space)</button><button id="menu" type="button">Levels</button><button id="mute" type="button">🔊</button>
+  </div>
+  <p id="status" aria-live="polite"></p>
+  <p style="font-size:.85rem;margin:0">Click or drag from a joint to a new point (click-click chains beams). Road beams carry vehicles; wood is cheap and weak, steel is strong and costly. Right-click or Esc cancels.</p>
+</main><script>
+(() => {
+  const W = 960, H = 540, WATER = 490, G = 500, SUB = 16;
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d"), $ = id => document.getElementById(id);
+  const TYPES = {
+    road: { rate: 1.0, k: 60000, max: 1800, cmax: 3000, dens: 0.012, w: 8, col: "#b45309" },
+    wood: { rate: 0.6, k: 60000, max: 3000, cmax: 2400, dens: 0.008, w: 5, col: "#a16207" },
+    steel: { rate: 1.5, k: 60000, max: 8000, cmax: 7000, dens: 0.012, w: 5, col: "#64748b" }
+  };
+  const BEAM_MIN = 20, BEAM_MAX = 180, GRID = 20;
+  // [gapL, gapR, yL, yR, pillars[x, top, bottom], budget]
+  const LEVELS = [
+    [240, 400, 300, 300, [], 700],
+    [220, 440, 300, 300, [], 900],
+    [200, 480, 300, 300, [[340, 420, 490]], 1000],
+    [200, 520, 300, 340, [], 1500],
+    [180, 560, 280, 320, [[300, 400, 490], [440, 400, 490]], 1500],
+    [180, 620, 300, 300, [[120, 140, 300], [680, 140, 300]], 1900],
+    [160, 640, 260, 340, [[400, 380, 490]], 2000],
+    [160, 680, 300, 300, [[300, 400, 490], [520, 400, 490], [100, 140, 300], [740, 140, 300]], 2200],
+    [140, 700, 320, 260, [[420, 360, 490], [90, 180, 320]], 2400],
+    [140, 740, 300, 300, [[440, 340, 490], [80, 140, 300], [800, 140, 300]], 2600],
+    [140, 720, 240, 340, [[360, 420, 490], [560, 400, 490]], 2800],
+    [120, 760, 300, 300, [[300, 380, 490], [480, 420, 490], [640, 380, 490]], 3000],
+    [120, 780, 260, 300, [[450, 300, 490], [70, 120, 260], [830, 120, 300]], 3200],
+    [100, 800, 340, 300, [[280, 420, 490], [440, 440, 490], [620, 420, 490]], 3500],
+    [100, 820, 280, 280, [[460, 460, 490], [60, 120, 280], [860, 120, 280]], 3800]
+  ];
+  const SAVE_KEY = "bridge-builder-save";
+  let save = { stars: {} };
+  try { save = Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || "{}")); } catch (e) {}
+  const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
+
+  let screen = "title", lvl = 0, L, joints = [], beams = [], undoStack = [], tool = "road", pending = null, downPt = null, mouse = { x: 0, y: 0 }, msg = "", msgT = 0;
+  let sim = null, muted = false, audio = null, last = 0, particles = [];
+
+  function tone(f, d, type = "square", v = 0.05) {
+    if (muted) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(); o.type = type; o.frequency.value = f; g.gain.value = v;
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + d); o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + d);
+    } catch (e) {}
+  }
+  const say = (t, d = 2) => { msg = t; msgT = d; };
+
+  function loadLevel(i) {
+    lvl = i; const d = LEVELS[i];
+    L = { gapL: d[0], gapR: d[1], yL: d[2], yR: d[3], pillars: d[4].map(p => ({ x: p[0], top: p[1], bot: p[2] })), budget: d[5], vehicles: i < 3 ? ["car"] : ["car", "truck"] };
+    joints = []; beams = []; undoStack = []; pending = null; sim = null; particles = [];
+    const anc = (x, y) => { if (!joints.some(j => j.x === x && j.y === y)) joints.push({ x, y, fixed: true }); };
+    for (let k = 0; k < 4; k++) { anc(L.gapL, L.yL + k * 40); anc(L.gapR, L.yR + k * 40); }
+    L.pillars.forEach(p => { for (let y = p.top; y < p.bot && y <= p.top + 80; y += 40) anc(p.x, y); });
+    $("play").textContent = "▶ Play (Space)"; updateStatus();
+  }
+  const cost = () => Math.round(beams.reduce((s, b) => s + Math.hypot(b.a.x - b.b.x, b.a.y - b.b.y) * TYPES[b.type].rate, 0));
+  const starsFor = c => c <= L.budget * 0.6 ? 3 : c <= L.budget * 0.85 ? 2 : 1;
+  function updateStatus() { if (!L) return; $("status").textContent = `Level ${lvl + 1} · Cost ${cost()} / ${L.budget} · ★★★ ≤ ${Math.round(L.budget * 0.6)} · ★★ ≤ ${Math.round(L.budget * 0.85)}` + (msgT > 0 ? " · " + msg : ""); }
+
+  function snapshot() { const free = joints.filter(j => !j.fixed); return { free: free.map(j => [j.x, j.y]), b: beams.map(b => [joints.indexOf(b.a), joints.indexOf(b.b), b.type]) }; }
+  function restore(s) {
+    joints = joints.filter(j => j.fixed); s.free.forEach(p => joints.push({ x: p[0], y: p[1], fixed: false }));
+    beams = s.b.map(b => ({ a: joints[b[0]], b: joints[b[1]], type: b[2] }));
+  }
+  const pushUndo = () => { undoStack.push(snapshot()); if (undoStack.length > 200) undoStack.shift(); };
+  function undo() { if (sim || !undoStack.length) return; restore(undoStack.pop()); pending = null; updateStatus(); }
+
+  function insideTerrain(x, y) {
+    if (x < L.gapL - 1 && y > L.yL + 1) return true;
+    if (x > L.gapR + 1 && y > L.yR + 1) return true;
+    return L.pillars.some(p => Math.abs(x - p.x) < 10 && y > p.top + 1 && y < p.bot);
+  }
+  function findJoint(x, y, r = 16) { let best = null, bd = r; for (const j of joints) { const d = Math.hypot(j.x - x, j.y - y); if (d < bd) { bd = d; best = j; } } return best; }
+  function snapPoint(x, y) {
+    const j = findJoint(x, y); if (j) return { x: j.x, y: j.y, j };
+    return { x: Math.round(x / GRID) * GRID, y: Math.round(y / GRID) * GRID, j: null };
+  }
+  function check(p, q, type) {
+    if (p.x === q.x && p.y === q.y) return "Too short";
+    const len = Math.hypot(p.x - q.x, p.y - q.y);
+    if (len < BEAM_MIN - 0.01) return "Too short";
+    if (len > BEAM_MAX) return "Too long (max " + BEAM_MAX + ")";
+    for (const r of [p, q]) { if (!r.j && (insideTerrain(r.x, r.y) || r.x < 0 || r.x > W || r.y < 20 || r.y > WATER - 10)) return "Can't build there"; }
+    if (p.j && q.j && beams.some(b => (b.a === p.j && b.b === q.j) || (b.a === q.j && b.b === p.j))) return "Beam exists";
+    if (cost() + len * TYPES[type].rate > L.budget) return "Over budget!";
+    if (joints.length > 160) return "Too many joints";
+    return null;
+  }
+  function addBeam(p, q, type) {
+    const err = check(p, q, type); if (err) { say(err); tone(120, 0.12, "sawtooth"); return null; }
+    pushUndo();
+    const mk = r => r.j || (joints.push({ x: r.x, y: r.y, fixed: false }), joints[joints.length - 1]);
+    const a = mk(p), b = mk(q); beams.push({ a, b, type }); tone(type === "steel" ? 520 : 380, 0.08); updateStatus(); return { a, b };
+  }
+  function deleteAt(x, y) {
+    let best = null, bd = 12;
+    for (const b of beams) {
+      const dx = b.b.x - b.a.x, dy = b.b.y - b.a.y, t = Math.max(0, Math.min(1, ((x - b.a.x) * dx + (y - b.a.y) * dy) / (dx * dx + dy * dy)));
+      const d = Math.hypot(b.a.x + dx * t - x, b.a.y + dy * t - y); if (d < bd) { bd = d; best = b; }
+    }
+    if (!best) return; pushUndo(); beams = beams.filter(b => b !== best);
+    joints = joints.filter(j => j.fixed || beams.some(b => b.a === j || b.b === j)); tone(200, 0.1, "triangle"); updateStatus();
+  }
+
+  // ---------- simulation ----------
+  function startSim() {
+    if (!beams.length) { say("Build something first!"); return; }
+    pending = null;
+    const sj = joints.map(j => ({ o: j, x: j.x, y: j.y, vx: 0, vy: 0, fx: 0, fy: 0, fixed: j.fixed, m: 1.5 }));
+    const idx = new Map(joints.map((j, i) => [j, i]));
+    const sb = beams.map(b => {
+      const a = sj[idx.get(b.a)], c = sj[idx.get(b.b)], t = TYPES[b.type], len = Math.hypot(a.x - c.x, a.y - c.y);
+      a.m += len * t.dens / 2; c.m += len * t.dens / 2;
+      return { a, b: c, type: b.type, rest: len, k: t.k, max: t.max, cmax: t.cmax, stress: 0, broken: false };
+    });
+    sim = { sj, sb, t: 0, vi: 0, veh: null, result: null };
+    spawnVehicle(); $("play").textContent = "■ Stop (Space)"; say("Go!", 1);
+  }
+  function stopSim() { sim = null; particles = []; $("play").textContent = "▶ Play (Space)"; $("result").classList.remove("show"); updateStatus(); }
+  function spawnVehicle() {
+    const kind = L.vehicles[sim.vi], truck = kind === "truck", sp = truck ? 54 : 34;
+    sim.veh = { kind, speed: truck ? 80 : 110, sp, load: truck ? 1000 : 900, x: -40, w: [0, 1].map(i => ({ x: -40 - i * sp, y: L.yL, vy: 0, contact: null, grounded: false })), t: 0 };
+  }
+  function surface(x, y) {
+    let best = null;
+    if (x <= L.gapL) best = { y: L.yL, beam: null }; else if (x >= L.gapR) best = { y: L.yR, beam: null };
+    for (const b of sim.sb) {
+      if (b.broken || b.type !== "road") continue;
+      const a = b.a, c = b.b; if (Math.abs(c.x - a.x) < 1) continue;
+      const lo = Math.min(a.x, c.x), hi = Math.max(a.x, c.x); if (x < lo || x > hi) continue;
+      const t = (x - a.x) / (c.x - a.x), sy = a.y + t * (c.y - a.y);
+      if (sy >= y - 10 && (!best || sy < best.y)) best = { y: sy, beam: b, t };
+    }
+    return best;
+  }
+  function simSub(h) {
+    const s = sim, ramp = Math.min(1, s.t / 1.2);
+    for (const j of s.sj) { j.fx = 0; j.fy = j.fixed ? 0 : j.m * G * 0.04 * ramp; }
+    if (s.veh) for (const w of s.veh.w) if (w.contact) { const c = w.contact, f = s.veh.load * ramp, a = c.beam.a, b = c.beam.b; a.fy += f * (1 - c.t); b.fy += f * c.t; }
+    for (const b of s.sb) {
+      if (b.broken) continue;
+      const a = b.a, c = b.b, dx = c.x - a.x, dy = c.y - a.y, len = Math.hypot(dx, dy) || 1e-6, nx = dx / len, ny = dy / len;
+      const f = b.k * (len - b.rest), fd = 250 * ((c.vx - a.vx) * nx + (c.vy - a.vy) * ny), tot = f + fd;
+      const r = f >= 0 ? f / b.max : -f / b.cmax;
+      b.stress += (r - b.stress) * 0.2;
+      if (r > 1) { b.broken = true; tone(90, 0.25, "sawtooth", 0.08); burst((a.x + c.x) / 2, (a.y + c.y) / 2, TYPES[b.type].col); continue; }
+      a.fx += nx * tot; a.fy += ny * tot; c.fx -= nx * tot; c.fy -= ny * tot;
+    }
+    for (const j of s.sj) {
+      if (j.fixed) continue;
+      j.vx = (j.vx + j.fx / j.m * h) * 0.9985; j.vy = (j.vy + j.fy / j.m * h) * 0.9985; j.x += j.vx * h; j.y += j.vy * h;
+      if (j.y > WATER + 200) { j.y = WATER + 200; j.vy = 0; }
+    }
+    const v = s.veh; if (!v) return;
+    v.x += v.speed * h; v.t += h;
+    v.w.forEach((w, i) => {
+      w.x = v.x - i * v.sp;
+      const sf = surface(w.x, w.y); w.vy += G * h; const ny = w.y + w.vy * h;
+      if (sf && (ny >= sf.y || (w.grounded && sf.y - w.y < 12))) { w.y = sf.y; w.vy = 0; w.grounded = true; w.contact = sf.beam ? sf : null; }
+      else { w.y = ny; w.grounded = false; w.contact = null; }
+    });
+  }
+  function burst(x, y, col) { for (let i = 0; i < 8; i++) particles.push({ x, y, vx: (Math.random() - 0.5) * 160, vy: -Math.random() * 120, life: 1, col }); }
+  function judge() {
+    const s = sim, v = s.veh;
+    if (s.result || !v) return;
+    if (v.w.some(w => w.y > WATER + 15) || v.t > 45) { s.result = "fail"; tone(150, 0.5, "sawtooth", 0.08); say("The bridge failed! Press Stop to edit.", 99); $("status").textContent = "Failed! Press Stop (Space) and strengthen your bridge."; }
+    else if (v.w[1].x > L.gapR + 20 && v.w[0].x > L.gapR + 60) {
+      s.vi++; tone(660, 0.12); if (s.vi >= L.vehicles.length) { s.veh = null; win(); } else spawnVehicle();
+    }
+  }
+  function win() {
+    const c = cost(), st = starsFor(c); sim.result = "win"; tone(523, 0.15); setTimeout(() => tone(659, 0.15), 150); setTimeout(() => tone(784, 0.3), 300);
+    if (st > (save.stars[lvl + 1] || 0)) { save.stars[lvl + 1] = st; persist(); }
+    $("resTitle").textContent = "Level complete!"; $("resStars").textContent = "★".repeat(st) + "☆".repeat(3 - st);
+    $("resInfo").textContent = `Cost ${c} of ${L.budget}`; $("resNext").style.display = lvl < LEVELS.length - 1 ? "" : "none"; $("result").classList.add("show");
+  }
+  function step(dt) {
+    dt = Math.min(dt, 1 / 20);
+    if (msgT > 0) { msgT -= dt; if (!sim || !sim.result) updateStatus(); }
+    if (sim) { const h = dt / SUB; for (let i = 0; i < SUB; i++) { simSub(h); sim.t += h; } judge(); }
+    particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 400 * dt; p.life -= dt; }); particles = particles.filter(p => p.life > 0);
+  }
+
+  // ---------- drawing ----------
+  function draw() {
+    const sky = ctx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, "#7dd3fc"); sky.addColorStop(1, "#e0f2fe"); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    if (!L) return;
+    ctx.fillStyle = "#78716c"; L.pillars.forEach(p => ctx.fillRect(p.x - 10, p.top, 20, p.bot - p.top));
+    ctx.fillStyle = "#57534e"; ctx.fillRect(0, L.yL, L.gapL, H - L.yL); ctx.fillRect(L.gapR, L.yR, W - L.gapR, H - L.yR);
+    ctx.fillStyle = "#4d7c0f"; ctx.fillRect(0, L.yL - 4, L.gapL, 8); ctx.fillRect(L.gapR, L.yR - 4, W - L.gapR, 8);
+    ctx.fillStyle = "#1d4ed8"; ctx.fillRect(L.gapL, WATER, L.gapR - L.gapL, H - WATER); ctx.fillStyle = "#60a5fa"; for (let x = L.gapL; x < L.gapR; x += 40) ctx.fillRect(x + (Math.floor(Date.now() / 300) % 2) * 20, WATER, 20, 4);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 22px Arial"; ctx.textAlign = "center"; ctx.fillText("🏁", L.gapR + 80, L.yR - 14);
+    const js = sim ? sim.sj : joints, bs = sim ? sim.sb : beams;
+    ctx.lineCap = "round";
+    for (const b of bs) {
+      if (b.broken) continue; const A = b.a, B = b.b, t = TYPES[b.type];
+      ctx.lineWidth = t.w + 2; ctx.strokeStyle = "#1c1917"; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+      ctx.lineWidth = t.w; ctx.strokeStyle = sim ? `hsl(${120 * (1 - Math.min(1, b.stress))},90%,50%)` : t.col;
+      ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+      if (!sim && b.type === "road") { ctx.lineWidth = 2; ctx.strokeStyle = "#fde68a"; ctx.beginPath(); ctx.moveTo(A.x, A.y - 2); ctx.lineTo(B.x, B.y - 2); ctx.stroke(); }
+    }
+    for (const j of js) { ctx.fillStyle = j.fixed ? "#fbbf24" : "#fff"; ctx.strokeStyle = "#1c1917"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(j.x, j.y, j.fixed ? 6 : 5, 0, 7); ctx.fill(); ctx.stroke(); }
+    if (sim && sim.veh) drawVehicle(sim.veh);
+    for (const p of particles) { ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.col; ctx.fillRect(p.x, p.y, 4, 4); } ctx.globalAlpha = 1;
+    if (!sim && screen === "play") {
+      const q = snapPoint(mouse.x, mouse.y);
+      ctx.strokeStyle = tool === "del" ? "#ef4444" : "#0ea5e9"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, 8, 0, 7); ctx.stroke();
+      if (pending && tool !== "del") {
+        const p = pending, err = check(p, q, tool);
+        ctx.setLineDash([6, 4]); ctx.strokeStyle = err ? "#ef4444" : "#0f172a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "#0f172a"; ctx.font = "13px Arial"; ctx.textAlign = "left"; ctx.fillText(err || Math.round(Math.hypot(p.x - q.x, p.y - q.y) * TYPES[tool].rate) + " cost", q.x + 12, q.y - 10);
+      }
+    }
+    ctx.fillStyle = "#0f172a"; ctx.font = "bold 16px Arial"; ctx.textAlign = "left"; ctx.fillText(`Level ${lvl + 1}  ·  ${L.vehicles.join(" then ")}  ·  Budget ${cost()}/${L.budget}`, 12, 24);
+  }
+  function drawVehicle(v) {
+    const a = v.w[0], b = v.w[1], ang = Math.atan2(a.y - b.y, a.x - b.x), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
+    const half = v.sp / 2 + 8;
+    if (v.kind === "truck") { ctx.fillStyle = "#dc2626"; ctx.fillRect(-half, -24, half * 2 - 22, 18); ctx.fillStyle = "#1e3a8a"; ctx.fillRect(half - 24, -22, 24, 16); ctx.fillStyle = "#bae6fd"; ctx.fillRect(half - 10, -20, 8, 7); }
+    else { ctx.fillStyle = "#f59e0b"; ctx.fillRect(-half, -14, half * 2, 9); ctx.fillRect(-half + 8, -22, half * 2 - 18, 9); ctx.fillStyle = "#bae6fd"; ctx.fillRect(-4, -20, 10, 6); }
+    ctx.restore();
+    ctx.fillStyle = "#111"; [a, b].forEach(w => { ctx.beginPath(); ctx.arc(w.x, w.y - 6, 6, 0, 7); ctx.fill(); });
+  }
+  function frame(t) { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; if (screen === "play") step(dt); draw(); requestAnimationFrame(frame); }
+
+  // ---------- input ----------
+  function pt(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  canvas.addEventListener("contextmenu", e => { e.preventDefault(); pending = null; });
+  canvas.addEventListener("pointermove", e => { mouse = pt(e); });
+  canvas.addEventListener("pointerdown", e => {
+    if (screen !== "play" || sim) return; e.preventDefault(); mouse = pt(e); if (e.button === 2) { pending = null; return; }
+    if (tool === "del") { deleteAt(mouse.x, mouse.y); return; }
+    const q = snapPoint(mouse.x, mouse.y);
+    if (pending) { const r = addBeam(pending, q, tool); pending = r ? { x: q.x, y: q.y, j: r.b } : null; downPt = null; return; }
+    pending = q; downPt = { x: q.x, y: q.y };
+  });
+  canvas.addEventListener("pointerup", e => {
+    if (screen !== "play" || sim || !pending || !downPt) return; mouse = pt(e);
+    const q = snapPoint(mouse.x, mouse.y);
+    if (Math.hypot(q.x - downPt.x, q.y - downPt.y) >= 20) { addBeam(pending, q, tool); pending = null; }
+    downPt = null;
+  });
+  function setTool(t) { tool = t; pending = null; document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); }
+  document.querySelectorAll("[data-tool]").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool)));
+  function togglePlay() { if (screen !== "play") return; if (sim) stopSim(); else startSim(); }
+  $("play").addEventListener("click", togglePlay);
+  $("undo").addEventListener("click", undo);
+  $("reset").addEventListener("click", () => { if (sim) stopSim(); if (beams.length) { pushUndo(); beams = []; joints = joints.filter(j => j.fixed); pending = null; updateStatus(); } });
+  $("mute").addEventListener("click", () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; });
+  function show(name) { screen = name; ["title", "select", "result"].forEach(id => $(id).classList.remove("show")); if (name === "title" || name === "select") $(name).classList.add("show"); }
+  function buildSelect() {
+    const box = $("levels"); box.innerHTML = "";
+    LEVELS.forEach((_, i) => {
+      const b = document.createElement("button"), s = save.stars[i + 1] || 0, open = i === 0 || (save.stars[i] || 0) > 0;
+      b.type = "button"; b.disabled = !open; b.innerHTML = `${open ? i + 1 : "🔒"}<small>${open ? "★".repeat(s) + "☆".repeat(3 - s) : ""}</small>`;
+      b.addEventListener("click", () => startLevel(i)); box.appendChild(b);
+    });
+  }
+  function startLevel(i) { loadLevel(i); show("play"); $("result").classList.remove("show"); }
+  function toMenu() { sim = null; buildSelect(); show("select"); }
+  $("startBtn").addEventListener("click", toMenu); $("selBack").addEventListener("click", () => show("title")); $("menu").addEventListener("click", toMenu); $("resMenu").addEventListener("click", toMenu);
+  $("resNext").addEventListener("click", () => startLevel(lvl + 1)); $("resAgain").addEventListener("click", stopSim);
+  document.addEventListener("keydown", e => {
+    if (screen !== "play") return; const k = e.key.toLowerCase();
+    if (k === " ") { e.preventDefault(); togglePlay(); } else if (k === "1") setTool("road"); else if (k === "2") setTool("wood"); else if (k === "3") setTool("steel"); else if (k === "d") setTool("del");
+    else if (k === "z") undo(); else if (k === "escape") pending = null;
+  });
+  buildSelect(); requestAnimationFrame(frame);
+
+  window.BB = {
+    start: startLevel, step, get beams() { return beams; }, get cost() { return cost(); },
+    add(ax, ay, bx, by, type) { const p = snapPoint(ax, ay), q = snapPoint(bx, by); return !!addBeam(p, q, type); },
+    play: startSim, state() { return sim ? { result: sim.result, vi: sim.vi, broken: sim.sb.filter(b => b.broken).length, bt: sim.sb.filter(b => b.broken).map(b => b.type + ":" + Math.round(b.rest) + "@" + Math.round(b.a.x) + "," + Math.round(b.a.y)).join(" "), top: sim.sb.slice().sort((p, q) => q.stress - p.stress).slice(0, 4).map(b => b.type + ":" + Math.round(b.rest) + "@" + Math.round(b.a.x) + "," + Math.round(b.a.y) + "=" + b.stress.toFixed(2)).join(" "), maxStress: Math.max(0, ...sim.sb.map(b => b.stress)), x: sim.veh && sim.veh.x } : null; },
+    save() { return save; }
+  };
+})();
+</script><script src="../ads.js"></script></body></html>
