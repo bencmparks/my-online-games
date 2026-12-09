@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Idle Breakout | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { position: relative; width: min(100%, 44rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 92%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde68a; }
+    .wrap { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; align-items: flex-start; }
+    canvas { display: block; width: min(100%, 24rem); height: auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f0d2e; touch-action: none; cursor: crosshair; }
+    #panel { flex: 1 1 15rem; min-width: 14rem; text-align: left; }
+    .stat { display: flex; justify-content: space-between; padding: .15rem 0; } .stat b { color: #fde68a; }
+    .row { margin: .4rem 0; padding: .45rem; border: 1px solid #6366f1; border-radius: .5rem; background: #1e1b4b; } .row h3 { margin: 0 0 .3rem; font-size: .95rem; } .row small { color: #c7d2fe; }
+    .row .btns { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .3rem; }
+    button { padding: .45rem .6rem; border: 0; border-radius: .4rem; background: #fde68a; color: #312e81; cursor: pointer; font: inherit; font-size: .8rem; font-weight: bold; } button:disabled { opacity: .45; cursor: default; }
+    #prestige { background: #f0abfc; width: 100%; margin-top: .4rem; }
+    #msg { min-height: 1.4rem; color: #fde68a; font-weight: bold; margin: .5rem 0 0; }
+    #title { position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: .8rem; padding: 1rem; border-radius: 1rem; background: rgb(15 13 46 / 96%); }
+    #title h2 { margin: 0; font-size: 2.4rem; color: #fde68a; } #title button { font-size: 1.1rem; padding: .8rem 1.4rem; }
+    #title.hidden { display: none; }
+  </style>
+</head>
+<body><main>
+  <div id="title"><h2>🧱 Idle Breakout</h2><p>Buy balls, smash the numbered bricks, and let the coins roll in. Even while you are away!</p><button id="play" type="button">Play</button><button id="reset" type="button" style="background:#fca5a5">Erase save</button></div>
+  <a href="../">← All games</a><h1>🧱 Idle Breakout</h1>
+  <div class="wrap">
+    <canvas id="game" width="400" height="480" aria-label="Idle Breakout game"></canvas>
+    <div id="panel">
+      <div class="stat"><span>Coins</span><b id="coins">0</b></div>
+      <div class="stat"><span>Income</span><b id="income">0/s</b></div>
+      <div class="stat"><span>Wave</span><b id="wave">0</b></div>
+      <div class="stat"><span>Prestige multiplier</span><b id="mult">x1</b></div>
+      <div id="shop"></div>
+      <button id="prestige" type="button">Prestige</button>
+    </div>
+  </div>
+  <p id="msg" aria-live="polite">Click the field to launch an extra ball.</p>
+</main><script>
+(() => {
+  const SAVE = "idleBreakoutSave1", W = 400, H = 480, COLS = 8, CW = 50, RH = 32, ROWS = 15, SPAWN = 4;
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const SUF = ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"];
+  function fmt(n) {
+    if (!isFinite(n)) return "∞";
+    if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1) : String(Math.floor(n));
+    const i = Math.min(SUF.length - 1, Math.floor(Math.log10(n) / 3)), v = n / Math.pow(1000, i);
+    return (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + SUF[i];
+  }
+  const TYPES = [
+    { id: "basic", name: "Basic", color: "#f8fafc", cost: 10, dmg: 2, desc: "Bounces and chips bricks." },
+    { id: "sniper", name: "Sniper", color: "#38bdf8", cost: 400, dmg: 4, desc: "Also snipes the toughest brick every 1.5s." },
+    { id: "scatter", name: "Scatter", color: "#fb923c", cost: 5000, dmg: 6, desc: "Hits splash neighbouring bricks." },
+    { id: "poison", name: "Poison", color: "#84cc16", cost: 60000, dmg: 30, desc: "Poisons bricks: 10% of its damage per second for 5s." },
+    { id: "laser", name: "Laser", color: "#f43f5e", cost: 800000, dmg: 150, desc: "Fires a beam across its row every 2s." }
+  ];
+  let S, bricks, balls, fx, spawnT, saveT, rateT, earnedWin, uiT, running = false, clickCd = 0;
+
+  function fresh() {
+    const t = {}; TYPES.forEach(x => t[x.id] = { n: 0, dmg: 0, spd: 0 });
+    return { coins: 10, run: 0, wave: 0, best: 0, pts: 0, types: t, rate: 0, saved: Date.now() };
+  }
+  const mult = () => 1 + 0.25 * S.pts;
+  const ballDmg = T => TYPES[T].dmg * Math.pow(1.5, S.types[TYPES[T].id].dmg) * mult();
+  const ballSpd = T => Math.min(520, 170 + 22 * S.types[TYPES[T].id].spd);
+  const countCost = T => Math.ceil(TYPES[T].cost * Math.pow(1.3, S.types[TYPES[T].id].n));
+  const dmgCost = T => Math.ceil(TYPES[T].cost * 4 * Math.pow(2.2, S.types[TYPES[T].id].dmg));
+  const spdCost = T => Math.ceil(TYPES[T].cost * 3 * Math.pow(1.9, S.types[TYPES[T].id].spd));
+  const prestigeGain = () => Math.floor(Math.sqrt(S.run / 20000));
+
+  function load() {
+    S = fresh();
+    try { const d = JSON.parse(localStorage.getItem(SAVE)); if (d && d.types) { Object.assign(S, d); TYPES.forEach(x => S.types[x.id] = Object.assign({ n: 0, dmg: 0, spd: 0 }, d.types[x.id])); } } catch (e) {}
+  }
+  function save() { S.saved = Date.now(); try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch (e) {} }
+  function say(t) { $("msg").textContent = t; }
+
+  function rebuildField() {
+    bricks = []; balls = []; fx = []; spawnT = 0;
+    TYPES.forEach((t, T) => { for (let i = 0; i < S.types[t.id].n; i++) addBall(T); });
+    for (let r = 0; r < 6; r++) shiftDown();
+  }
+  function addBall(T, x, y, temp) {
+    const a = Math.random() * Math.PI * 2, b = { T, x: x ?? 20 + Math.random() * (W - 40), y: y ?? H - 20 - Math.random() * 60, vx: Math.cos(a), vy: -Math.abs(Math.sin(a)) - 0.3, t: Math.random() * 2, temp: temp || 0 }, l = Math.hypot(b.vx, b.vy);
+    b.vx /= l; b.vy /= l; balls.push(b);
+  }
+  const brickHp = w => Math.ceil(5 * Math.pow(1.05, w) * (1 + Math.random() * 0.4));
+  function shiftDown() {
+    bricks.forEach(b => b.r++);
+    if (bricks.some(b => b.r >= ROWS)) {
+      bricks = []; S.wave = Math.max(0, S.wave - 4); say("Bricks reached the bottom! The wave slipped back to " + S.wave + ". No coins lost.");
+    }
+    for (let c = 0; c < COLS; c++) if (Math.random() < 0.8) { const hp = brickHp(S.wave); bricks.push({ c, r: 0, hp, max: hp, pz: 0, flash: 0 }); }
+    S.wave++; if (S.wave > S.best) S.best = S.wave;
+  }
+  function earn(v) { S.coins += v; S.run += v; earnedWin += v; }
+  function hurt(b, d) {
+    if (b.hp <= 0) return;
+    b.hp -= d; b.flash = 0.08;
+    if (b.hp <= 0) { earn(Math.max(1, Math.ceil(b.max)) * mult()); fx.push({ x: b.c * CW + CW / 2, y: b.r * RH + RH / 2, t: 0.3 }); }
+  }
+  const at = (c, r) => bricks.find(b => b.c === c && b.r === r && b.hp > 0);
+
+  function hitBrick(ball, b) {
+    const T = ball.T, d = ballDmg(T) * (ball.temp ? 3 : 1);
+    hurt(b, d);
+    if (T === 2) [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(o => { const n = at(b.c + o[0], b.r + o[1]); if (n) hurt(n, d * 0.5); });
+    if (T === 3 && b.hp > 0) b.pz = 5;
+  }
+  function stepBalls(dt) {
+    for (const ball of balls) {
+      const sp = ballSpd(ball.T) * (ball.temp ? 1.3 : 1), n = Math.max(1, Math.ceil(sp * dt / 4)), h = dt / n;
+      for (let i = 0; i < n; i++) {
+        const px = ball.x, py = ball.y;
+        ball.x += ball.vx * sp * h; ball.y += ball.vy * sp * h;
+        if (ball.x < 5) { ball.x = 5; ball.vx = Math.abs(ball.vx); } else if (ball.x > W - 5) { ball.x = W - 5; ball.vx = -Math.abs(ball.vx); }
+        if (ball.y < 5) { ball.y = 5; ball.vy = Math.abs(ball.vy); } else if (ball.y > H - 5) { ball.y = H - 5; ball.vy = -Math.abs(ball.vy); }
+        const c = Math.floor(ball.x / CW), r = Math.floor(ball.y / RH), b = at(c, r);
+        if (b) {
+          const pc = Math.floor(px / CW), pr = Math.floor(py / RH);
+          if (pc !== c) ball.vx = -ball.vx;
+          if (pr !== r) ball.vy = -ball.vy;
+          if (pc === c && pr === r) ball.vy = -ball.vy;
+          ball.x = px; ball.y = py; hitBrick(ball, b);
+        }
+      }
+      ball.t += dt;
+      if (ball.T === 1 && ball.t >= 1.5) {
+        ball.t = 0; let t = null; for (const b of bricks) if (b.hp > 0 && (!t || b.hp > t.hp)) t = b;
+        if (t) { hurt(t, ballDmg(1) * 3); fx.push({ line: [ball.x, ball.y, t.c * CW + CW / 2, t.r * RH + RH / 2], t: 0.15, col: "#38bdf8" }); }
+      }
+      if (ball.T === 4 && ball.t >= 2) {
+        ball.t = 0; const r = Math.floor(ball.y / RH);
+        for (const b of bricks) if (b.r === r && b.hp > 0) hurt(b, ballDmg(4));
+        fx.push({ line: [0, r * RH + RH / 2, W, r * RH + RH / 2], t: 0.2, col: "#f43f5e" });
+      }
+      if (ball.temp) ball.temp -= dt;
+    }
+    balls = balls.filter(b => !b.temp || b.temp > 0);
+  }
+
+  function step(dt) {
+    if (!bricks) return;
+    dt = Math.min(dt, 0.1);
+    stepBalls(dt);
+    for (const b of bricks) { if (b.pz > 0) { const p = Math.min(dt, b.pz); b.pz -= p; hurt(b, ballDmg(3) * 0.1 * p); } if (b.flash > 0) b.flash -= dt; }
+    bricks = bricks.filter(b => b.hp > 0);
+    fx.forEach(f => f.t -= dt); fx = fx.filter(f => f.t > 0);
+    spawnT += dt;
+    if (bricks.length === 0) { spawnT = 0; shiftDown(); } else if (spawnT >= SPAWN) { spawnT -= SPAWN; shiftDown(); }
+    clickCd -= dt; rateT += dt;
+    if (rateT >= 1) { S.rate = S.rate * 0.8 + (earnedWin / rateT) * 0.2; earnedWin = 0; rateT = 0; }
+    saveT += dt; if (saveT >= 5) { saveT = 0; save(); }
+  }
+
+  function draw() {
+    ctx.fillStyle = "#0f0d2e"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "#f43f5e55"; ctx.beginPath(); ctx.moveTo(0, (ROWS - 1) * RH); ctx.lineTo(W, (ROWS - 1) * RH); ctx.stroke();
+    ctx.font = "bold 13px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (const b of bricks) {
+      const f = Math.min(1, b.hp / b.max), hue = 260 - 220 * Math.min(1, Math.log10(b.max) / 6);
+      ctx.fillStyle = b.flash > 0 ? "#fff" : `hsl(${hue},70%,${30 + 25 * f}%)`; ctx.fillRect(b.c * CW + 2, b.r * RH + 2, CW - 4, RH - 4);
+      if (b.pz > 0) { ctx.strokeStyle = "#84cc16"; ctx.lineWidth = 2; ctx.strokeRect(b.c * CW + 3, b.r * RH + 3, CW - 6, RH - 6); ctx.lineWidth = 1; }
+      ctx.fillStyle = b.flash > 0 ? "#000" : "#fff"; ctx.fillText(fmt(Math.ceil(b.hp)), b.c * CW + CW / 2, b.r * RH + RH / 2);
+    }
+    for (const f of fx) {
+      if (f.line) { ctx.strokeStyle = f.col; ctx.lineWidth = 3; ctx.globalAlpha = Math.min(1, f.t * 6); ctx.beginPath(); ctx.moveTo(f.line[0], f.line[1]); ctx.lineTo(f.line[2], f.line[3]); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 1; }
+      else { ctx.strokeStyle = "#fde68a"; ctx.globalAlpha = f.t / 0.3; ctx.beginPath(); ctx.arc(f.x, f.y, 24 * (1 - f.t / 0.3) + 4, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+    }
+    for (const b of balls) { ctx.fillStyle = b.temp ? "#fde68a" : TYPES[b.T].color; ctx.beginPath(); ctx.arc(b.x, b.y, b.temp ? 6 : 5, 0, 7); ctx.fill(); }
+  }
+
+  const shopRows = [];
+  function buildShop() {
+    const shop = $("shop"); shop.innerHTML = "";
+    TYPES.forEach((t, T) => {
+      const d = document.createElement("div"); d.className = "row";
+      d.innerHTML = `<h3 style="color:${t.color}"></h3><small>${t.desc}</small><div class="btns"><button data-k="n"></button><button data-k="dmg"></button><button data-k="spd"></button></div>`;
+      d.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => { buy(T, btn.dataset.k); ui(); }));
+      shop.appendChild(d); shopRows.push(d);
+    });
+  }
+  function buy(T, k) {
+    const s = S.types[TYPES[T].id], cost = k === "n" ? countCost(T) : k === "dmg" ? dmgCost(T) : spdCost(T);
+    if (S.coins < cost || (k === "spd" && ballSpd(T) >= 520)) return false;
+    S.coins -= cost; s[k]++; if (k === "n") addBall(T); return true;
+  }
+  function ui() {
+    $("coins").textContent = fmt(S.coins); $("income").textContent = fmt(S.rate) + "/s"; $("wave").textContent = S.wave + " (best " + S.best + ")"; $("mult").textContent = "x" + mult().toFixed(2);
+    TYPES.forEach((t, T) => {
+      const s = S.types[t.id], d = shopRows[T], bs = d.querySelectorAll("button");
+      d.querySelector("h3").textContent = `${t.name} ×${s.n} · dmg ${fmt(ballDmg(T))} · speed ${Math.round(ballSpd(T))}`;
+      bs[0].textContent = `Buy ball ${fmt(countCost(T))}`; bs[0].disabled = S.coins < countCost(T);
+      bs[1].textContent = `Damage ${fmt(dmgCost(T))}`; bs[1].disabled = S.coins < dmgCost(T);
+      const maxed = ballSpd(T) >= 520; bs[2].textContent = maxed ? "Speed max" : `Speed ${fmt(spdCost(T))}`; bs[2].disabled = maxed || S.coins < spdCost(T);
+    });
+    const g = prestigeGain(); $("prestige").disabled = g < 1; $("prestige").textContent = g < 1 ? "Prestige (earn 20K coins this run)" : `Prestige: +${g} pts (x${(1 + 0.25 * (S.pts + g)).toFixed(2)} forever)`;
+  }
+  function prestige() {
+    const g = prestigeGain(); if (g < 1) return false;
+    const pts = S.pts + g, best = S.best, rate = S.rate; S = fresh(); S.pts = pts; S.best = best; S.rate = rate;
+    rebuildField(); save(); ui(); say(`Prestiged! Permanent multiplier is now x${mult().toFixed(2)}.`); return true;
+  }
+
+  function offline() {
+    const secs = Math.min(8 * 3600, (Date.now() - S.saved) / 1000);
+    if (secs > 60 && S.rate > 0) { const gain = S.rate * secs * 0.5; earn(gain); say(`Welcome back! While you were away ${Math.round(secs / 60)} min you earned ${fmt(gain)} coins.`); }
+  }
+
+  canvas.addEventListener("pointerdown", e => {
+    if (!running || clickCd > 0) return; clickCd = 0.2;
+    const r = canvas.getBoundingClientRect(); addBall(0, (e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H, 8);
+  });
+
+  let last = 0;
+  function loop(t) {
+    const dt = Math.min(0.1, (t - last) / 1000 || 0); last = t;
+    if (running) { step(dt); uiT += dt; if (uiT > 0.2) { uiT = 0; ui(); } }
+    draw(); requestAnimationFrame(loop);
+  }
+  function start() { $("title").classList.add("hidden"); if (running) return; running = true; offline(); ui(); }
+  $("play").addEventListener("click", start);
+  $("reset").addEventListener("click", () => { if (confirm("Erase your save?")) { localStorage.removeItem(SAVE); load(); rebuildField(); ui(); } });
+  $("prestige").addEventListener("click", prestige);
+  addEventListener("beforeunload", save);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+
+  earnedWin = 0; rateT = 0; saveT = 0; uiT = 0;
+  load(); buildShop();
+  if (S.run === 0 && S.types.basic.n === 0) S.types.basic.n = 1;
+  rebuildField(); ui();
+  requestAnimationFrame(loop);
+  window.IB = { step, buy, prestige, start, get S() { return S; }, get bricks() { return bricks; }, TYPES, countCost, dmgCost, spdCost, prestigeGain, ui, fmt, save };
+})();
+</script><script src="../ads.js"></script></body></html>
