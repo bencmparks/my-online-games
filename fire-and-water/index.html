@@ -67,11 +67,10 @@ const LEVELS = [
   h.Z("G", 21, 15, 1); h.S(22, 14, 2, 2); h.S(24, 12, 2, 4); h.S(26, 10, 3, 6); h.door(27, 28, 9);
   h.gem("r", 13, 13); h.gem("b", 16, 13); h.gem("r", 5, 13); h.gem("b", 7, 13); h.gem("r", 23, 13); h.gem("b", 25, 11);
 } },
-{ name: "Tower Climb", par: 75, hint: "Climb the ledges to the top. Lava and water pools lie in the way, so mind your colour.", build(h) {
+{ name: "Tower Climb", par: 75, hint: "Hop up the staircase of ledges to the door. Jump over the pools that hurt your colour; the other player can swim through them.", build(h) {
   h.fs(2, 16); h.ws(3, 16);
-  h.S(5, 15, 5, 1); h.S(11, 13, 6, 1); h.Z("L", 13, 12, 2); h.S(18, 11, 6, 1); h.Z("W", 20, 10, 2); h.S(25, 9, 4, 1);
-  h.S(18, 7, 5, 1); h.S(12, 5, 5, 1); h.Z("G", 14, 4, 1); h.S(5, 3, 6, 1); h.door(6, 7, 2);
-  h.gem("r", 13, 12); h.gem("b", 20, 10); h.gem("b", 7, 14); h.gem("r", 20, 6); h.gem("r", 27, 8); h.gem("b", 10, 2);
+  h.S(5, 15, 5, 1); h.S(11, 13, 5, 1); h.Z("L", 13, 12, 2); h.S(17, 11, 5, 1); h.Z("W", 19, 10, 2); h.S(23, 9, 6, 1); h.Z("L", 26, 8, 1); h.door(27, 28, 8);
+  h.gem("r", 13, 12); h.gem("b", 19, 10); h.gem("b", 7, 14); h.gem("r", 14, 12); h.gem("b", 20, 10); h.gem("r", 26, 8);
 } },
 { name: "Elevator", par: 70, hint: "The elevator loops forever. Ride it up, then cross the hazards on the top floor.", build(h) {
   h.fs(1, 16); h.ws(2, 16); h.mover(3, 17, 3, 0, -8, 0, 1.5); h.S(6, 9, 23, 1);
