@@ -230,7 +230,8 @@
     cx.restore();
   }
   function drawSlot(k, i) {
-    const sl = S[k][i], r = slotRect(k, i), [x, y] = ctr(r);
+    const sl = S[k][i]; if (!sl) return;
+    const r = slotRect(k, i), [x, y] = ctr(r);
     pill(r[0], r[1], r[2], r[3], 10, k === "grill" ? "#374151" : k === "toast" ? "#d1d5db" : k === "fry" ? "#fcd34d" : "#bae6fd");
     const T = cookT[k](), prog = sl.s === "cook" ? sl.p / T : sl.s === "empty" ? 0 : 1;
     cx.textAlign = "center";

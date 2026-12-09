@@ -7,6 +7,8 @@ any time I ask to create a new game a new minigame add a link  to the game page
 
 The gateway has a "2 player games" toggle button that shows only cards marked with the data-2p attribute in root `index.html`. When a new game has a 2-player mode (local or online), add `data-2p` to its card (`<a class="game-card" data-2p href="...">`).
 
+The gateway also has category chips (Cars, 3D, Sports, Fighting, Shooters and space, Puzzle, Words and trivia, Cards and board, Runners and platformers, Idle and tycoon, Adventure and story, Strategy, Creative, Arcade). Categories come from the `CATS` list in the filter script of root `index.html` (game folder names per category) and from an optional `data-cat="car 3d"` attribute on the card using the ids `car 3d sports fight shoot puzzle words cards runner idle story strategy creative arcade`. When a new game is added, give its card `data-cat` with the matching ids.
+
 ## games
 
 Keep a list of my games here.

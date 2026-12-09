@@ -54,6 +54,7 @@
 
     .sortbar { margin: .6rem 0; } .sortbar button { min-height: 0; padding: .35rem .7rem; border-radius: .4rem; border: 1px solid #94a3b8; background: #fef08a; color: #172554; font: inherit; font-weight: bold; cursor: pointer; } .arranging .game-card { cursor: grab; outline: 2px dashed #6366f1; position: relative; } .game-card.dragging { opacity: .4; } .mv { position: absolute; top: .4rem; display: flex; gap: .3rem; right: .4rem; } .mv button { min-height: 0; width: 2rem; height: 2rem; padding: 0; background: #fff; border: 1px solid #6366f1; border-radius: .4rem; cursor: pointer; font-size: 1rem; } .sortbar select { padding: .4rem; border-radius: .4rem; border: 1px solid #94a3b8; font: inherit; } html.dark .sortbar { color: #e2e8f0; } html.dark .sortbar select { background: #0f172a; color: #e2e8f0; border-color: #475569; }
     #only2p.on { background: #22c55e; border-color: #fff; color: #052e16; font-weight: bold; }
+    #cats { display: flex; flex-wrap: wrap; gap: .4rem; } #cats .chip { background: #e0e7ff; } #cats .chip.on { background: #22c55e; border-color: #fff; color: #052e16; }
     #search { width: 100%; padding: .7rem 1rem; border-radius: 999px; border: .15rem solid rgb(255 255 255 / 70%); background: rgb(255 255 255 / 92%); color: #172554; font: inherit; font-size: 1.05rem; }
     html.dark #search { background: #0f172a; color: #e2e8f0; border-color: #475569; }
     #noMatch { color: #fef3c7; font-weight: bold; }
@@ -195,6 +196,7 @@
     <p class="intro">Pick a game and start playing.</p>
     <a class="game-card" href="profile/">Create or unlock a local profile to save progress in this browser.</a>
     <p class="sortbar"><button id="only2p" type="button" aria-pressed="false">👥 2 player games</button></p>
+    <p class="sortbar" id="cats" aria-label="Game categories"></p>
     <p class="sortbar"><input id="search" type="search" placeholder="🔍 Search games..." aria-label="Search games" autocomplete="off"> <span id="noMatch" hidden>No games match.</span></p>
     <p class="sortbar"><label>Sort games: <select id="sort"><option value="default">Original order</option><option value="newest">Newest first</option><option value="az">A to Z</option><option value="za">Z to A</option><option value="most">Most played</option><option value="recent">Recently played</option><option value="custom">My own order</option></select></label> <button id="arrange" type="button" hidden>Arrange: off</button> <span id="arrangeHint" hidden>Drag cards, or use the arrows, to put them where you want.</span></p>
     <section class="games" aria-label="Games">
@@ -505,10 +507,43 @@
       var two = document.getElementById("only2p"), only2 = false;
       try { only2 = localStorage.getItem("only2p") === "1"; } catch (e) {}
       var q = document.getElementById("search"), none = document.getElementById("noMatch"), box = document.querySelector(".games");
+      // Categories: add a key here, or put data-cat="car 3d" on the card itself.
+      var CATS = [
+        ["car", "🚗 Cars", "kart-rush drift-racer hill-climb stunt-bike taxi-rush parking-jam monster-truck bumper-cars rocket-soccer"],
+        ["3d", "🧊 3D", "zombie-apocalypse/3d.html funcraft/hub.html kart-rush hide-and-seek freeze-tag rocket-soccer cliff-flips slope-roll tunnel-run helix-drop capture-the-flag"],
+        ["sports", "⚽ Sports", "baseball bowling hoops mini-golf archery air-hockey robot-soccer ultimate-frisbee dodgeball head-soccer basket-duel soccer-physics penalty-kicks sprint-100 pool-8 darts horse-derby horse-lasso equestrian ski-rush frizby-flick target-toss fishing-frenzy rocket-soccer ping-pong-pop neon-pong carrom"],
+        ["fight", "⚔️ Fighting", "stick-duel stick-fight boxing-random sumo-push gun-mayhem jedi-knight ragdoll-archers tank-duel dragon-shield army-clash trench-wars stick-war bomb-arena fighter-merge light-cycles tank-battalion capture-the-flag dodgeball"],
+        ["shoot", "🚀 Shooters and space", "zombie-apocalypse zombie-apocalypse/3d.html sky-ace space-rocks star-invaders missile-defense alien-atack bullet-hell moon-lander meteor-dodge star-catch rebellion-riot commando sniper-shot tank-battalion bubble-pop-shooter marble-shooter cannon-blast plant-defense"],
+        ["puzzle", "🧩 Puzzle", "match-3 gem-merge memory-match minesweeper lights-out slide-puzzle mini-sudoku block-drop block-blast water-sort tile-match number-merge 2048-classic elements-2048 pipe-panic pixel-picross code-breaker box-pusher mahjong flow-lines tower-of-hanoi element-merging rope-cut bridge-builder escape-room bubble-pop-shooter marble-shooter"],
+        ["words", "🔤 Words and trivia", "word-dash hangman word-guess quick-calc type-rush guess-who i-have-a-dream token-drop higher-lower"],
+        ["cards", "🃏 Cards and board", "connect-4 tic-tac-toe chess mancala checkers dots-and-boxes battleship blackjack solitaire hearts spades uno-cards ludo backgammon reversi dominoes carrom rock-paper-scissors dice-duel cup-shuffle mahjong party guess-who code-breaker"],
+        ["runner", "🏃 Runners and platformers", "frog-leap flappy-parrot sky-hop desert-dash waveway-surfers radish-dad apple-knight plonk-escape life-of-a-thief fire-and-water swing-hook rail-runner hop-road neon-dash dino-run color-switch stick-parkour crowd-runner gravity-flip jetpack-rush subway-dash zombie-swarm cube-hopper gold-raider jelly-jump super-pixel-bros ledge-launch ledge-throw cliff-flips ski-rush tunnel-run slope-roll paper-plane pig-escape helix-drop maze-runner"],
+        ["idle", "💰 Idle and tycoon", "flamingo-clicker space-mine-idle life-clicker cafe-tycoon idle-breakout lemonade-stand burger-rush pizza-shop pet-care merge-blast dig-deep"],
+        ["story", "🧙 Adventure and story", "hogwarts-adventure evan-rodeo fredrick-patterson equestrian pig-escape escape-room funcraft/hub.html i-have-a-dream jedi-knight"],
+        ["strategy", "🏰 Strategy", "tower-defense plant-defense army-clash stick-war trench-wars fighter-merge missile-defense army-commando"],
+        ["creative", "🎨 Creative", "coloring-studio quick-draw element-playground chemistry-lab funcraft/hub.html animal-lift element-merging"],
+        ["arcade", "🕹️ Arcade", "snake breakout brick-breaker-blast pinball plinko maze-muncher snake-vs-block light-cycles worm-zone fish-eater alien-king army-commando balloon-pop fruit-slice mole-smash color-echo ice-cream-maze bird-slinger knife-hit stack-tower bubble-trouble gold-raider maze-runner"]
+      ], lookup = {}, cat = "", bar = document.getElementById("cats");
+      try { cat = localStorage.getItem("gameCat") || ""; } catch (e) {}
+      CATS.forEach(function (c) { c[2].split(" ").forEach(function (k) { (lookup[k] = lookup[k] || []).push(c[0]); }); });
+      function catsOf(a) {
+        var full = (a.getAttribute("href") || "").replace(/\/$/, ""), list = lookup[full] || lookup[full.split("/")[0]] || [];
+        return list.concat((a.getAttribute("data-cat") || "").split(/\s+/).filter(Boolean));
+      }
+      function catOk(a) { return !cat || catsOf(a).indexOf(cat) >= 0; }
+      function paintCats() {
+        Array.prototype.forEach.call(bar.children, function (b) { var on = b.getAttribute("data-c") === cat; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+      }
+      [["", "🎮 All games"]].concat(CATS).forEach(function (c) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = c[1]; b.setAttribute("data-c", c[0]);
+        b.onclick = function () { cat = c[0]; try { localStorage.setItem("gameCat", cat); } catch (e) {} paintCats(); filter(); };
+        bar.appendChild(b);
+      });
+      paintCats();
       function filter() {
         var s = q.value.trim().toLowerCase(), words = s.split(/\s+/).filter(Boolean), shown = 0;
         Array.prototype.forEach.call(box.querySelectorAll(".game-card"), function (a) {
-          var txt = a.textContent.toLowerCase(), ok = words.every(function (w) { return txt.indexOf(w) >= 0; }) && (!only2 || a.hasAttribute("data-2p"));
+          var txt = a.textContent.toLowerCase(), ok = words.every(function (w) { return txt.indexOf(w) >= 0; }) && (!only2 || a.hasAttribute("data-2p")) && catOk(a);
           a.style.display = ok ? "" : "none"; if (ok) shown++;
         });
         none.hidden = shown > 0;
