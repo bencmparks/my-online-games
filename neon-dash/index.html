@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neon Dash | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0b0720; color: #e9e5ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0b0720, #1d0b3d); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #22d3ee; border-radius: 1.25rem; background: rgb(15 8 40 / 92%); text-align: center; box-shadow: 0 0 1.5rem #22d3ee66; } a { color: #67e8f9; } h1 { margin: .5rem 0; color: #f0abfc; text-shadow: 0 0 .6rem #d946ef; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #22d3ee; border-radius: .6rem; background: #000; touch-action: none; cursor: pointer; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #22d3ee; color: #0b0720; cursor: pointer; font: inherit; font-weight: bold; }
+    button:hover { background: #a5f3fc; } .bar { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; align-items: center; margin: .5rem 0; }
+    #levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .6rem; margin: .8rem 0; }
+    #levels button { display: grid; gap: .2rem; padding: .7rem .4rem; border: .15rem solid var(--c); background: #150c30; color: #fff; box-shadow: 0 0 .7rem var(--c); }
+    #levels button:hover { background: #24104d; } #levels b { font-size: 1.5rem; color: var(--c); } #levels small { color: #c4b5fd; }
+    .meter { height: .4rem; border-radius: .2rem; background: #2e1d5c; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--c); }
+    label { cursor: pointer; font-weight: bold; color: #fde68a; } #hint { color: #c4b5fd; min-height: 1.4rem; font-size: .95rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🔷 Neon Dash</h1>
+  <div id="select">
+    <p>Auto-run, jump spikes, ride pads and portals, reach 100%. Pick a level.</p>
+    <div class="bar"><label><input type="checkbox" id="practiceBox"> Practice mode (checkpoints)</label><button id="muteBtn" type="button">🔊 Sound on</button></div>
+    <div id="levels"></div>
+  </div>
+  <div id="stage" hidden>
+    <div class="bar"><button id="menuBtn" type="button">☰ Levels</button><button id="practiceBtn" type="button">Practice: off</button><button id="cpBtn" type="button" hidden>⚑ Checkpoint (C)</button><button id="muteBtn2" type="button">🔊</button></div>
+    <canvas id="game" width="800" height="450" aria-label="Neon Dash game"></canvas>
+  </div>
+  <p id="hint">Space / ↑ / click / tap to jump (hold to keep jumping). Practice: C checkpoint, X remove, P toggle, Esc menu.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const T = 40, H = 8, DT = 1 / 60, GRAV = 75, V0 = 17, PADV = 24, SHIPA = 42, SHIPMAX = 9.5, GY = 380, W = 800, HT = 450;
+  const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+  const DEFS = [
+    { name: "First Steps", speed: 9, hue: 190, seed: 11, n: 14, rest: [8, 12], sg: 5, gapMax: 2, pool: ["spike1", "spike1", "spike2", "gap"] },
+    { name: "Block Party", speed: 9.5, hue: 140, seed: 22, n: 18, rest: [8, 12], sg: 5, gapMax: 2, pool: ["spike1", "spike2", "spikeGap", "block1", "stairs", "platSpike", "gap"] },
+    { name: "Spring Loaded", speed: 10, hue: 50, seed: 33, n: 20, rest: [8, 12], sg: 5, gapMax: 3, pool: ["spike2", "spikeGap", "stairs", "platSpike", "gap", "padPit", "padSpikes", "wall"] },
+    { name: "Upside Down", speed: 10, hue: 280, seed: 44, n: 12, rest: [8, 12], sg: 5, gapMax: 3, flipN: 3, pool: ["spike2", "spikeGap", "platSpike", "padPit", "wall", "flip", "flip"] },
+    { name: "Rocket Run", speed: 10, hue: 330, seed: 55, n: 14, rest: [8, 12], sg: 5, gapMax: 3, shipGap: 5, pool: ["spike2", "stairs", "gap", "padSpikes", "ship", "ship"] },
+    { name: "Neon Nights", speed: 10.5, hue: 250, seed: 66, n: 20, rest: [8, 12], sg: 4, gapMax: 3, flipN: 3, shipGap: 5, shipSpikes: 1, pool: ["spike2", "spikeGap", "stairs", "platSpike", "padPit", "wall", "flip", "ship"] },
+    { name: "Zig Zag", speed: 10.5, hue: 20, seed: 77, n: 22, rest: [8, 12], sg: 4, gapMax: 3, flipN: 4, shipGap: 4, shipSpikes: 1, pool: ["spike2", "spikeGap", "platSpike", "gap", "padSpikes", "wall", "flip", "ship"] },
+    { name: "Overdrive", speed: 11, hue: 0, seed: 88, n: 18, rest: [8, 12], sg: 4, gapMax: 3, flipN: 4, shipGap: 4, shipSpikes: 1, pool: ["spike2", "spikeGap", "stairs", "platSpike", "gap", "padPit", "padSpikes", "wall", "flip", "ship"] },
+    { name: "Hyperlane", speed: 11.5, hue: 170, seed: 99, n: 18, rest: [8, 12], sg: 4, gapMax: 3, flipN: 4, shipGap: 4, shipSpikes: 1, pool: ["spike2", "spikeGap", "stairs", "platSpike", "gap", "padPit", "padSpikes", "wall", "flip", "ship"] },
+    { name: "Final Beat", speed: 12, hue: 310, seed: 111, n: 20, rest: [8, 12], sg: 4, gapMax: 3, flipN: 5, shipGap: 4, shipSpikes: 1, pool: ["spike2", "spikeGap", "stairs", "platSpike", "gap", "padPit", "padSpikes", "wall", "flip", "ship", "ship"] }
+  ];
+
+  function buildLevel(idx) {
+    const D = DEFS[idx], rnd = mulberry32(D.seed), pick = a => a[Math.floor(rnd() * a.length)];
+    const L = { idx, name: D.name, speed: D.speed, hue: D.hue, blocks: [], spikes: [], pads: [], portals: [], gaps: [], len: 0, bpm: Math.round(D.speed * 15) };
+    let m = false;
+    const blk = (x, y, w, h) => L.blocks.push({ x, y: m ? H - y - h : y, w, h });
+    const spike = (x, y, d) => L.spikes.push({ x, y: m ? H - 1 - y : y, d: m ? -d : d });
+    const pad = (x, y, d) => L.pads.push({ x, y: m ? H - 1 - y : y, d: m ? -d : d });
+    const portal = (x, t) => L.portals.push({ x, t });
+    const CH = {
+      spike1: x => { spike(x, 0, 1); return 1; },
+      spike2: x => { spike(x, 0, 1); spike(x + 1, 0, 1); return 2; },
+      spikeGap: x => { spike(x, 0, 1); spike(x + D.sg, 0, 1); return D.sg + 1; },
+      block1: x => { blk(x, 0, 1, 1); return 1; },
+      stairs: x => { blk(x, 0, 3, 1); blk(x + 3, 0, 3, 2); return 6; },
+      platSpike: x => { blk(x, 0, 6, 1); spike(x + 4, 1, 1); return 6; },
+      gap: x => { const w = 2 + Math.floor(rnd() * (D.gapMax - 1)); L.gaps.push([x, x + w]); return w; },
+      padPit: x => { pad(x + 1, 0, 1); L.gaps.push([x + 2, x + 6]); return 6; },
+      padSpikes: x => { pad(x + 2, 0, 1); spike(x + 3, 0, 1); spike(x + 4, 0, 1); spike(x + 5, 0, 1); return 6; },
+      wall: x => { pad(x + 2, 0, 1); blk(x + 5, 0, 4, 3); return 9; }
+    };
+    const FLIPPOOL = ["spike1", "spike2", "spikeGap", "block1", "stairs", "platSpike", "wall"];
+    const restOf = () => pick(D.rest);
+    function ship(x, len) {
+      portal(x, "ship");
+      const gap = D.shipGap, end = x + 4 + len, maxF = H - gap;
+      let cx = x + 4, f = 0, first = true;
+      const seg = (w, ff) => {
+        if (ff) blk(cx, 0, w, ff);
+        const c = ff + gap; if (H - c > 0) blk(cx, c, w, H - c);
+        if (D.shipSpikes && w >= 5 && !first && rnd() < .4) { const sx = cx + Math.floor(w / 2); if (rnd() < .5) spike(sx, ff, 1); else spike(sx, c - 1, -1); }
+        cx += w; first = false;
+      };
+      seg(8, 0);
+      while (cx < end - 6) {
+        const w = 5 + Math.floor(rnd() * 4), opts = [];
+        if (f > 0) opts.push(-1); if (f < maxF) opts.push(1);
+        f += pick(opts); seg(w, f);
+      }
+      while (f > 0) { f--; seg(5, f); }
+      seg(5, 0);
+      portal(cx, "cube");
+      return cx - x;
+    }
+    function flip(x) {
+      portal(x, "flip"); m = true;
+      let sx = Math.ceil((x + 12) / 4) * 4, e = sx;
+      for (let k = 0; k < (D.flipN || 3); k++) { const w = CH[pick(FLIPPOOL)](sx); e = sx + w; sx = Math.ceil((e + restOf()) / 4) * 4; }
+      m = false; const px = e + 8; portal(px, "norm");
+      return px - x;
+    }
+    let x = 20, end = x;
+    for (let k = 0; k < D.n; k++) {
+      const t = pick(D.pool);
+      const w = t === "ship" ? ship(x, 40 + Math.floor(rnd() * 30)) : t === "flip" ? flip(x) : CH[t](x);
+      end = x + w; x = Math.ceil((end + restOf()) / 4) * 4;
+    }
+    L.len = end + 14;
+    L.gaps.sort((a, b) => a[0] - b[0]);
+    let fx = -20;
+    for (const g of L.gaps) { L.blocks.push({ x: fx, y: -6, w: g[0] - fx, h: 6 }); fx = g[1]; }
+    L.blocks.push({ x: fx, y: -6, w: L.len + 80 - fx, h: 6 });
+    L.blocks.push({ x: -20, y: H, w: L.len + 100, h: 6 });
+    L.cols = [];
+    const col = i => L.cols[i] || (L.cols[i] = { b: [], s: [], p: [], o: [] });
+    const spread = (o, key, x0, x1) => { for (let i = Math.max(0, Math.floor(x0)); i <= Math.floor(x1); i++) col(i)[key].push(o); };
+    L.blocks.forEach(b => spread(b, "b", b.x, b.x + b.w)); L.spikes.forEach(s => spread(s, "s", s.x, s.x + 1));
+    L.pads.forEach(p => spread(p, "p", p.x, p.x + 1)); L.portals.forEach(p => spread(p, "o", p.x, p.x));
+    for (let i = 0; i <= Math.ceil(L.len) + 2; i++) col(i);
+    return L;
+  }
+
+  const newPlayer = () => ({ x: 2, y: 0, vy: 0, g: 1, mode: "cube", ground: false, rot: 0, dead: false, win: false });
+  const EMPTY = { b: [], s: [], p: [], o: [] };
+
+  function stepP(P, held, L) {
+    if (P.dead || P.win) return;
+    const g = P.g, ox = P.x;
+    if (P.mode === "cube") {
+      if (held && P.ground) { P.vy = g * V0; P.ground = false; }
+      P.vy -= g * GRAV * DT;
+    } else {
+      P.vy += (held ? 1 : -1) * g * SHIPA * DT;
+      if (P.vy > SHIPMAX) P.vy = SHIPMAX; else if (P.vy < -SHIPMAX) P.vy = -SHIPMAX;
+    }
+    const pb = g === 1 ? P.y : H - P.y - 1;
+    P.x += L.speed * DT; P.y += P.vy * DT; P.ground = false;
+    const ci = Math.floor(P.x), cols = [L.cols[ci] || EMPTY, L.cols[ci + 1] || EMPTY];
+    for (const c of cols) for (const s of c.b) {
+      if (!(P.x < s.x + s.w - 0.001 && P.x + 1 > s.x + 0.001)) continue;
+      const b = g === 1 ? P.y : H - P.y - 1, s0 = g === 1 ? s.y : H - s.y - s.h, s1 = s0 + s.h;
+      if (!(b < s1 - 0.001 && b + 1 > s0 + 0.001)) continue;
+      let nb = null;
+      if (pb >= s1 - 0.002) { nb = s1; P.ground = true; }
+      else if (P.mode === "ship" && pb + 1 <= s0 + 0.002) nb = s0 - 1;
+      if (nb === null) { P.dead = true; return; }
+      P.y = g === 1 ? nb : H - nb - 1; P.vy = 0;
+    }
+    if (P.y < -3 || P.y > H + 2) { P.dead = true; return; }
+    for (const c of cols) {
+      for (const s of c.s) {
+        if (P.x + .9 < s.x + .3 || P.x + .1 > s.x + .7) continue;
+        const lo = s.d === 1 ? s.y : s.y + .55, hi = s.d === 1 ? s.y + .45 : s.y + 1;
+        if (P.y + .9 > lo && P.y + .1 < hi) { P.dead = true; return; }
+      }
+      for (const p of c.p) {
+        if (p.d !== g || P.x + 1 < p.x + .1 || P.x > p.x + .9) continue;
+        const lo = p.d === 1 ? p.y : p.y + .7, hi = p.d === 1 ? p.y + .3 : p.y + 1;
+        if (P.y + 1 > lo && P.y < hi) { P.vy = g * PADV; P.ground = false; }
+      }
+    }
+    const c0 = ox + .5, c1 = P.x + .5;
+    for (const c of [L.cols[Math.floor(c0)] || EMPTY, L.cols[Math.floor(c1)] || EMPTY]) for (const o of c.o) {
+      if (o.x > c0 && o.x <= c1) {
+        if (o.t === "flip") P.g = -1; else if (o.t === "norm") P.g = 1; else if (o.t === "ship") P.mode = "ship"; else P.mode = "cube";
+        P.ground = false;
+      }
+    }
+    if (P.mode === "cube") {
+      if (!P.ground) P.rot += g * 400 * DT; else P.rot = Math.round(P.rot / 90) * 90;
+    } else P.rot = Math.atan2(-P.vy * g, L.speed) * 180 / Math.PI;
+    if (P.x >= L.len) P.win = true;
+  }
+  window.ND = { DEFS, buildLevel, newPlayer, stepP, DT };
+
+  // ---------- game ----------
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  let save = { best: [], attempts: [] };
+  try { save = GameProfiles.getGame("neon-dash", save); } catch (e) { }
+  save.best = save.best || []; save.attempts = save.attempts || [];
+  const persist = () => { try { GameProfiles.saveGame("neon-dash", save); } catch (e) { } };
+  let state = "menu", L = null, P = null, held = false, practice = false, cps = [], attempt = 1, deadT = 0, trail = [], parts = [], lastCp = 0, shake = 0, winT = 0, muted = false;
+
+  function buildMenu() {
+    const box = $("levels"); box.innerHTML = "";
+    DEFS.forEach((d, i) => {
+      const b = document.createElement("button"), best = save.best[i] || 0;
+      b.type = "button"; b.style.setProperty("--c", `hsl(${d.hue} 90% 60%)`);
+      b.innerHTML = `<b>${i + 1}</b><span>${d.name}</span><small>Best ${best}%${best >= 100 ? " ★" : ""} · ${save.attempts[i] || 0} tries</small><span class="meter"><i style="width:${best}%"></i></span>`;
+      b.onclick = () => startLevel(i); box.appendChild(b);
+    });
+  }
+  function startLevel(i) {
+    initAudio(); L = buildLevel(i); practice = $("practiceBox").checked; cps = []; attempt = 1; held = false; muteSync();
+    $("select").hidden = true; $("stage").hidden = false; syncPractice(); respawn(true);
+  }
+  function syncPractice() { $("practiceBtn").textContent = "Practice: " + (practice ? "on" : "off"); $("cpBtn").hidden = !practice; $("practiceBox").checked = practice; }
+  function respawn(fresh) {
+    if (practice && cps.length && !fresh) P = Object.assign({}, cps[cps.length - 1]); else { P = newPlayer(); if (!practice) cps = []; }
+    trail = []; parts = []; state = "play"; lastCp = P.x; startMusic();
+  }
+  function goMenu() { stopMusic(); state = "menu"; $("stage").hidden = true; $("select").hidden = false; buildMenu(); }
+  function place() { if (state === "play" && P && !P.dead) { cps.push(Object.assign({}, P)); sfx("cp"); } }
+  function onDeath() {
+    state = "dead"; deadT = .7; shake = .3; stopMusic(); sfx("die");
+    for (let i = 0; i < 40; i++) { const a = Math.random() * 6.283, s = 3 + Math.random() * 9; parts.push({ x: P.x + .5, y: P.y + .5, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: .6 + Math.random() * .5, c: i % 2 ? "#22d3ee" : "#f0abfc" }); }
+    if (!practice) { const i = L.idx; save.attempts[i] = (save.attempts[i] || 0) + 1; const pc = Math.floor(P.x / L.len * 100); if (pc > (save.best[i] || 0)) save.best[i] = pc; persist(); }
+    attempt++;
+    if (practice && cps.length > 1 && P.x - cps[cps.length - 1].x < 3) cps.pop();
+  }
+  function onWin() {
+    state = "win"; winT = .6; stopMusic(); sfx("win");
+    for (let i = 0; i < 60; i++) parts.push({ x: P.x + .5, y: 4, vx: (Math.random() - .5) * 14, vy: Math.random() * 10, life: 1.2, c: `hsl(${Math.random() * 360} 90% 60%)` });
+    if (!practice) { const i = L.idx; save.best[i] = 100; save.attempts[i] = (save.attempts[i] || 0) + 1; persist(); }
+  }
+  function tick() {
+    if (state === "dead") { deadT -= DT; if (deadT <= 0) respawn(false); return; }
+    if (state !== "play") return;
+    stepP(P, held, L);
+    trail.push({ x: P.x, y: P.y, r: P.rot }); if (trail.length > 16) trail.shift();
+    if (practice && P.ground && P.mode === "cube" && P.x - lastCp > L.speed * 4) { lastCp = P.x; cps.push(Object.assign({}, P)); }
+    if (P.dead) onDeath(); else if (P.win) onWin();
+  }
+
+  // ---------- audio ----------
+  let ac = null, master = null, timer = null, nextT = 0, eighth = 0, beatDur = .5;
+  function initAudio() { try { if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.connect(ac.destination); } muteSync(); if (ac.state === "suspended") ac.resume(); } catch (e) { ac = null; } }
+  function muteSync() { if (master) master.gain.value = muted ? 0 : .35; $("muteBtn").textContent = muted ? "🔇 Sound off" : "🔊 Sound on"; $("muteBtn2").textContent = muted ? "🔇" : "🔊"; }
+  function tone(t, f, d, type, vol, f2) {
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + .02);
+  }
+  function noise(t, d, vol, hp) {
+    const n = Math.floor(ac.sampleRate * d), buf = ac.createBuffer(1, n, ac.sampleRate), a = buf.getChannelData(0); for (let i = 0; i < n; i++) a[i] = Math.random() * 2 - 1;
+    const s = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter(); s.buffer = buf; f.type = "highpass"; f.frequency.value = hp;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + d); s.connect(f); f.connect(g); g.connect(master); s.start(t);
+  }
+  const BASS = [55, 55, 82.4, 55, 65.4, 65.4, 98, 73.4], ARP = [0, 4, 7, 12, 7, 4, 0, 7];
+  function sched() {
+    if (!ac) return;
+    while (nextT < ac.currentTime + .15) {
+      const i = eighth, t = nextT, bar = Math.floor(i / 8) % 4, root = BASS[(Math.floor(i / 8) * 2 + (i % 8 >= 4 ? 1 : 0)) % 8];
+      if (i % 2 === 0) tone(t, 140, .12, "sine", .9, 40);
+      if (i % 8 === 4) noise(t, .12, .35, 1500);
+      if (i % 2 === 1) noise(t, .04, .12, 7000);
+      tone(t, root * (i % 2 ? 2 : 1), beatDur / 2 * .9, "sawtooth", .13);
+      if (bar >= 1) tone(t, 440 * Math.pow(2, (ARP[i % 8] + (bar === 2 ? 3 : 0)) / 12), beatDur / 2 * .8, "square", .05);
+      eighth++; nextT += beatDur / 2;
+    }
+  }
+  function startMusic() {
+    stopMusic(); if (!ac || !L) return;
+    beatDur = 4 / L.speed; nextT = ac.currentTime + .05; eighth = Math.floor(P.x / 4) * 2;
+    timer = setInterval(sched, 25);
+  }
+  function stopMusic() { if (timer) clearInterval(timer); timer = null; }
+  function sfx(k) {
+    if (!ac) return; const t = ac.currentTime;
+    if (k === "jump") tone(t, 300, .1, "square", .12, 650);
+    else if (k === "die") { noise(t, .35, .6, 300); tone(t, 220, .3, "sawtooth", .3, 40); }
+    else if (k === "win") [0, 4, 7, 12].forEach((s, i) => tone(t + i * .1, 523 * Math.pow(2, s / 12), .3, "triangle", .25));
+    else if (k === "cp") tone(t, 880, .1, "sine", .2);
+  }
+
+  // ---------- render ----------
+  const sx = x => (x - camX) * T, sy = y => GY - y * T; let camX = 0;
+  const hsl = (h, s, l, a = 1) => `hsla(${h} ${s}% ${l}% / ${a})`;
+  function draw() {
+    if (state === "menu" || !L) return;
+    const h = L.hue, pulse = 1 - ((P.x / 4) % 1);
+    camX = P.x - 5;
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - .5) * shake * 30, (Math.random() - .5) * shake * 30);
+    const bg = ctx.createLinearGradient(0, 0, 0, HT); bg.addColorStop(0, hsl(h, 70, 10)); bg.addColorStop(1, hsl(h + 40, 70, 22));
+    ctx.fillStyle = bg; ctx.fillRect(-20, -20, W + 40, HT + 40);
+    ctx.fillStyle = hsl(h, 90, 60, .05 + pulse * .1); ctx.fillRect(-20, -20, W + 40, HT + 40);
+    ctx.strokeStyle = hsl(h, 80, 60, .12); ctx.lineWidth = 1;
+    const off = (camX * T * .4) % 80; for (let x = -off; x < W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, HT); ctx.stroke(); }
+    for (let k = 0; k < 6; k++) { const bx = ((k * 190 - camX * T * .2) % (W + 200) + W + 200) % (W + 200) - 100; ctx.fillStyle = hsl(h + k * 20, 80, 50, .08 + pulse * .05); ctx.beginPath(); ctx.arc(bx, 150 + (k % 3) * 60, 50 + pulse * 12, 0, 7); ctx.fill(); }
+    const c0 = Math.max(0, Math.floor(camX) - 1), c1 = Math.ceil(camX + W / T) + 1, seen = new Set();
+    ctx.lineJoin = "round";
+    for (let i = c0; i <= c1; i++) {
+      const c = L.cols[i]; if (!c) continue;
+      for (const b of c.b) {
+        if (seen.has(b)) continue; seen.add(b);
+        const x = sx(b.x), y = sy(b.y + b.h), w = b.w * T, ht = b.h * T;
+        ctx.fillStyle = hsl(h, 60, 14); ctx.fillRect(x, y, w, ht);
+        ctx.strokeStyle = hsl(h, 95, 62); ctx.lineWidth = 2; ctx.shadowColor = hsl(h, 95, 60); ctx.shadowBlur = 8; ctx.strokeRect(x + 1, y + 1, w - 2, ht - 2); ctx.shadowBlur = 0;
+        if (b.h <= 4 && b.w <= 12) { ctx.strokeStyle = hsl(h, 80, 55, .3); ctx.lineWidth = 1; for (let u = 1; u < b.w; u++) { ctx.beginPath(); ctx.moveTo(x + u * T, y); ctx.lineTo(x + u * T, y + ht); ctx.stroke(); } for (let v = 1; v < b.h; v++) { ctx.beginPath(); ctx.moveTo(x, y + v * T); ctx.lineTo(x + w, y + v * T); ctx.stroke(); } }
+      }
+      for (const s of c.s) {
+        if (seen.has(s)) continue; seen.add(s);
+        const x = sx(s.x), y = sy(s.y + 1); ctx.beginPath();
+        if (s.d === 1) { ctx.moveTo(x + 2, y + T); ctx.lineTo(x + T / 2, y + 2); ctx.lineTo(x + T - 2, y + T); } else { ctx.moveTo(x + 2, y); ctx.lineTo(x + T / 2, y + T - 2); ctx.lineTo(x + T - 2, y); }
+        ctx.closePath(); ctx.fillStyle = "#1a0510"; ctx.fill(); ctx.strokeStyle = "#ff3d81"; ctx.lineWidth = 2.5; ctx.shadowColor = "#ff3d81"; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+      }
+      for (const p of c.p) {
+        if (seen.has(p)) continue; seen.add(p);
+        const x = sx(p.x), y = p.d === 1 ? sy(p.y + .3) : sy(p.y + 1);
+        ctx.fillStyle = "#fde047"; ctx.shadowColor = "#fde047"; ctx.shadowBlur = 12; ctx.fillRect(x + 4, y, T - 8, .3 * T); ctx.shadowBlur = 0;
+      }
+      for (const o of c.o) {
+        if (seen.has(o)) continue; seen.add(o);
+        const col = { flip: "#38bdf8", norm: "#fb923c", ship: "#f472b6", cube: "#4ade80" }[o.t], x = sx(o.x);
+        const gr = ctx.createLinearGradient(x - 14, 0, x + 14, 0); gr.addColorStop(0, "transparent"); gr.addColorStop(.5, col + "aa"); gr.addColorStop(1, "transparent");
+        ctx.fillStyle = gr; ctx.fillRect(x - 14, sy(H), 28, H * T);
+        ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.beginPath(); ctx.moveTo(x, sy(H)); ctx.lineTo(x, sy(0)); ctx.stroke(); ctx.shadowBlur = 0;
+        ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.textAlign = "center"; ctx.fillText({ flip: "⇅", norm: "⇅", ship: "🚀", cube: "◼" }[o.t], x, sy(H / 2));
+      }
+    }
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; const fx = sx(L.len); ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx, HT); ctx.stroke();
+    for (const c of cps) { const x = sx(c.x + .5), y = sy(c.y + 1.8); ctx.fillStyle = "#4ade80"; ctx.fillRect(x - 1, y, 2, 28); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 14, y + 7); ctx.lineTo(x, y + 14); ctx.fill(); }
+    for (let i = 0; i < trail.length; i++) { const q = trail[i], a = i / trail.length; ctx.fillStyle = hsl(h + 120, 95, 65, a * .35); const s = (.2 + a * .5) * T; ctx.fillRect(sx(q.x + .5) - s / 2, sy(q.y + .5) - s / 2, s, s); }
+    if (!P.dead) drawPlayer();
+    for (const p of parts) { ctx.globalAlpha = Math.max(0, Math.min(1, p.life)); ctx.fillStyle = p.c; ctx.fillRect(sx(p.x) - 3, sy(p.y) - 3, 6, 6); } ctx.globalAlpha = 1;
+    ctx.restore();
+    const pc = Math.min(100, Math.floor(P.x / L.len * 100));
+    ctx.fillStyle = "#0008"; ctx.fillRect(150, 12, 500, 12); ctx.fillStyle = hsl(h, 95, 60); ctx.fillRect(150, 12, 5 * pc, 12); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.strokeRect(150, 12, 500, 12);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "left"; ctx.fillText(pc + "%", 662, 24);
+    ctx.fillText(`${L.idx + 1}. ${L.name}`, 10, 24); ctx.font = "14px Arial"; ctx.fillStyle = "#e9e5ff";
+    ctx.fillText(`Attempt ${attempt}` + (practice ? " · PRACTICE" : ` · Best ${save.best[L.idx] || 0}%`), 10, 44);
+    ctx.textAlign = "center";
+    if (state === "win") { ctx.fillStyle = "#000a"; ctx.fillRect(0, 140, W, 150); ctx.fillStyle = "#fde047"; ctx.font = "bold 44px Arial"; ctx.fillText(practice ? "PRACTICE COMPLETE" : "LEVEL COMPLETE!", W / 2, 205); ctx.font = "20px Arial"; ctx.fillStyle = "#fff"; ctx.fillText(`${attempt} attempt${attempt > 1 ? "s" : ""} · click, tap or press Space`, W / 2, 250); }
+    if (state === "dead" && practice) { ctx.fillStyle = "#fff8"; ctx.font = "16px Arial"; ctx.fillText("Back to checkpoint…", W / 2, 60); }
+  }
+  function drawPlayer() {
+    const cx = sx(P.x + .5), cy = sy(P.y + .5), h = L.hue + 120;
+    ctx.save(); ctx.translate(cx, cy);
+    if (P.mode === "ship") {
+      ctx.rotate(P.rot * Math.PI / 180); if (P.g === -1) ctx.scale(1, -1);
+      ctx.fillStyle = "#f472b6"; ctx.shadowColor = "#f472b6"; ctx.shadowBlur = 12; ctx.beginPath(); ctx.moveTo(-22, 10); ctx.lineTo(-14, -4); ctx.lineTo(22, -2); ctx.lineTo(18, 12); ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = hsl(h, 90, 60); ctx.fillRect(-9, -18, 20, 20); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(-9, -18, 20, 20);
+      ctx.fillStyle = "#fb923c"; ctx.beginPath(); ctx.moveTo(-22, 10); ctx.lineTo(-34 - Math.random() * 8, 4); ctx.lineTo(-18, 0); ctx.fill();
+    } else {
+      ctx.rotate(P.rot * Math.PI / 180); const s = T - 2;
+      ctx.fillStyle = hsl(h, 90, 55); ctx.shadowColor = hsl(h, 95, 60); ctx.shadowBlur = 14; ctx.fillRect(-s / 2, -s / 2, s, s); ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.strokeRect(-s / 2, -s / 2, s, s);
+      ctx.fillStyle = "#0b0720"; ctx.fillRect(-s / 2 + 6, -s / 2 + 6, s - 12, s - 12); ctx.fillStyle = "#fff"; ctx.fillRect(-9, -7, 6, 8); ctx.fillRect(4, -7, 6, 8);
+    }
+    ctx.restore();
+  }
+  function fx(dt) {
+    shake = Math.max(0, shake - dt);
+    for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 20 * dt; p.life -= dt; }
+    parts = parts.filter(p => p.life > 0);
+    if (state === "play" && P && P.ground && Math.random() < .5) parts.push({ x: P.x, y: P.g === 1 ? P.y : P.y + 1, vx: -2 - Math.random() * 2, vy: (Math.random() - .3) * 2 * P.g, life: .3, c: "#fff6" });
+    if (state === "win") winT -= dt;
+  }
+  let last = performance.now(), acc = 0;
+  function frame(ts) {
+    const dt = Math.min(.1, (ts - last) / 1000); last = ts; acc += dt; let n = 0;
+    while (acc >= DT && n < 6) { tick(); acc -= DT; n++; } if (n === 6) acc = 0;
+    fx(dt); draw(); requestAnimationFrame(frame);
+  }
+
+  // ---------- input ----------
+  function press() {
+    initAudio();
+    if (state === "win") { if (winT <= 0) goMenu(); return; }
+    if (!held && state === "play" && P && (P.ground || P.mode === "ship")) sfx("jump");
+    held = true;
+  }
+  const release = () => { held = false; };
+  const isJump = e => e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW";
+  addEventListener("keydown", e => {
+    if (state === "menu") return;
+    if (isJump(e)) { e.preventDefault(); if (!e.repeat) press(); return; }
+    if (e.code === "Enter" && state === "win") press();
+    else if (e.code === "Escape") goMenu();
+    else if (e.code === "KeyC" && practice) place();
+    else if (e.code === "KeyX" && practice) cps.pop();
+    else if (e.code === "KeyP") { practice = !practice; cps = []; syncPractice(); respawn(true); }
+    else if (e.code === "KeyM") toggleMute();
+  });
+  addEventListener("keyup", e => { if (isJump(e)) release(); });
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); press(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(n => canvas.addEventListener(n, release));
+  const toggleMute = () => { muted = !muted; muteSync(); };
+  $("muteBtn").onclick = $("muteBtn2").onclick = e => { initAudio(); toggleMute(); e.target.blur(); };
+  $("menuBtn").onclick = goMenu;
+  $("practiceBtn").onclick = e => { practice = !practice; cps = []; syncPractice(); respawn(true); e.target.blur(); };
+  $("cpBtn").onclick = e => { place(); e.target.blur(); };
+  buildMenu(); requestAnimationFrame(frame);
+  window.ND.start = startLevel; window.ND.get = () => ({ state, P, L });
+})();
+</script><script src="../ads.js"></script></body></html>
