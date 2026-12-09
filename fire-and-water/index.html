@@ -30,7 +30,7 @@
   <p>Fireboy: <b>W A D</b> · Watergirl: <b>← → ↑</b> · 1 Player mode: move with either key set, <b>Tab / Space</b> switches character · Buttons hold gates, levers flip on touch, push boxes.</p>
 </main><script src="../shared/profile.js"></script><script>
 "use strict";
-const TS = 32, COLS = 30, ROWS = 18, SPEED = 3, GRAV = .5, JUMP = 9.2;
+const TS = 32, COLS = 30, ROWS = 18, SPEED = 3.2, GRAV = .48, JUMP = 10.4;
 const cv = document.getElementById("game"), cx = cv.getContext("2d"), ov = document.getElementById("ov");
 const $ = id => document.getElementById(id);
 const CHC = ["#94a3b8", "#facc15", "#c084fc", "#34d399", "#f472b6"];
@@ -207,10 +207,10 @@ document.addEventListener("keydown", e => {
   if (e.code === "Escape") { showMenu(); return; }
   if (S.win && e.code === "Enter") { nextLevel(); return; }
   if (!keys.has(e.code) && !S.win && !S.dead) {
-    if (mode === 2) { if (e.code === "KeyW") S.players[0].jb = 8; if (e.code === "ArrowUp") S.players[1].jb = 8; }
+    if (mode === 2) { if (e.code === "KeyW") S.players[0].jb = 12; if (e.code === "ArrowUp") S.players[1].jb = 12; }
     else {
       if (e.code === "Tab" || e.code === "Space") { S.active = 1 - S.active; beep(520, .06, "triangle"); }
-      if (e.code === "KeyW" || e.code === "ArrowUp") S.players[S.active].jb = 8;
+      if (e.code === "KeyW" || e.code === "ArrowUp") S.players[S.active].jb = 12;
     }
   }
   keys.add(e.code);
@@ -259,7 +259,7 @@ function step() {
   for (const q of S.parts) { q.x += q.vx; q.y += q.vy; q.vy += .1; q.life--; }
   S.parts = S.parts.filter(q => q.life > 0);
   if (S.win) { S.winT++; if (S.winT === 70 && !S.shown) showWin(); return; }
-  if (S.dead) { S.deadT++; if (S.deadT > 75) restart(); return; }
+  if (S.dead) { S.deadT++; if (S.deadT > 45) restart(); return; }
   S.t++;
   computeChannels();
   for (const g of S.gates) g.solid = !S.act[g.ch] && !actors().some(a => ov2(a, g));
@@ -274,7 +274,7 @@ function step() {
     if (!c.j && p.vy < -3) p.vy = -3;
     p.onGround = false;
     moveX(p, p.vx); moveY(p, p.vy);
-    p.coyote = p.onGround ? 7 : Math.max(0, p.coyote - 1);
+    p.coyote = p.onGround ? 11 : Math.max(0, p.coyote - 1);
   }
   for (const b of S.boxes) { b.vy = Math.min(b.vy + GRAV, 12); b.onGround = false; moveY(b, b.vy); }
   for (const lv of S.levers) {
@@ -284,7 +284,7 @@ function step() {
     lv.near = near;
   }
   for (const p of S.players) {
-    const bad = p.type === "fire" ? "WG" : "LG", x0 = Math.floor((p.x + 4) / TS), x1 = Math.floor((p.x + p.w - 4) / TS), y0 = Math.floor((p.y + 8) / TS), y1 = Math.floor((p.y + p.h - 2) / TS);
+    const bad = p.type === "fire" ? "WG" : "LG", x0 = Math.floor((p.x + 8) / TS), x1 = Math.floor((p.x + p.w - 8) / TS), y0 = Math.floor((p.y + 14) / TS), y1 = Math.floor((p.y + p.h - 6) / TS);
     for (let ty = y0; ty <= y1 && !S.dead; ty++) for (let tx = x0; tx <= x1 && !S.dead; tx++) if (bad.includes(tileAt(tx, ty))) kill(p, tileAt(tx, ty));
     if (S.dead) return;
     for (const g of S.gems) {
