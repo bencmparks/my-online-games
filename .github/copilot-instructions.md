@@ -168,6 +168,7 @@ Keep a list of my games here.
 - Pool 8 (`pool-8/`, Top-down 8-ball pool on a felt table with 15 balls and full 8-ball rules. Play a friend on one device or take on a robot at Easy, Normal or Hard; drag back to aim and set power.)
 - Pizza Shop (`pizza-shop/`, Run a cosy pizzeria: roll dough, add sauce, cheese and toppings, bake to the right doneness, cut and serve before customers lose patience. Earn coins and tips, then upgrade your oven, dough speed and toppings.)
 - Plant Defense (`plant-defense/`, Plant sunflowers and shooters on a 5x9 lawn, collect falling sun, and stop waves of cone, bucket, runner and pole-vaulting zombies. Ten levels unlock new plants as you go, with lawn mowers as your last defence.)
+- Parking Jam (`parking-jam/`, Slide the cars out of the way and free the red car through the exit gap. 60 levels from easy to hard, with a minimum-move target, 3 stars, undo and a hint button.)
 
 ## ads
 

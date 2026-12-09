@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parking Jam | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e293b; color: #f1f5f9; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e293b, #334155); }
+    main { width: min(100%, 36rem); padding: 1.25rem; border: .2rem solid #94a3b8; border-radius: 1.25rem; background: rgb(15 23 42 / 90%); text-align: center; } a { color: #bae6fd; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas { display: block; width: min(100%, 30rem); height: auto; margin: .6rem auto; border-radius: .6rem; touch-action: none; user-select: none; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde047; color: #1e293b; cursor: pointer; font: inherit; font-weight: bold; margin: .15rem; } button:disabled { opacity: .45; cursor: default; }
+    #info { display: flex; justify-content: space-around; flex-wrap: wrap; gap: .3rem; font-weight: bold; } #info strong { color: #fde047; } #status { min-height: 1.5rem; color: #fde047; font-weight: bold; }
+    #levels { display: none; grid-template-columns: repeat(5, 1fr); gap: .4rem; margin: .8rem 0; } #levels.show { display: grid; } #levels button { margin: 0; padding: .45rem .2rem; background: #bae6fd; line-height: 1.15; } #levels button.locked { background: #475569; color: #94a3b8; } #levels small { display: block; font-size: .7rem; color: #b45309; } #levels button.locked small { color: #94a3b8; }
+    #win { display: none; } #win.show { display: block; } #win .stars { font-size: 2.2rem; letter-spacing: .2rem; color: #fde047; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🚗 Parking Jam</h1>
+  <div id="info"><span>Level <strong id="lvl">1</strong></span><span>Moves <strong id="moves">0</strong></span><span>Target <strong id="target">-</strong></span><span>Best <strong id="best">-</strong></span></div>
+  <canvas id="game" width="520" height="520" aria-label="Parking Jam board"></canvas>
+  <div id="win"><div class="stars" id="stars"></div><button id="next" type="button">Next level ▶</button></div>
+  <div><button id="undo" type="button">↶ Undo</button><button id="restart" type="button">⟲ Restart</button><button id="hint" type="button">💡 Hint</button><button id="menu" type="button">☰ Levels</button><button id="mute" type="button">🔊</button></div>
+  <div id="levels"></div>
+  <p id="status" aria-live="polite">Drag cars along their lane to free the red car.</p>
+  <p style="font-size:.85rem;color:#94a3b8">Drag or swipe a car · click a car then use arrow keys · Z undo · 3 stars = minimum moves</p>
+</main><script>
+(() => {
+  const N = 6, CELL = 80, PAD = 20, LEVELS = 60, EXIT_ROW = 2;
+  const PALETTE = ["#3b82f6", "#22c55e", "#eab308", "#a855f7", "#f97316", "#14b8a6", "#ec4899", "#64748b", "#84cc16", "#06b6d4", "#f5f5f4", "#1e3a8a"];
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  // car: {x,y,len,h}; pos = x if h else y (the sliding coordinate)
+  const carPos = c => c.h ? c.x : c.y;
+  function grid(cars, pos, skip) {
+    const g = new Array(N * N).fill(-1);
+    cars.forEach((c, i) => { if (i === skip) return; for (let k = 0; k < c.len; k++) g[c.h ? c.y * N + pos[i] + k : (pos[i] + k) * N + c.x] = i; });
+    return g;
+  }
+  function range(cars, pos, i) {
+    const c = cars[i], g = grid(cars, pos, i), at = p => c.h ? g[c.y * N + p] : g[p * N + c.x];
+    let lo = pos[i], hi = pos[i];
+    while (lo > 0 && at(lo - 1) < 0) lo--;
+    while (hi + c.len < N && at(hi + c.len) < 0) hi++;
+    return [lo, hi];
+  }
+  // BFS over positions; one move = slide one car any distance. Returns [[car, newPos], ...] or null.
+  function solve(cars, start, cap = 200000) {
+    const n = cars.length, key = p => { let k = 0; for (let i = 0; i < n; i++) k = k * N + p[i]; return k; };
+    const seen = new Map([[key(start), null]]); let frontier = [start], count = 1;
+    if (start[0] === N - 2) return [];
+    const g = new Int8Array(N * N);
+    while (frontier.length) {
+      const next = [];
+      for (const p of frontier) {
+        g.fill(-1);
+        for (let i = 0; i < n; i++) { const c = cars[i]; for (let k = 0; k < c.len; k++) g[c.h ? c.y * N + p[i] + k : (p[i] + k) * N + c.x] = i; }
+        const pk = key(p);
+        for (let i = 0; i < n; i++) {
+          const c = cars[i], st = c.h ? 1 : N, base = c.h ? c.y * N : c.x;
+          let lo = p[i], hi = p[i];
+          while (lo > 0 && g[base + (lo - 1) * st] < 0) lo--;
+          while (hi + c.len < N && g[base + (hi + c.len) * st] < 0) hi++;
+          for (let t = lo; t <= hi; t++) {
+            if (t === p[i]) continue;
+            const q = p.slice(); q[i] = t; const qk = key(q);
+            if (seen.has(qk)) continue;
+            seen.set(qk, { from: pk, car: i, to: t }); count++;
+            if (i === 0 && t === N - 2) {
+              const path = []; let k = qk;
+              while (seen.get(k)) { const e = seen.get(k); path.push([e.car, e.to]); k = e.from; }
+              return path.reverse();
+            }
+            next.push(q);
+          }
+        }
+        if (count > cap) return null;
+      }
+      frontier = next;
+    }
+    return null;
+  }  const target = i => Math.min(3 + Math.floor(i * 0.3), 20);
+  function tryAdd(cars, r) {
+    const h = r() < .5, len = r() < .25 ? 3 : 2;
+    const x = Math.floor(r() * (h ? N - len + 1 : N)), y = Math.floor(r() * (h ? N : N - len + 1));
+    if (h && y === EXIT_ROW) return false;
+    const g = grid(cars, cars.map(carPos), -1);
+    for (let k = 0; k < len; k++) if (g[h ? y * N + x + k : (y + k) * N + x] >= 0) return false;
+    cars.push({ x, y, len, h }); return true;
+  }
+  const cache = [];
+  function level(i) {
+    if (cache[i]) return cache[i];
+    const r = rng(9001 + i * 7919), want = target(i), maxCars = Math.min(6 + Math.floor(i / 5), 13);
+    let best = null, budget = 300;
+    for (let round = 0; round < 40 && budget > 0 && (!best || best.min < want); round++) {
+      const cars = [{ x: Math.floor(r() * 2), y: EXIT_ROW, len: 2, h: true }];
+      const nc = Math.min(maxCars, 5 + Math.floor(i / 8));
+      for (let a = 0; a < 300 && cars.length < nc; a++) tryAdd(cars, r);
+      budget--; const sol = solve(cars, cars.map(carPos), 8000);
+      if (!sol) continue;
+      let cur = { cars, min: sol.length };
+      for (let it = 0; it < 300 && budget > 0 && cur.min < want; it++) {
+        const c2 = cur.cars.map(c => ({ ...c }));
+        if (c2.length > 3 && r() < .6) c2.splice(1 + Math.floor(r() * (c2.length - 1)), 1);
+        for (let a = 0; a < 40 && c2.length < maxCars; a++) if (tryAdd(c2, r) && r() < .5) break;
+        budget--; const s2 = solve(c2, c2.map(carPos), 8000);
+        if (s2 && s2.length >= cur.min) cur = { cars: c2, min: s2.length };
+      }
+      if (!best || cur.min > best.min) best = cur;
+    }
+    if (!best) best = { cars: [{ x: 0, y: EXIT_ROW, len: 2, h: true }], min: 2 };
+    return cache[i] = best;
+  }
+
+  // ---------- state ----------
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  let save; try { save = JSON.parse(localStorage.getItem("parking-jam")) || {}; } catch { save = {}; }
+  save.stars = save.stars || {}; save.best = save.best || {};
+  const persist = () => { try { localStorage.setItem("parking-jam", JSON.stringify(save)); } catch {} };
+  let cur = 0, L, cars, pos, f, colors, moves, history, selected = -1, drag = null, hintMove = null, won = false, particles = [], lastKey = null, muted = false, actx = null, anim = 0;
+  const unlocked = () => { let u = 0; while (save.stars[u] && u < LEVELS - 1) u++; return u; };
+
+  function beep(freq, dur = .08, type = "sine", vol = .08) {
+    if (muted) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = vol;
+      g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + dur); o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+    } catch {}
+  }
+  function loadLevel(i) {
+    cur = i; L = level(i); cars = L.cars; pos = cars.map(carPos); f = pos.slice();
+    const pool = PALETTE.slice().sort(() => Math.random() - .5);
+    colors = cars.map((c, k) => k === 0 ? "#ef4444" : pool[k % pool.length]);
+    moves = 0; history = []; selected = -1; drag = null; hintMove = null; won = false; particles = []; lastKey = null;
+    $("win").classList.remove("show"); $("levels").classList.remove("show");
+    $("status").textContent = "Drag cars along their lane to free the red car.";
+    updateInfo();
+  }
+  function updateInfo() {
+    $("lvl").textContent = cur + 1; $("moves").textContent = moves; $("target").textContent = L.min; $("best").textContent = save.best[cur] ?? "-";
+    $("undo").disabled = !history.length || won; $("hint").disabled = won;
+  }
+  function commit(i, to, fromKey) {
+    if (to === pos[i] || won) return;
+    history.push({ pos: pos.slice(), moves, lastKey });
+    const key = fromKey ? i + ":" + Math.sign(to - pos[i]) : null;
+    if (!(key && key === lastKey)) moves++;
+    lastKey = key; pos[i] = to; f[i] = to; hintMove = null; beep(300 + Math.random() * 60, .06, "triangle");
+    updateInfo();
+    if (pos[0] === N - 2) win();
+  }
+  const stars = m => m <= L.min ? 3 : m <= Math.ceil(L.min * 1.5) ? 2 : 1;
+  function win() {
+    won = true; selected = -1; const s = stars(moves);
+    save.stars[cur] = Math.max(save.stars[cur] || 0, s);
+    if (save.best[cur] == null || moves < save.best[cur]) save.best[cur] = moves;
+    persist(); updateInfo();
+    $("stars").textContent = "★".repeat(s) + "☆".repeat(3 - s);
+    $("status").textContent = `Solved in ${moves} moves (minimum ${L.min}).`;
+    $("next").style.display = cur < LEVELS - 1 ? "" : "none";
+    setTimeout(() => $("win").classList.add("show"), 600);
+    for (let k = 0; k < 140; k++) particles.push({ x: 260, y: 200, vx: (Math.random() - .5) * 12, vy: -Math.random() * 12 - 2, r: 4 + Math.random() * 4, c: PALETTE[k % PALETTE.length], a: Math.random() * 6, life: 120 + Math.random() * 60 });
+    [523, 659, 784, 1047].forEach((q, k) => setTimeout(() => beep(q, .18, "square", .05), k * 120));
+  }
+  function undo() {
+    if (!history.length || won) return;
+    const h = history.pop(); pos = h.pos; f = pos.slice(); moves = h.moves; lastKey = null; hintMove = null; updateInfo(); beep(220, .06);
+  }
+  function hint() {
+    if (won) return;
+    const p = solve(cars, pos, 400000);
+    if (p && p.length) { hintMove = { car: p[0][0], to: p[0][1] }; selected = p[0][0]; $("status").textContent = `Hint: move the highlighted car (${p.length} moves left at best).`; }
+  }
+
+  // ---------- input ----------
+  function ptr(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height }; }
+  function carAt(p) {
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i], x = PAD + (c.h ? f[i] : c.x) * CELL, y = PAD + (c.h ? c.y : f[i]) * CELL, w = (c.h ? c.len : 1) * CELL, h = (c.h ? 1 : c.len) * CELL;
+      if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) return i;
+    }
+    return -1;
+  }
+  canvas.addEventListener("pointerdown", e => {
+    if (won) return; const p = ptr(e), i = carAt(p); selected = i; if (i < 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    drag = { i, start: cars[i].h ? p.x : p.y, base: pos[i], range: range(cars, pos, i) };
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!drag) return; const p = ptr(e), d = ((cars[drag.i].h ? p.x : p.y) - drag.start) / CELL;
+    f[drag.i] = Math.max(drag.range[0], Math.min(drag.range[1], drag.base + d));
+  });
+  const endDrag = () => {
+    if (!drag) return; const d = drag; drag = null;
+    const to = Math.round(f[d.i]); f[d.i] = pos[d.i]; commit(d.i, to, false);
+  };
+  canvas.addEventListener("pointerup", endDrag); canvas.addEventListener("pointercancel", endDrag);
+  document.addEventListener("keydown", e => {
+    if (e.key === "z" || e.key === "Z") { undo(); return; }
+    const k = { ArrowLeft: [true, -1], ArrowRight: [true, 1], ArrowUp: [false, -1], ArrowDown: [false, 1] }[e.key];
+    if (!k) return; e.preventDefault();
+    if (selected < 0 || won || cars[selected].h !== k[0]) return;
+    const [lo, hi] = range(cars, pos, selected), to = pos[selected] + k[1];
+    if (to >= lo && to <= hi) commit(selected, to, true);
+  });
+
+  // ---------- drawing ----------
+  const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+  function drawCar(i) {
+    const c = cars[i], len = c.len * CELL - 12, wd = CELL - 16;
+    const cx = PAD + ((c.h ? f[i] : c.x) + (c.h ? c.len / 2 : .5)) * CELL, cy = PAD + ((c.h ? c.y : f[i]) + (c.h ? .5 : c.len / 2)) * CELL;
+    ctx.save(); ctx.translate(cx, cy); if (!c.h) ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = "rgba(0,0,0,.35)"; rr(-len / 2 + 3, -wd / 2 + 5, len, wd, 14); ctx.fill();
+    const g = ctx.createLinearGradient(0, -wd / 2, 0, wd / 2); g.addColorStop(0, "rgba(255,255,255,.55)"); g.addColorStop(.15, "rgba(255,255,255,0)"); g.addColorStop(.8, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.45)");
+    ctx.fillStyle = colors[i]; rr(-len / 2, -wd / 2, len, wd, 14); ctx.fill(); ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = selected === i ? 3 : 2; ctx.strokeStyle = selected === i ? "#fff" : "rgba(0,0,0,.45)"; ctx.stroke();
+    const cabW = len * (c.len === 3 ? .5 : .42);
+    ctx.fillStyle = "#0f172a"; rr(-len * .3, -wd / 2 + 8, cabW, wd - 16, 8); ctx.fill();
+    ctx.fillStyle = "#38bdf8"; rr(-len * .3 + cabW - 8, -wd / 2 + 10, 8, wd - 20, 3); ctx.fill();
+    ctx.fillStyle = colors[i]; rr(-len * .3 + 7, -wd / 2 + 13, cabW - 22, wd - 26, 6); ctx.fill(); ctx.fillStyle = g; ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.5)"; rr(-len / 2 + 10, -wd / 2 + 4, len - 20, 4, 2); ctx.fill();
+    ctx.fillStyle = "#fef08a"; ctx.fillRect(len / 2 - 5, -wd / 2 + 4, 4, 9); ctx.fillRect(len / 2 - 5, wd / 2 - 13, 4, 9);
+    ctx.fillStyle = "#b91c1c"; ctx.fillRect(-len / 2 + 1, -wd / 2 + 4, 4, 9); ctx.fillRect(-len / 2 + 1, wd / 2 - 13, 4, 9);
+    ctx.restore();
+  }
+  function draw() {
+    anim++; ctx.clearRect(0, 0, 520, 520);
+    ctx.fillStyle = "#0f172a"; rr(0, 0, 520, 520, 18); ctx.fill();
+    ctx.fillStyle = "#475569"; rr(PAD - 6, PAD - 6, N * CELL + 12, N * CELL + 12, 10); ctx.fill();
+    ctx.fillStyle = "#334155"; ctx.fillRect(PAD, PAD, N * CELL, N * CELL); ctx.fillRect(PAD + N * CELL, PAD + EXIT_ROW * CELL, 20, CELL);
+    ctx.strokeStyle = "rgba(203,213,225,.3)"; ctx.lineWidth = 2; ctx.setLineDash([10, 8]);
+    for (let k = 1; k < N; k++) { ctx.beginPath(); ctx.moveTo(PAD + k * CELL, PAD); ctx.lineTo(PAD + k * CELL, PAD + N * CELL); ctx.moveTo(PAD, PAD + k * CELL); ctx.lineTo(PAD + N * CELL, PAD + k * CELL); ctx.stroke(); }
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#fde047"; ctx.font = "bold 13px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("▶", 510 + Math.sin(anim / 10) * 3, PAD + EXIT_ROW * CELL + CELL / 2);
+    if (won && f[0] < 7.5) f[0] += .15;
+    if (hintMove) {
+      const c = cars[hintMove.car], to = hintMove.to, a = pos[hintMove.car], dir = Math.sign(to - a);
+      const x = PAD + (c.h ? Math.min(a, to) : c.x) * CELL, y = PAD + (c.h ? c.y : Math.min(a, to)) * CELL;
+      const w = c.h ? (Math.abs(to - a) + c.len) * CELL : CELL, h = c.h ? CELL : (Math.abs(to - a) + c.len) * CELL;
+      ctx.strokeStyle = `rgba(253,224,71,${.55 + .4 * Math.sin(anim / 6)})`; ctx.lineWidth = 4; rr(x + 2, y + 2, w - 4, h - 4, 12); ctx.stroke();
+      ctx.fillStyle = "#fde047"; ctx.font = "bold 34px Arial";
+      const mid = to + c.len / 2;
+      ctx.fillText(c.h ? (dir > 0 ? "▶" : "◀") : (dir > 0 ? "▼" : "▲"), PAD + (c.h ? mid : c.x + .5) * CELL, PAD + (c.h ? c.y + .5 : mid) * CELL);
+    }
+    cars.forEach((_, i) => drawCar(i));
+    particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += .3; p.a += .2; p.life--; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillStyle = p.c; ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r); ctx.restore(); });
+    particles = particles.filter(p => p.life > 0 && p.y < 560);
+    requestAnimationFrame(draw);
+  }
+
+  // ---------- menu ----------
+  function buildMenu() {
+    const box = $("levels"), u = unlocked(); box.innerHTML = "";
+    for (let i = 0; i < LEVELS; i++) {
+      const b = document.createElement("button"), s = save.stars[i] || 0;
+      b.innerHTML = `${i + 1}<small>${i <= u ? "★".repeat(s) + "☆".repeat(3 - s) : "🔒"}</small>`;
+      if (i > u) b.className = "locked"; else b.onclick = () => loadLevel(i);
+      box.appendChild(b);
+    }
+  }
+  $("menu").onclick = () => { buildMenu(); $("levels").classList.toggle("show"); };
+  $("undo").onclick = undo; $("restart").onclick = () => loadLevel(cur); $("hint").onclick = hint;
+  $("next").onclick = () => loadLevel(Math.min(cur + 1, LEVELS - 1));
+  $("mute").onclick = () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; };
+
+  window.ParkingJam = { LEVELS, level, solve, carPos, loadLevel, commit, stars, get state() { return { cars, pos, moves, won, min: L.min }; }, hint, get hintMove() { return hintMove; } };
+  loadLevel(unlocked());
+  draw();
+})();
+</script><script src="../ads.js"></script></body></html>
