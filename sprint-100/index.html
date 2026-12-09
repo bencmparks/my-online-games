@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sprint 100 | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #7c2d12; color: #fff7ed; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #7c2d12, #9a3412); }
+    main { width: min(100%, 62rem); padding: 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(67 20 7 / 90%); text-align: center; } a { color: #fed7aa; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #0c4a6e; touch-action: none; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #7c2d12; cursor: pointer; font: inherit; font-weight: bold; }
+    button.opt { background: #fed7aa44; color: #fff7ed; border: .15rem solid #fdba74; margin: .15rem; } button.opt.on { background: #fde047; color: #7c2d12; }
+    #menu p { margin: .5rem 0 .2rem; color: #fed7aa; font-weight: bold; } #pbs { margin-top: .8rem; color: #fde68a; font-size: .95rem; } #start { margin-top: 1rem; font-size: 1.2rem; padding: .8rem 2rem; }
+    #touch { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; } .pad { display: flex; gap: .35rem; align-items: center; color: #fed7aa; font-size: .85rem; } .pad button { min-width: 4rem; touch-action: none; user-select: none; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🏃 Sprint 100</h1>
+  <div id="menu">
+    <p>Players</p><div id="modeOpts"></div>
+    <p>Robots</p><div id="diffOpts"></div>
+    <p>Event</p><div id="evOpts"></div>
+    <button id="start" type="button">Start</button>
+    <div id="pbs"></div>
+    <p style="font-weight:normal">Run: alternate two keys fast. P1 A then D (jump/take-off W or Space) · P2 ← then → (jump/take-off ↑ or Enter) · or tap the on-screen buttons.</p>
+  </div>
+  <div id="play" hidden>
+    <canvas id="game" width="960" height="540" aria-label="Sprint 100 athletics game"></canvas>
+    <div id="touch">
+      <div class="pad">P1 <button data-p="0" data-k="L" type="button">◀ A</button><button data-p="0" data-k="R" type="button">D ▶</button><button data-p="0" data-k="A" type="button">JUMP</button></div>
+      <div class="pad"><button id="mute" type="button">🔊</button><button id="back" type="button">Menu</button></div>
+      <div class="pad" id="pad2">P2 <button data-p="1" data-k="L" type="button">◀</button><button data-p="1" data-k="R" type="button">▶</button><button data-p="1" data-k="A" type="button">JUMP</button></div>
+    </div>
+  </div>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), W = 960, H = 540;
+  const EV = [
+    { id: "sprint", name: "100 m Sprint", type: "race", hurdles: false },
+    { id: "long", name: "Long Jump", type: "field", board: 40, k: 0.062, ideal: 42, dur: 0.95 },
+    { id: "hurdles", name: "100 m Hurdles", type: "race", hurdles: true },
+    { id: "javelin", name: "Javelin", type: "field", board: 40, k: 0.55, ideal: 38, dur: 2.1 }
+  ];
+  const MODES = [["1p", "1 Player + 3 robots"], ["2p", "2 Players + 2 robots"], ["bots", "Watch robots"]], DIFFS = ["Easy", "Normal", "Hard"];
+  const HURD = Array.from({ length: 10 }, (_, i) => 12 + i * 8.5), AIR = 0.56, FIN = 100, PPM = 40, X0 = 120, PTS = [10, 6, 3, 1];
+  const laneY = i => 338 + i * 44;
+  const BOTS = ["Zippy", "Turbo", "Blaze", "Dash"], COLORS = ["#ef4444", "#3b82f6", "#22c55e", "#eab308", "#a855f7", "#ec4899"];
+  const DEFAULT_SAVE = { sprint: 0, hurdles: 0, long: 0, javelin: 0, golds: 0, wins: 0, bestTotal: 0, played: 0 };
+  let save = Object.assign({}, DEFAULT_SAVE);
+  try { save = Object.assign(save, GameProfiles.getGame("sprint-100", DEFAULT_SAVE)); } catch (e) { try { save = Object.assign(save, JSON.parse(localStorage.getItem("sprint-100") || "{}")); } catch (e2) {} }
+  function persist() { try { GameProfiles.saveGame("sprint-100", save); } catch (e) { try { localStorage.setItem("sprint-100", JSON.stringify(save)); } catch (e2) {} } }
+
+  let sel = { mode: "1p", diff: 1, ev: -1 }, S = { phase: "menu", ath: [], marks: [], anim: 0 }, cam = 0, muted = false, AC = null;
+
+  function beep(f, d = 0.08, type = "square", vol = 0.04, to = 0) {
+    if (muted) return;
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f, AC.currentTime);
+      if (to) o.frequency.linearRampToValueAtTime(to, AC.currentTime + d);
+      g.gain.setValueAtTime(vol, AC.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + d);
+      o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + d);
+    } catch (e) {}
+  }
+
+  function buildMenu() {
+    const mk = (id, items, key) => {
+      const box = document.querySelector(id); box.innerHTML = "";
+      items.forEach(([val, label]) => { const b = document.createElement("button"); b.type = "button"; b.className = "opt" + (sel[key] === val ? " on" : ""); b.textContent = label; b.onclick = () => { sel[key] = val; buildMenu(); }; box.appendChild(b); });
+    };
+    mk("#modeOpts", MODES, "mode"); mk("#diffOpts", DIFFS.map((d, i) => [i, d]), "diff");
+    mk("#evOpts", [[-1, "🏅 Full Games"]].concat(EV.map((e, i) => [i, e.name])), "ev");
+    const f = (v, u) => v ? v.toFixed(2) + u : "–";
+    document.querySelector("#pbs").innerHTML = `Personal bests: 100 m ${f(save.sprint, " s")} · Hurdles ${f(save.hurdles, " s")} · Long jump ${f(save.long, " m")} · Javelin ${f(save.javelin, " m")}<br>Best Games total: ${save.bestTotal} pts · Games won: ${save.wins} · Gold medals: ${save.golds}`;
+  }
+  function showMenu() { S.phase = "menu"; document.querySelector("#menu").hidden = false; document.querySelector("#play").hidden = true; buildMenu(); }
+  document.querySelector("#start").onclick = () => start({ mode: sel.mode, diff: sel.diff, plan: sel.ev < 0 ? [0, 1, 2, 3] : [sel.ev] });
+  document.querySelector("#back").onclick = showMenu;
+  document.querySelector("#mute").onclick = e => { muted = !muted; e.target.textContent = muted ? "🔇" : "🔊"; };
+
+  const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.6;
+  const newJerr = () => gauss() * [0.2, 0.09, 0.04][S.diff];
+  function start(o) {
+    S = { phase: "intro", mode: o.mode, diff: o.diff, plan: o.plan, pi: 0, ath: [], marks: [], anim: 0, pt: 0, t: 0, lock: 0 };
+    const nh = o.mode === "1p" ? 1 : o.mode === "2p" ? 2 : 0, rate = [5.2, 6.8, 8.4][o.diff];
+    for (let i = 0; i < 4; i++) {
+      const human = i < nh ? i : -1;
+      S.ath.push({ lane: i, human, bot: human < 0, name: human >= 0 ? "P" + (i + 1) : BOTS[i - nh], color: human >= 0 ? COLORS[i] : COLORS[2 + i - nh], rate: rate * (0.95 + Math.random() * 0.1), seed: Math.random() * 6, total: 0, med: [0, 0, 0] });
+    }
+    document.querySelector("#menu").hidden = true; document.querySelector("#play").hidden = false;
+    document.querySelector("#pad2").style.visibility = nh === 2 ? "visible" : "hidden";
+    cam = 0; beginIntro();
+  }
+  function resetKin(a) { Object.assign(a, { x: 0, v: 0, last: null, phase: 0, air: 0, cool: 0, stumble: 0, hi: 0, fin: false, time: 0, tapAcc: 0, delay: 0.1 + Math.random() * 0.25, jerr: newJerr(), y: 0 }); }
+  function beginIntro() {
+    S.ev = EV[S.plan[S.pi]]; S.phase = "intro"; S.pt = 0; S.marks = []; S.down = {}; S.ath.forEach(a => { resetKin(a); a.att = []; a.hit = 0; }); cam = 0;
+  }
+  function beginEvent() {
+    S.ath.forEach(resetKin); S.pt = 0; S.t = 0;
+    if (S.ev.type === "race") { S.phase = "count"; S.goAt = 2.3 + Math.random() * 0.8; S.b1 = S.b2 = false; }
+    else { S.turns = []; for (let r = 0; r < 2; r++) S.ath.forEach((a, i) => S.turns.push(i)); S.ti = -1; nextTurn(); }
+  }
+  function nextTurn() {
+    S.ti++;
+    if (S.ti >= S.turns.length) return finishEvent();
+    const a = S.ath[S.turns[S.ti]], ev = S.ev, d = S.diff; S.ath.forEach(resetKin);
+    S.phase = "fturn"; S.turn = { a, phase: "ready", t: 0, g: 0, theta: 45, n: Math.floor(S.ti / 4) + 1 };
+    if (a.bot) {
+      a.trigger = Math.random() < [0.2, 0.1, 0.04][d] ? 999 : ev.board - 0.05 - Math.random() * [1.2, 0.6, 0.25][d];
+      a.angle = Math.max(10, Math.min(80, ev.ideal + gauss() * [13, 7, 3.5][d]));
+    }
+  }
+
+  function physics(a, dt) {
+    a.v -= a.v * dt; if (a.stumble > 0) a.stumble -= dt;
+    a.x += a.v * dt; if (a.air <= 0) a.phase += a.v * dt * 1.5;
+  }
+  function tap(a) { a.v += 3.5 * (1 - a.v / 18) * (a.stumble > 0 ? 0.4 : 1); }
+  function botTap(a, dt, mul) {
+    if (a.delay > 0) { a.delay -= dt; return; }
+    a.tapAcc += dt * a.rate * (mul || 1) * (1 + 0.08 * Math.sin(S.anim * 1.7 + a.seed));
+    while (a.tapAcc >= 1) { a.tapAcc -= 1; tap(a); }
+  }
+  function jump(a) { if (S.phase === "run" && S.ev.hurdles && !a.fin && a.air <= 0 && a.cool <= 0) { a.air = AIR; beep(420, 0.12, "sine", 0.05, 700); } }
+  function raceStep(dt) {
+    S.t += dt; const ev = S.ev;
+    for (const a of S.ath) {
+      if (a.bot && !a.fin) {
+        botTap(a, dt, ev.hurdles ? 0.93 : 1);
+        if (ev.hurdles && a.air <= 0 && a.cool <= 0 && HURD[a.hi] !== undefined && a.v > 1 && (HURD[a.hi] - a.x) / a.v < AIR / 2 + a.jerr) jump(a);
+      }
+      physics(a, dt);
+      if (a.air > 0) { a.air -= dt; if (a.air <= 0) { a.air = 0; a.cool = 0.2; } }
+      if (a.cool > 0) a.cool -= dt;
+      a.y = a.air > 0 ? 34 * Math.sin(Math.PI * (1 - a.air / AIR)) : 0;
+      if (ev.hurdles && !a.fin && HURD[a.hi] !== undefined && a.x >= HURD[a.hi]) {
+        const p = 1 - a.air / AIR;
+        if (a.air > 0 && p > 0.2 && p < 0.8) { a.hi++; a.jerr = newJerr(); }
+        else { S.down[a.lane + "_" + a.hi] = true; a.hit++; a.v *= 0.5; a.stumble = 0.6; a.hi++; a.jerr = newJerr(); beep(140, 0.15, "sawtooth", 0.05); }
+      }
+      if (!a.fin && a.x >= FIN) { a.fin = true; a.time = Math.max(0.01, S.t - (a.x - FIN) / Math.max(a.v, 1)); beep(880, 0.15, "triangle", 0.05); }
+      if (a.fin) { a.v -= a.v * 2.5 * dt; a.x = Math.min(a.x, 114); }
+    }
+    if (S.ath.every(a => a.fin) || S.t > 45) { S.ath.forEach(a => { if (!a.fin) { a.fin = true; a.time = 99.99; } }); finishEvent(); }
+  }
+  function act(a) {
+    const T = S.turn, ev = S.ev; if (T.phase !== "run") return;
+    const ang = a.bot ? a.angle : T.theta; T.theta = ang;
+    const q = Math.max(0, 1 - Math.pow((ang - ev.ideal) / 45, 2)), len = ev.k * a.v * a.v * q, gap = ev.board - a.x;
+    T.len = len; T.x0 = a.x; T.res = Math.max(0, len - Math.max(0, gap)); T.phase = "flight"; T.t = 0; T.dur = ev.dur * (0.8 + len / 80 * (ev.id === "javelin" ? 0.4 : 0.3));
+    if (ev.id === "javelin") a.v = 0;
+    beep(520, 0.15, "sine", 0.05, 900);
+  }
+  function foul(a) { const T = S.turn; T.phase = "land"; T.t = 0; T.res = -1; a.att.push(-1); beep(110, 0.4, "sawtooth", 0.06); }
+  function fieldStep(dt) {
+    const T = S.turn, a = T.a, ev = S.ev; T.t += dt;
+    if (T.phase === "ready") { if (T.t > 1.3) { T.phase = "run"; T.t = 0; } }
+    else if (T.phase === "run") {
+      T.g += dt; T.theta = 45 + 35 * Math.sin(T.g * 4.8);
+      if (a.bot) botTap(a, dt); physics(a, dt);
+      if (a.bot && a.x >= a.trigger && a.x <= ev.board) act(a);
+      else if (a.x > ev.board) foul(a);
+      else if (T.g > 40) foul(a);
+    } else if (T.phase === "flight") {
+      const u = Math.min(1, T.t / T.dur), hgt = k => 60 * (1 - k) + (20 + T.len * 1.5) * 4 * k * (1 - k);
+      if (ev.id === "long") { a.x = T.x0 + T.len * u; a.y = (14 + T.len * 7) * 4 * u * (1 - u); }
+      else { T.jx = T.x0 + T.len * u; T.jy = hgt(u); T.jy2 = hgt(Math.min(1, u + 0.02)); }
+      if (u >= 1) {
+        a.y = 0; T.phase = "land"; T.t = 0; a.att.push(T.res); beep(200, 0.2, "triangle", 0.06);
+        S.marks.push({ x: ev.board + T.res, color: a.color, txt: T.res.toFixed(2), jav: ev.id === "javelin" });
+      }
+    } else if (T.phase === "land") { if (T.t > 1.7) nextTurn(); }
+  }
+  function finishEvent() {
+    const ev = S.ev; let list;
+    if (ev.type === "race") list = S.ath.map(a => ({ a, val: a.time, text: a.time >= 99 ? "DNF" : a.time.toFixed(2) + " s" })).sort((x, y) => x.val - y.val);
+    else list = S.ath.map(a => { const s = a.att.filter(v => v > 0).sort((x, y) => y - x); a.best = s[0] || 0; a.sec = s[1] || 0; return { a, val: a.best, text: a.best ? a.best.toFixed(2) + " m" : "FOUL", sub: a.att.map(v => v < 0 ? "X" : v.toFixed(2)).join(" / ") }; }).sort((x, y) => y.val - x.val || y.a.sec - x.a.sec);
+    list.forEach((r, i) => { r.place = i; r.a.evPts = PTS[i]; r.a.total += PTS[i]; if (i < 3) r.a.med[i]++; });
+    list.forEach(r => {
+      if (r.a.human < 0) return; const key = ev.id;
+      const better = ev.type === "race" ? (r.val < 99 && (!save[key] || r.val < save[key])) : (r.val > 0 && r.val > save[key]);
+      if (better) { save[key] = r.val; r.pb = true; }
+      if (r.place === 0) save.golds++;
+    });
+    S.results = list; S.phase = "results"; S.pt = 0; S.lock = 0.7; persist(); beep(660, 0.12, "triangle", 0.05); setTimeout(() => beep(880, 0.2, "triangle", 0.05), 130);
+  }
+  function advance() {
+    if (S.phase === "intro") return beginEvent();
+    if (S.phase === "results") {
+      if (S.lock > 0) return;
+      if (S.pi + 1 < S.plan.length) { S.pi++; beginIntro(); }
+      else if (S.plan.length > 1) {
+        S.final = S.ath.slice().sort((x, y) => y.total - x.total || y.med[0] - x.med[0]); S.phase = "final"; S.pt = 0; S.lock = 0.7;
+        save.played++; if (S.final[0].human >= 0) save.wins++;
+        S.ath.filter(a => a.human >= 0).forEach(a => { save.bestTotal = Math.max(save.bestTotal, a.total); }); persist();
+      } else showMenu();
+    } else if (S.phase === "final" && S.lock <= 0) showMenu();
+  }
+
+  function press(p, k) {
+    if (AC && AC.state === "suspended") AC.resume();
+    if (k === "A" && (S.phase === "intro" || S.phase === "results" || S.phase === "final")) return advance();
+    const a = S.ath.find(x => x.human === p); if (!a) return;
+    if (k === "A") {
+      if (S.phase === "run") jump(a);
+      else if (S.phase === "fturn" && S.turn.a === a && S.turn.phase === "run") act(a);
+      return;
+    }
+    const ok = (S.phase === "run" && !a.fin) || (S.phase === "fturn" && S.turn.a === a && S.turn.phase === "run");
+    if (ok && a.last !== k) { a.last = k; tap(a); beep(k === "L" ? 300 : 340, 0.03, "square", 0.015); }
+  }
+  addEventListener("keydown", e => {
+    if (S.phase === "menu" || e.repeat) return;
+    const one = S.mode !== "2p", m = {
+      KeyA: [0, "L"], KeyD: [0, "R"], KeyW: [0, "A"], Space: [0, "A"],
+      ArrowLeft: [one ? 0 : 1, "L"], ArrowRight: [one ? 0 : 1, "R"], ArrowUp: [one ? 0 : 1, "A"], Enter: [one ? 0 : 1, "A"]
+    }[e.code];
+    if (e.code === "Escape") return showMenu();
+    if (m) { e.preventDefault(); press(m[0], m[1]); }
+  });
+  document.querySelectorAll("[data-k]").forEach(b => b.addEventListener("pointerdown", e => { e.preventDefault(); press(+b.dataset.p, b.dataset.k); }));
+  canvas.addEventListener("pointerdown", () => { if (["intro", "results", "final"].includes(S.phase)) press(0, "A"); });
+
+  function sub(dt) {
+    S.anim += dt;
+    if (S.phase === "intro") { S.pt += dt; if (S.pt > 3.5 || (S.mode === "bots" && S.pt > 1)) beginEvent(); }
+    else if (S.phase === "count") {
+      S.pt += dt;
+      if (!S.b1 && S.pt > 0.8) { S.b1 = true; beep(440, 0.15); } if (!S.b2 && S.pt > 1.7) { S.b2 = true; beep(440, 0.15); }
+      if (S.pt >= S.goAt) { S.phase = "run"; S.t = 0; beep(880, 0.4, "square", 0.06); }
+    } else if (S.phase === "run") raceStep(dt);
+    else if (S.phase === "fturn") fieldStep(dt);
+    else if (S.phase === "results" || S.phase === "final") { S.pt += dt; if (S.lock > 0) S.lock -= dt; if (S.mode === "bots" && S.phase === "results" && S.pt > 1.5) { S.lock = 0; advance(); } }
+    let tx = 0;
+    if (S.phase === "run" || S.phase === "count" || (S.phase === "results" && S.ev.type === "race")) {
+      const hs = S.ath.filter(a => a.human >= 0), src = hs.length ? hs : S.ath; tx = src.reduce((s, a) => s + a.x, 0) / src.length;
+    } else if (S.phase === "fturn") { const T = S.turn; tx = T.jx !== undefined && S.ev.id === "javelin" && T.phase === "flight" ? T.jx : T.a.x; }
+    cam += (Math.max(0, tx * PPM - 330) - cam) * Math.min(1, dt * 6);
+  }
+  function step(dt) {
+    if (S.phase === "menu") return;
+    let rem = dt * (S.phase === "fturn" && S.turn.a.bot && S.turn.phase !== "ready" ? 2.5 : 1);
+    while (rem > 0) { const c = Math.min(rem, 1 / 60); sub(c); rem -= c; }
+  }
+  let last = performance.now();
+  function loop(t) { const dt = Math.min(0.05, (t - last) / 1000); last = t; step(dt); if (S.phase !== "menu") draw(); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+
+  const sx = x => X0 + x * PPM - cam;
+  function txt(s, x, y, size, col, al, w) { ctx.font = `bold ${size}px Arial`; ctx.textAlign = al || "center"; ctx.fillStyle = col || "#fff"; ctx.fillText(s, x, y, w); }
+  function limb(x, y, l1, a1, l2, a2, w, c1, c2) {
+    const kx = x + Math.sin(a1) * l1, ky = y + Math.cos(a1) * l1, ex = kx + Math.sin(a2) * l2, ey = ky + Math.cos(a2) * l2;
+    ctx.lineCap = "round"; ctx.lineWidth = w; ctx.strokeStyle = c2; ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.strokeStyle = c1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(kx, ky); ctx.stroke();
+  }
+  function poseOf(a) {
+    if (S.phase === "fturn" && S.turn.a === a) { const p = S.turn.phase; if (p === "flight") return S.ev.id === "long" ? "fly" : "throw"; if (p === "land") return S.turn.res < 0 ? "stumble" : S.ev.id === "long" ? "sit" : "throw"; }
+    if (a.air > 0) return "hurdle"; if (a.stumble > 0) return "stumble";
+    if (S.phase === "count" && S.pt > 1.7) return "crouch";
+    if ((S.phase === "results" || S.phase === "final") && a.v < 0.6) return "cheer";
+    return a.v < 0.4 ? "idle" : "run";
+  }
+  function drawRunner(a, px, gy) {
+    const pose = poseOf(a), sp = Math.min(1, a.v / 11), ph = a.phase, skin = "#fcd5b5", shorts = "#1f2937";
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.beginPath(); ctx.ellipse(px, gy, Math.max(4, 16 - a.y * 0.15), 4, 0, 0, 7); ctx.fill();
+    ctx.save(); ctx.translate(px, gy - a.y);
+    let lean = 0.1 + 0.2 * sp, L = [[0, 0], [0, 0]], A = [[0.1, 0.5], [0.1, 0.5]];
+    if (pose === "run" || pose === "stumble") {
+      for (let i = 0; i < 2; i++) { const p = ph + i * Math.PI; L[i] = [Math.sin(p) * (0.35 + 0.65 * sp) * 1.1, (0.25 + 0.9 * sp) * (0.5 + 0.5 * Math.cos(p))]; const s = -Math.sin(p) * (0.5 + 0.6 * sp); A[i] = [s, s + 1.3]; }
+      if (pose === "stumble") lean = 0.7;
+    } else if (pose === "hurdle") { lean = 0.45; L = [[1.4, 0.1], [-0.2, 1.8]]; A = [[1.0, 1.0], [-1.0, -0.8]]; }
+    else if (pose === "fly") { lean = 0.25; L = [[1.2, 0.3], [1.3, 0.3]]; A = [[2.6, 2.4], [2.6, 2.4]]; }
+    else if (pose === "sit") { lean = 0.5; L = [[1.5, 0], [1.5, 0]]; A = [[0.8, 0.8], [0.8, 0.8]]; }
+    else if (pose === "throw") { lean = -0.2; L = [[0.5, 0.3], [-0.4, 0.5]]; A = [[2.4, 2.4], [-0.5, -0.2]]; }
+    else if (pose === "cheer") { lean = 0; A = [[2.9, 2.9], [2.9, 2.9]]; }
+    else if (pose === "crouch") { lean = 0.9; L = [[1.0, 1.7], [-0.5, 1.2]]; A = [[0.1, 0.1], [0.1, 0.1]]; }
+    else lean = 0.03;
+    const hipY = pose === "crouch" ? -22 : pose === "sit" ? -8 : -30, tl = 22;
+    const shx = Math.sin(lean) * tl, shy = hipY - Math.cos(lean) * tl;
+    limb(0, hipY, 15, L[1][0], 15, L[1][0] - L[1][1], 5, "#111827", "#d9ae8b");
+    limb(shx, shy, 11, A[1][0], 10, A[1][1], 4, "#d9ae8b", "#d9ae8b");
+    ctx.lineCap = "round"; ctx.lineWidth = 10; ctx.strokeStyle = a.color; ctx.beginPath(); ctx.moveTo(0, hipY); ctx.lineTo(shx, shy); ctx.stroke();
+    ctx.lineWidth = 9; ctx.strokeStyle = shorts; ctx.beginPath(); ctx.moveTo(0, hipY + 1); ctx.lineTo(0, hipY + 4); ctx.stroke();
+    limb(0, hipY, 15, L[0][0], 15, L[0][0] - L[0][1], 5, shorts, skin);
+    limb(shx, shy, 11, A[0][0], 10, A[0][1], 4, skin, skin);
+    const hdx = shx + Math.sin(lean) * 8, hdy = shy - Math.cos(lean) * 8;
+    ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(hdx, hdy, 7, 0, 7); ctx.fill();
+    ctx.fillStyle = "#3b2314"; ctx.beginPath(); ctx.arc(hdx - 1, hdy - 2, 7, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillRect(hdx - 7, hdy - 3, 14, 2.5);
+    ctx.restore();
+    txt(a.name, px, gy - 78 - a.y, 12, a.human >= 0 ? "#fde047" : "#fff");
+    if (a.human >= 0) { ctx.fillStyle = "#fde047"; ctx.beginPath(); ctx.moveTo(px - 5, gy - 72 - a.y); ctx.lineTo(px + 5, gy - 72 - a.y); ctx.lineTo(px, gy - 66 - a.y); ctx.fill(); }
+  }
+  function drawBack() {
+    const g = ctx.createLinearGradient(0, 0, 0, 160); g.addColorStop(0, "#38bdf8"); g.addColorStop(1, "#bae6fd"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, 170);
+    ctx.fillStyle = "rgba(255,255,255,.85)"; for (let i = 0; i < 5; i++) { const cx = ((i * 260 - cam * 0.1) % 1300 + 1300) % 1300 - 150; ctx.beginPath(); ctx.ellipse(cx, 40 + (i % 2) * 30, 60, 16, 0, 0, 7); ctx.ellipse(cx + 30, 32 + (i % 2) * 30, 36, 14, 0, 0, 7); ctx.fill(); }
+    ctx.fillStyle = "#475569"; ctx.fillRect(0, 130, W, 190);
+    const off = cam * 0.5, base = Math.floor(off / 14), cols = ["#ef4444", "#facc15", "#3b82f6", "#f8fafc", "#22c55e", "#f97316", "#a855f7", "#fb7185", "#fde68a", "#38bdf8", "#e2e8f0"];
+    for (let r = 0; r < 12; r++) for (let c = -1; c < 70; c++) {
+      const idx = c + base, h = Math.abs(idx * 37 + r * 91 + idx * r * 13) % 11; ctx.fillStyle = cols[h];
+      ctx.beginPath(); ctx.arc(c * 14 - (off % 14) + 7, 150 + r * 13 + ((idx + r) % 2) * 2, 4, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(0, 296, W, 20); ctx.fillStyle = "#f8fafc"; for (let i = -1; i < 12; i++) ctx.fillRect(i * 90 - (cam % 90) + 10, 301, 60, 9);
+    ctx.fillStyle = "#16a34a"; ctx.fillRect(0, 492, W, 48);
+  }
+  function drawTrack() {
+    ctx.fillStyle = "#c2410c"; ctx.fillRect(0, 316, W, 176);
+    const ev = S.ev;
+    if (ev && ev.type === "field") {
+      const bx = sx(ev.board);
+      if (ev.id === "long") { ctx.fillStyle = "#fde68a"; ctx.fillRect(bx + 8, 316, 14 * PPM, 176); ctx.fillStyle = "rgba(0,0,0,.08)"; for (let i = 0; i < 14; i++) ctx.fillRect(bx + 8 + i * PPM, 316, 2, 176); for (let m = 1; m <= 12; m++) txt(m + "", bx + m * PPM, 508, 11, "#fff"); }
+      else { ctx.fillStyle = "#15803d"; ctx.fillRect(bx + 10, 316, 100 * PPM, 176); for (let m = 10; m <= 100; m += 10) { ctx.fillStyle = "#fff"; ctx.fillRect(bx + m * PPM, 316, 2, 176); txt(m + " m", bx + m * PPM, 508, 11, "#fff"); } }
+      ctx.fillStyle = "#fff"; ctx.fillRect(bx - 3, 316, 6, 176);
+    }
+    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
+    for (let i = 0; i <= 4; i++) { const y = i === 4 ? laneY(3) + 22 : laneY(i) - 22; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    if (ev && ev.type === "race") {
+      for (let m = 0; m <= FIN; m += 10) { const x = sx(m); if (x < -50 || x > W + 50) continue; ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(x, 316, m === 0 ? 4 : 2, 176); if (m) txt(m + "", x, 508, 11, "#fff"); }
+      const fx = sx(FIN); for (let r = 0; r < 22; r++) for (let c = 0; c < 2; c++) { ctx.fillStyle = (r + c) % 2 ? "#111" : "#fff"; ctx.fillRect(fx + c * 8, 316 + r * 8, 8, 8); }
+      txt("FINISH", fx + 8, 532, 14, "#fff");
+    }
+  }
+  function drawHurdle(lane, i, px) {
+    const gy = laneY(lane); ctx.lineCap = "round";
+    if (S.down[lane + "_" + i]) { ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px - 10, gy + 6); ctx.lineTo(px + 14, gy + 8); ctx.stroke(); return; }
+    ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px - 4, gy); ctx.lineTo(px - 4, gy - 22); ctx.moveTo(px + 4, gy); ctx.lineTo(px + 4, gy - 22); ctx.stroke();
+    ctx.strokeStyle = "#facc15"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(px - 8, gy - 22); ctx.lineTo(px + 8, gy - 22); ctx.stroke();
+  }
+  function drawJavelin(x, y, ang, len) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.lineCap = "round"; ctx.strokeStyle = "#fef9c3"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-len / 2, 0); ctx.lineTo(len / 2, 0); ctx.stroke(); ctx.strokeStyle = "#94a3b8"; ctx.beginPath(); ctx.moveTo(len / 2 - 8, 0); ctx.lineTo(len / 2 + 4, 0); ctx.stroke(); ctx.restore();
+  }
+  function bar(x, y, w, h, f, col, label) {
+    ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(x, y, w, h); ctx.fillStyle = col; ctx.fillRect(x, y, w * Math.max(0, Math.min(1, f)), h); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, h);
+    if (label) txt(label, x - 6, y + h - 3, 12, "#fff", "right");
+  }
+  function drawHud() {
+    const ev = S.ev; ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 0, W, 40);
+    txt(`${S.pi + 1}/${S.plan.length}  ${ev.name}`, 14, 26, 18, "#fde047", "left");
+    if (ev.type === "race") {
+      if (S.phase === "run" || S.phase === "results") txt(S.t.toFixed(2) + " s", W - 14, 27, 22, "#fff", "right");
+      ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fillRect(300, 18, 360, 4); S.ath.forEach(a => { ctx.fillStyle = a.color; ctx.beginPath(); ctx.arc(300 + 360 * Math.min(1, a.x / FIN), 20, a.human >= 0 ? 7 : 5, 0, 7); ctx.fill(); if (a.human >= 0) { ctx.strokeStyle = "#fff"; ctx.stroke(); } });
+      S.ath.filter(a => a.human >= 0).forEach((a, i) => bar(70, 52 + i * 22, 130, 14, a.v / 13, a.color, a.name));
+    }
+    if (ev.type === "field" && S.phase === "fturn") {
+      const T = S.turn, a = T.a; txt(`${a.name} · attempt ${T.n}/2`, W - 14, 27, 18, "#fff", "right");
+      bar(70, 52, 160, 14, a.v / 13, "#22c55e", "Power");
+      const x = 330, w = 300, zx = v => x + (v - 10) / 70 * w;
+      ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(x, 52, w, 16); ctx.fillStyle = "#16a34a"; ctx.fillRect(zx(ev.ideal - 6), 52, zx(ev.ideal + 6) - zx(ev.ideal - 6), 16);
+      ctx.fillStyle = "#fde047"; ctx.fillRect(zx(T.theta) - 2, 48, 4, 24); txt("Angle " + Math.round(T.theta) + "°", x + w + 8, 65, 13, "#fff", "left"); txt("Angle", x - 8, 65, 12, "#fff", "right");
+      if (T.phase === "run" && !a.bot) txt(`Press ${a.human === 0 ? (S.mode === "2p" ? "W / Space" : "Space / W / ↑") : "↑ / Enter"} before the board at the right angle!`, W / 2, 100, 16, "#fff");
+      if (T.phase === "ready") txt(`Next: ${a.name}`, W / 2, 200, 36, "#fff");
+      if (T.phase === "land") txt(T.res < 0 ? "FOUL!" : T.res.toFixed(2) + " m", W / 2, 200, 48, T.res < 0 ? "#f87171" : "#fde047");
+      if (T.phase === "run") txt(`Best: ${a.att.length ? Math.max(0, ...a.att).toFixed(2) + " m" : "–"}`, 70, 92, 13, "#fff", "left");
+    }
+    if (S.phase === "run" && S.t < 2.5) txt(S.mode === "bots" ? "GO!" : "GO! Alternate your keys fast!", W / 2, 200, 40, "#fde047");
+    if (S.phase === "count") txt(S.pt < 0.8 ? "Get ready" : S.pt < 1.7 ? "On your marks" : "Set...", W / 2, 200, 44, "#fff");
+  }
+  function panel(title, rows, hint) {
+    ctx.fillStyle = "rgba(15,23,42,.9)"; ctx.fillRect(170, 60, 620, 410); ctx.strokeStyle = "#fdba74"; ctx.lineWidth = 3; ctx.strokeRect(170, 60, 620, 410);
+    txt(title, W / 2, 98, 28, "#fde047");
+    txt("Pos", 200, 135, 13, "#94a3b8", "left"); txt("Athlete", 270, 135, 13, "#94a3b8", "left"); txt(rows.head, 470, 135, 13, "#94a3b8", "left"); txt("Pts", 650, 135, 13, "#94a3b8", "right"); txt("Total", 760, 135, 13, "#94a3b8", "right");
+    rows.forEach((r, i) => {
+      const y = 175 + i * 58; ctx.fillStyle = r.hum ? "rgba(253,224,71,.15)" : "rgba(255,255,255,.05)"; ctx.fillRect(185, y - 28, 590, 50);
+      txt(["🥇", "🥈", "🥉", "4"][i], 200, y + 6, 26, "#fff", "left"); ctx.fillStyle = r.color; ctx.beginPath(); ctx.arc(255, y - 3, 8, 0, 7); ctx.fill();
+      txt(r.name, 270, y + 2, 20, "#fff", "left"); txt(r.res, 470, y - 3, 20, "#fff", "left"); if (r.sub) txt(r.sub, 470, y + 15, 11, "#94a3b8", "left");
+      if (r.pb) txt("NEW BEST!", 590, y - 3, 12, "#4ade80", "left");
+      if (r.pts !== undefined) txt("+" + r.pts, 650, y + 2, 20, "#fde047", "right"); txt(r.total + "", 760, y + 2, 22, "#fff", "right");
+    });
+    txt(hint, W / 2, 455, 15, "#cbd5e1");
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H); drawBack(); drawTrack();
+    const ev = S.ev || EV[0];
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+    S.marks.forEach(m => { const x = sx(m.x); ctx.fillStyle = m.color; if (m.jav) { ctx.fillRect(x - 1, 320, 3, 30); ctx.fillRect(x, 320, 16, 10); } else ctx.fillRect(x - 1, 316, 3, 176); txt(m.txt, x, m.jav ? 366 : 330, 11, "#111"); });
+    for (let l = 0; l < 4; l++) {
+      if (ev.hurdles && S.phase !== "intro") HURD.forEach((h, i) => { const px = sx(h); if (px > -20 && px < W + 20) drawHurdle(l, i, px); });
+      const a = S.ath[l]; if (!a) continue; const px = sx(a.x);
+      if (px > -60 && px < W + 60) {
+        drawRunner(a, px, laneY(l));
+        if (ev.id === "javelin" && S.phase === "fturn" && S.turn.a === a && (S.turn.phase === "ready" || S.turn.phase === "run")) drawJavelin(px + 8, laneY(l) - 56, -0.2, 56);
+      }
+    }
+    if (ev.id === "javelin" && S.phase === "fturn" && S.turn.phase === "flight") {
+      const T = S.turn, ang = Math.atan2(-(T.jy2 - T.jy) * 6, T.len * 0.02 * PPM);
+      drawJavelin(sx(T.jx), laneY(T.a.lane) - T.jy, Math.max(-0.6, Math.min(0.8, ang)), 56);
+    }
+    ctx.restore();
+    if (S.phase === "intro") {
+      ctx.fillStyle = "rgba(15,23,42,.8)"; ctx.fillRect(130, 70, 700, 330); txt(ev.name, W / 2, 130, 44, "#fde047");
+      const l2 = S.mode === "2p" ? "P1: A / D to run, W or Space to jump · P2: ← / → to run, ↑ or Enter to jump" : "A / D (or ← / →) to run, Space / W / ↑ to jump";
+      const lines = ev.id === "sprint" ? ["Alternate the two keys as fast as you can!", l2, "Reach 100 m first."] :
+        ev.id === "hurdles" ? ["Alternate keys to run, and JUMP over each hurdle.", l2, "Jump so you are in the air as you pass: bad timing hits the hurdle and slows you."] :
+          ev.id === "long" ? ["Build up speed, then press jump at the board.", l2, "The angle meter swings: press near the green zone. Past the board is a foul. 2 attempts."] :
+            ["Build up speed, then throw before the line.", l2, "Press when the angle meter is in the green zone for the longest throw. 2 attempts."];
+      lines.forEach((s, i) => txt(s, W / 2, 200 + i * 40, 18, "#fff", "center", 640)); txt("Press jump / tap to start", W / 2, 370, 16, "#fdba74");
+    }
+    drawHud();
+    if (S.phase === "results") {
+      const rows = S.results.map(r => ({ name: r.a.name, color: r.a.color, hum: r.a.human >= 0, res: r.text, sub: r.sub, pb: r.pb, pts: PTS[r.place], total: r.a.total })); rows.head = "Result";
+      panel(ev.name + " results", rows, S.lock > 0 ? "" : S.pi + 1 < S.plan.length ? "Press jump / tap for the next event" : S.plan.length > 1 ? "Press jump / tap for final standings" : "Press jump / tap to return to the menu");
+    }
+    if (S.phase === "final") {
+      const rows = S.final.map(a => ({ name: a.name, color: a.color, hum: a.human >= 0, res: `🥇${a.med[0]} 🥈${a.med[1]} 🥉${a.med[2]}`, total: a.total })); rows.head = "Medals";
+      panel("Final standings: " + S.final[0].name + " wins!", rows, S.lock > 0 ? "" : "Press jump / tap to return to the menu");
+    }
+  }
+  window.__sprint = { start, step, draw, get S() { return S; }, press };
+  showMenu();
+})();
+</script><script src="../ads.js"></script></body></html>

@@ -181,6 +181,7 @@ Keep a list of my games here.
 - Mahjong (`mahjong/`, Mahjong solitaire, 144 tiles, 6 layouts, solvable deals, hint/undo/shuffle, best times saved)
 - Uno Cards (`uno-cards/`, beat 1-3 robots (Easy/Normal/Hard) matching colours, numbers and symbols, UNO call and catch, rounds to 200 points)
 - Crowd Runner (`crowd-runner/`, pseudo-3D stickman crowd run: pick gates (+5, x2, -3, /2), dodge saws and spikes, win the end fight vs a bigger crowd or boss; 30 levels, coins, skin shop)
+- Sprint 100 (`sprint-100/`, track and field: 100 m sprint, long jump, hurdles, javelin; 2 players on one keyboard or vs robots Easy/Normal/Hard, medals, points, saved personal bests)
 
 ## ads
 
