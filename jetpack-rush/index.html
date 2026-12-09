@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jetpack Rush | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; position: relative; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f172a; touch-action: none; user-select: none; cursor: pointer; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; margin: .15rem; } button:disabled { opacity: .5; cursor: default; }
+    .bar { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem; } #status { min-height: 1.4rem; color: #fde047; font-weight: bold; margin: .4rem 0 0; }
+    .panel { display: none; position: absolute; inset: 4.5rem 1.25rem auto; max-height: 78%; overflow: auto; padding: 1rem; border: .2rem solid #a5b4fc; border-radius: 1rem; background: rgb(15 23 42 / 97%); text-align: left; z-index: 5; } .panel.open { display: block; } .panel h2 { margin: 0 0 .5rem; color: #fde047; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .5rem; } .item { padding: .5rem; border: .15rem solid #4338ca; border-radius: .6rem; text-align: center; font-size: .9rem; } .item.eq { border-color: #fde047; } .item i { display: block; width: 2rem; height: 2rem; margin: 0 auto .3rem; border-radius: 50%; border: .15rem solid #fff; }
+    .mission { display: flex; justify-content: space-between; gap: .5rem; padding: .5rem; margin: .3rem 0; border-radius: .5rem; background: #312e81; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🚀 Jetpack Rush</h1>
+  <canvas id="game" width="800" height="400" aria-label="Jetpack Rush game"></canvas>
+  <div class="bar"><button id="play" type="button">Play</button><button id="shopBtn" type="button">🛒 Shop</button><button id="missBtn" type="button">📋 Missions</button><button id="sound" type="button">🔊 Sound: on</button></div>
+  <p id="status" aria-live="polite">Hold mouse, Space or touch to fly up. Release to fall.</p>
+  <div class="panel" id="shop"><h2>Coin shop · <span id="bank"></span> 🪙</h2><h3>Outfits</h3><div class="grid" id="outfits"></div><h3>Jetpacks</h3><div class="grid" id="packs"></div><button id="closeShop" type="button">Close</button></div>
+  <div class="panel" id="missions"><h2>Missions</h2><div id="missList"></div><button id="closeMiss" type="button">Close</button></div>
+</main><script>
+(() => {
+  const W = 800, H = 400, FLOOR = 360, CEIL = 40, PX = 150, R = 14;
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const OUTFITS = [
+    { id: "classic", name: "Classic", cost: 0, color: "#38bdf8", trim: "#0c4a6e" },
+    { id: "red", name: "Red Racer", cost: 150, color: "#f87171", trim: "#7f1d1d" },
+    { id: "gold", name: "Golden", cost: 400, color: "#facc15", trim: "#854d0e" },
+    { id: "ninja", name: "Ninja", cost: 700, color: "#334155", trim: "#e2e8f0" },
+    { id: "space", name: "Astronaut", cost: 1200, color: "#f1f5f9", trim: "#6366f1" }
+  ];
+  const PACKS = [
+    { id: "basic", name: "Basic", cost: 0, flame: ["#fde047", "#f97316"] },
+    { id: "rocket", name: "Rocket", cost: 250, flame: ["#fecaca", "#ef4444"] },
+    { id: "ice", name: "Ice Thruster", cost: 600, flame: ["#e0f2fe", "#38bdf8"] },
+    { id: "rainbow", name: "Rainbow", cost: 1000, flame: ["rainbow"] }
+  ];
+  const MISSIONS = [
+    { t: "Collect 30 coins in one run", k: "coins", n: 30, run: 1 }, { t: "Fly 500 m in one run", k: "dist", n: 500, run: 1 },
+    { t: "Dodge 5 missiles (total)", k: "missiles", n: 5 }, { t: "Grab a token gadget", k: "tokens", n: 1 },
+    { t: "Collect 100 coins (total)", k: "coins", n: 100 }, { t: "Fly 1000 m in one run", k: "dist", n: 1000, run: 1 },
+    { t: "Survive 3 lasers (total)", k: "lasers", n: 3 }, { t: "Dodge 25 missiles (total)", k: "missiles", n: 25 },
+    { t: "Survive a hit with the vehicle suit", k: "suitSaves", n: 1 }, { t: "Collect 60 coins in one run", k: "coins", n: 60, run: 1 },
+    { t: "Fly 2000 m in one run", k: "dist", n: 2000, run: 1 }, { t: "Collect 500 coins (total)", k: "coins", n: 500 }
+  ];
+  let save = { coins: 0, best: 0, outfits: ["classic"], packs: ["basic"], outfit: "classic", pack: "basic", mi: 0, prog: {}, sound: true };
+  try { Object.assign(save, JSON.parse(localStorage.getItem("jetpackRushSave") || "{}")); } catch (e) {}
+  const persist = () => { try { localStorage.setItem("jetpackRushSave", JSON.stringify(save)); } catch (e) {} };
+
+  let ac = null;
+  function beep(f, d, type, vol, slide) {
+    if (!save.sound) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), gn = ac.createGain(), t = ac.currentTime;
+      o.type = type || "square"; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, slide), t + d);
+      gn.gain.setValueAtTime(vol || .05, t); gn.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(gn); gn.connect(ac.destination); o.start(t); o.stop(t + d);
+    } catch (e) {}
+  }
+
+  let mode = "title", g = null, hold = false, time = 0, overT = 0, botOn = false, rnd = Math.random;
+  function newGame() {
+    g = { y: 250, vy: 0, dist: 0, speed: 300, coins: 0, zap: [], mis: [], las: [], coinsList: [], tokens: [], parts: [], suit: 0, inv: 0, sp: 0.8, cp: 2, tp: 14, lp: 6, mp: 4, scroll: 0, newBest: false, done: [], shake: 0,
+      st: { coins: 0, dist: 0, missiles: 0, tokens: 0, lasers: 0, suitSaves: 0 } };
+  }
+  newGame();
+  const meters = () => Math.floor(g.dist / 50);
+
+  function spawnZapper() {
+    const len = 90 + rnd() * 90, ang = rnd() * Math.PI, cy = 90 + rnd() * 220;
+    const half = len / 2, dy = Math.abs(Math.sin(ang)) * half;
+    g.zap.push({ x: W + 60, cy: Math.max(CEIL + 12 + dy, Math.min(FLOOR - 12 - dy, cy)), a: ang, h: half });
+  }
+  function spawnCoins() {
+    const y0 = 90 + rnd() * 200, kind = Math.floor(rnd() * 3), x0 = W + 40;
+    for (let i = 0; i < 10; i++) {
+      let y = y0;
+      if (kind === 1) y = y0 + Math.sin(i / 9 * Math.PI * 2) * 50;
+      if (kind === 2) y = y0 + (i % 2 ? 30 : -30);
+      g.coinsList.push({ x: x0 + i * 30, y: Math.max(CEIL + 15, Math.min(FLOOR - 15, y)), t: rnd() * 6 });
+    }
+  }
+  function burst(x, y, c, n) { for (let i = 0; i < n; i++) g.parts.push({ x, y, vx: (rnd() - .5) * 300, vy: (rnd() - .5) * 300, l: .5 + rnd() * .4, c }); }
+
+  function die() {
+    mode = "over"; overT = 0; g.shake = .4;
+    burst(PX, g.y, "#fde047", 30); beep(300, .5, "sawtooth", .08, 40);
+    const m = meters(); g.st.dist = m;
+    save.coins += g.coins; if (m > save.best) { save.best = m; g.newBest = true; }
+    updateMissions(); persist(); $("status").textContent = `Crashed! ${m} m, ${g.coins} coins.${g.newBest ? " New best!" : ""} Press Play, Space or click to retry.`;
+  }
+  function missionDone(m) { return m.run ? g.st[m.k] >= m.n : (save.prog[m.k] || 0) + g.st[m.k] >= m.n; }
+  function updateMissions() {
+    for (let safe = 0; safe < 20; safe++) {
+      const m = MISSIONS[save.mi % MISSIONS.length];
+      if (!missionDone(m)) break;
+      save.coins += 100; g.done.push(m.t); save.mi++;
+    }
+    for (const k of ["coins", "missiles", "tokens", "lasers", "suitSaves"]) save.prog[k] = (save.prog[k] || 0) + g.st[k];
+  }
+  function missionProgress() {
+    const m = MISSIONS[save.mi % MISSIONS.length];
+    if (m.k === "dist") return meters();
+    return m.run ? g.st[m.k] : (save.prog[m.k] || 0) + g.st[m.k];
+  }
+
+  function hurt() {
+    if (g.inv > 0) return;
+    if (g.suit) { g.suit = 0; g.inv = 1.5; g.st.suitSaves++; g.shake = .3; burst(PX, g.y, "#a78bfa", 25); beep(200, .3, "sawtooth", .07, 60); return; }
+    die();
+  }
+  function segDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l));
+    return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+  }
+  const zEnds = z => [z.x - Math.cos(z.a) * z.h, z.cy - Math.sin(z.a) * z.h, z.x + Math.cos(z.a) * z.h, z.cy + Math.sin(z.a) * z.h];
+
+  function step(dt) {
+    time += dt;
+    if (mode === "title") { g.scroll += 120 * dt; g.y = 230 + Math.sin(time * 3) * 20; return; }
+    if (mode === "over") { overT += dt; g.shake = Math.max(0, g.shake - dt); updateParts(dt); return; }
+    if (botOn) hold = bot();
+    const sp = g.speed = Math.min(620, 300 + g.dist / 120);
+    g.dist += sp * dt; g.scroll += sp * dt; g.st.dist = meters();
+    g.vy += (hold ? -1500 : 1100) * dt; g.vy = Math.max(-420, Math.min(520, g.vy));
+    g.y += g.vy * dt;
+    if (g.y < CEIL + R) { g.y = CEIL + R; g.vy = Math.max(0, g.vy); }
+    if (g.y > FLOOR - R) { g.y = FLOOR - R; g.vy = 0; }
+    if (g.inv > 0) g.inv -= dt;
+    if (g.shake > 0) g.shake -= dt;
+    if (hold && rnd() < .8) g.parts.push({ x: PX - 12, y: g.y + 14, vx: -150 - rnd() * 80, vy: 60 + rnd() * 60, l: .3, c: "#fb923c" });
+    const m = meters();
+    g.sp -= dt; g.cp -= dt; g.tp -= dt; g.lp -= dt; g.mp -= dt;
+    const ease = Math.max(.55, 1 - m / 3500);
+    if (g.sp <= 0) { spawnZapper(); g.sp = (1.5 + rnd() * 1.1) * ease; }
+    if (g.cp <= 0) { spawnCoins(); g.cp = 3.2 + rnd() * 2; }
+    if (g.tp <= 0) { g.tokens.push({ x: W + 40, y: 100 + rnd() * 200 }); g.tp = 28 + rnd() * 12; }
+    if (g.mp <= 0) { if (m > 150) { g.mis.push({ x: W + 60, y: g.y, w: 1.3 }); g.mp = (3.5 + rnd() * 3) * ease; } else g.mp = 2; }
+    if (g.lp <= 0) { if (m > 350 && !g.las.length) { g.las.push({ y: 80 + rnd() * 240, w: 1.4, f: .9 }); g.lp = 10 + rnd() * 6; } else g.lp = 3; }
+    for (const z of g.zap) {
+      z.x -= sp * dt;
+      const [ax, ay, bx, by] = zEnds(z);
+      if (g.inv <= 0 && segDist(PX, g.y, ax, ay, bx, by) < R + 1) hurt();
+    }
+    g.zap = g.zap.filter(z => z.x > -200);
+    for (const s of g.mis) {
+      if (s.w > 0) { s.w -= dt; if (s.w > .45) s.y += Math.max(-250 * dt, Math.min(250 * dt, g.y - s.y)); if (s.w <= 0) beep(500, .25, "sawtooth", .05, 150); }
+      else {
+        s.x -= (sp + 450) * dt;
+        if (Math.abs(s.x - PX) < 28 && Math.abs(s.y - g.y) < R + 5) { if (g.inv <= 0) s.done = true; burst(s.x, s.y, "#f97316", 15); hurt(); }
+        if (!s.sc && s.x < PX - 40) { s.sc = true; g.st.missiles++; }
+      }
+    }
+    g.mis = g.mis.filter(s => s.x > -80 && !s.done);
+    for (const l of g.las) {
+      if (l.w > 0) { l.w -= dt; if (l.w <= 0) beep(150, .8, "sawtooth", .05); }
+      else { l.f -= dt; if (Math.abs(g.y - l.y) < R + 12 && g.inv <= 0) hurt(); if (l.f <= 0 && !l.sc) { l.sc = true; g.st.lasers++; } }
+    }
+    g.las = g.las.filter(l => l.f > 0);
+    for (const c of g.coinsList) {
+      c.x -= sp * dt;
+      if (!c.got && Math.hypot(c.x - PX, c.y - g.y) < 24) { c.got = true; g.coins++; g.st.coins++; beep(900 + (g.coins % 5) * 80, .08, "square", .03); }
+    }
+    g.coinsList = g.coinsList.filter(c => c.x > -20 && !c.got);
+    for (const t of g.tokens) {
+      t.x -= sp * dt;
+      if (!t.got && Math.hypot(t.x - PX, t.y - g.y) < 30) { t.got = true; g.suit = 1; g.st.tokens++; g.inv = .5; burst(PX, g.y, "#a78bfa", 20); beep(500, .3, "triangle", .06, 1000); }
+    }
+    g.tokens = g.tokens.filter(t => t.x > -30 && !t.got);
+    updateParts(dt);
+    if (mode === "play") $("status").textContent = `${meters()} m · 🪙 ${g.coins}${g.suit ? " · 🤖 Suit ready" : ""}`;
+  }
+  function updateParts(dt) {
+    for (const p of g.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt; }
+    g.parts = g.parts.filter(p => p.l > 0);
+  }
+
+  function bot() {
+    let best = g.y, bestScore = 1e9;
+    for (let ty = CEIL + R; ty <= FLOOR - R; ty += 10) {
+      let pen = Math.abs(ty - g.y) * .02;
+      for (const z of g.zap) {
+        const [ax, ay, bx, by] = zEnds(z);
+        if (Math.max(ax, bx) < PX - 40 || Math.min(ax, bx) > PX + 300) continue;
+        if (segDist(PX, ty, ax, ay, bx, by) < 50) { pen += 100; continue; }
+        // sample the segment's x range that will pass the player column
+        for (let t = 0; t <= 1; t += .05) { const sx = ax + (bx - ax) * t, sy = ay + (by - ay) * t; if (sx > PX - 20 && sx < PX + 300 && Math.abs(sy - ty) < 46) { pen += 60; break; } }
+      }
+      for (const s of g.mis) if ((s.w > 0 ? s.w < .9 : s.x > PX - 20) && Math.abs(s.y - ty) < 50) pen += s.w > 0 ? 40 : 100;
+      for (const l of g.las) if (l.w < 1.0 && Math.abs(l.y - ty) < 55) pen += 150;
+      for (const c of g.coinsList) if (c.x > PX && c.x < PX + 220 && Math.abs(c.y - ty) < 20) pen -= 1.5;
+      if (pen < bestScore) { bestScore = pen; best = ty; }
+    }
+    return g.y + g.vy * .1 > best + 2;
+  }
+
+  function draw() {
+    ctx.save();
+    if (g.shake > 0) ctx.translate((rnd() - .5) * 8, (rnd() - .5) * 8);
+    const sc = g.scroll;
+    const grd = ctx.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, "#1e1b4b"); grd.addColorStop(1, "#312e81"); ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+    for (let i = -1; i < 7; i++) { const x = ((i * 160 - sc * .3) % 1120 + 1120) % 1120 - 160; ctx.fillStyle = "#4338ca66"; ctx.fillRect(x, 90, 90, 120); ctx.fillStyle = "#818cf855"; ctx.fillRect(x + 8, 98, 74, 104); }
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(0, 0, W, CEIL); ctx.fillRect(0, FLOOR, W, H - FLOOR);
+    ctx.fillStyle = "#facc15";
+    for (let x = -(sc % 60); x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, FLOOR); ctx.lineTo(x + 30, FLOOR); ctx.lineTo(x + 20, FLOOR + 8); ctx.lineTo(x - 10, FLOOR + 8); ctx.fill(); ctx.beginPath(); ctx.moveTo(x, CEIL); ctx.lineTo(x + 30, CEIL); ctx.lineTo(x + 20, CEIL - 8); ctx.lineTo(x - 10, CEIL - 8); ctx.fill(); }
+    ctx.textAlign = "center";
+    for (const l of g.las) {
+      if (l.w > 0) { ctx.fillStyle = `rgba(239,68,68,${.3 + .3 * Math.sin(time * 25)})`; ctx.fillRect(0, l.y - 2, W, 4); ctx.fillStyle = "#ef4444"; ctx.fillRect(W - 36, l.y - 14, 30, 28); ctx.fillStyle = "#fff"; ctx.font = "bold 22px Arial"; ctx.fillText("!", W - 21, l.y + 8); }
+      else { ctx.fillStyle = "#fecaca"; ctx.fillRect(0, l.y - 14, W, 28); ctx.fillStyle = "#ef4444"; ctx.fillRect(0, l.y - 8, W, 16); ctx.fillStyle = "#fff"; ctx.fillRect(0, l.y - 3, W, 6); }
+      ctx.fillStyle = "#475569"; ctx.fillRect(0, l.y - 18, 14, 36);
+    }
+    for (const z of g.zap) {
+      const [ax, ay, bx, by] = zEnds(z);
+      ctx.strokeStyle = "#fde047"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ax, ay);
+      const n = 8; for (let i = 1; i < n; i++) { const t = i / n; ctx.lineTo(ax + (bx - ax) * t + (rnd() - .5) * 12, ay + (by - ay) * t + (rnd() - .5) * 12); }
+      ctx.lineTo(bx, by); ctx.stroke(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+      for (const [x, y] of [[ax, ay], [bx, by]]) { ctx.fillStyle = "#475569"; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fill(); ctx.fillStyle = "#fde047"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
+    }
+    for (const s of g.mis) {
+      if (s.w > 0) { const a = .5 + .5 * Math.sin(time * 30); ctx.fillStyle = `rgba(239,68,68,${.5 + a * .5})`; ctx.beginPath(); ctx.moveTo(W - 40, s.y); ctx.lineTo(W - 12, s.y - 18); ctx.lineTo(W - 12, s.y + 18); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial"; ctx.fillText("!", W - 20, s.y + 6); }
+      else {
+        ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.moveTo(s.x + 26, s.y + 7); ctx.lineTo(s.x + 40 + rnd() * 14, s.y); ctx.lineTo(s.x + 26, s.y - 7); ctx.fill();
+        ctx.fillStyle = "#cbd5e1"; ctx.fillRect(s.x - 14, s.y - 7, 42, 14); ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.moveTo(s.x - 14, s.y - 7); ctx.lineTo(s.x - 30, s.y); ctx.lineTo(s.x - 14, s.y + 7); ctx.fill(); ctx.fillRect(s.x + 14, s.y - 11, 8, 22);
+      }
+    }
+    for (const c of g.coinsList) { const w = Math.abs(Math.cos(time * 4 + c.t)) * 8 + 2; ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.ellipse(c.x, c.y, w, 9, 0, 0, 7); ctx.fill(); ctx.strokeStyle = "#a16207"; ctx.lineWidth = 2; ctx.stroke(); }
+    for (const t of g.tokens) { const by = t.y + Math.sin(time * 4) * 4; ctx.save(); ctx.translate(t.x, by); ctx.rotate(time * 2); ctx.fillStyle = "#a78bfa"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18); } ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.fillText("★", t.x, by + 6); }
+    for (const p of g.parts) { ctx.globalAlpha = Math.min(1, p.l * 2); ctx.fillStyle = p.c; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); } ctx.globalAlpha = 1;
+    if (mode !== "over" || overT < .05) drawPlayer();
+    ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.font = "bold 22px Arial";
+    if (mode !== "title") {
+      ctx.fillText(`${meters()} m`, 14, 28); ctx.fillStyle = "#facc15"; ctx.fillText(`🪙 ${g.coins}`, 160, 28);
+      ctx.textAlign = "right"; ctx.fillStyle = "#c7d2fe"; ctx.font = "16px Arial"; ctx.fillText(`Best ${Math.max(save.best, meters())} m · Bank ${save.coins}`, W - 12, 26);
+    }
+    const m = MISSIONS[save.mi % MISSIONS.length]; ctx.textAlign = "center"; ctx.fillStyle = "#e0e7ff"; ctx.font = "14px Arial"; ctx.fillText(`Mission: ${m.t} (${Math.min(m.n, missionProgress())}/${m.n})`, W / 2, FLOOR + 30);
+    if (mode === "title") {
+      ctx.fillStyle = "rgba(15,23,42,.55)"; ctx.fillRect(0, 60, W, 270);
+      ctx.fillStyle = "#fde047"; ctx.font = "bold 64px Arial"; ctx.fillText("JETPACK RUSH", W / 2, 150);
+      ctx.fillStyle = "#fff"; ctx.font = "22px Arial"; ctx.fillText("Hold mouse / Space / touch to fly up", W / 2, 200); ctx.fillText("Dodge zappers, missiles and lasers", W / 2, 232);
+      ctx.fillStyle = `rgba(253,224,71,${.6 + .4 * Math.sin(time * 5)})`; ctx.font = "bold 28px Arial"; ctx.fillText("Click or press Space to start", W / 2, 295);
+    }
+    if (mode === "over") {
+      ctx.fillStyle = "rgba(15,23,42,.7)"; ctx.fillRect(200, 70, 400, 250);
+      ctx.fillStyle = "#f87171"; ctx.font = "bold 40px Arial"; ctx.fillText("CRASHED!", W / 2, 120);
+      ctx.fillStyle = "#fff"; ctx.font = "22px Arial"; ctx.fillText(`Distance: ${g.st.dist} m${g.newBest ? "  ★ NEW BEST" : ""}`, W / 2, 160); ctx.fillText(`Coins: ${g.coins}  (bank ${save.coins})`, W / 2, 190);
+      g.done.slice(0, 2).forEach((t, i) => { ctx.fillStyle = "#86efac"; ctx.font = "16px Arial"; ctx.fillText(`✔ ${t} +100🪙`, W / 2, 222 + i * 22); });
+      ctx.fillStyle = "#fde047"; ctx.font = "bold 22px Arial"; ctx.fillText("Click or press Space to retry", W / 2, 300);
+    }
+    ctx.restore();
+  }
+  function drawPlayer() {
+    const o = OUTFITS.find(x => x.id === save.outfit) || OUTFITS[0], p = PACKS.find(x => x.id === save.pack) || PACKS[0];
+    const flying = mode === "play" ? hold : true;
+    if (g.inv > 0 && Math.floor(time * 20) % 2) ctx.globalAlpha = .4;
+    ctx.save(); ctx.translate(PX, g.y);
+    const leg = (!flying && g.y > FLOOR - R - 2) ? Math.sin(time * 25) * 6 : 0;
+    if (flying) {
+      ctx.fillStyle = p.flame[0] === "rainbow" ? `hsl(${time * 600 % 360},100%,60%)` : p.flame[1]; ctx.beginPath(); ctx.moveTo(-14, 6); ctx.lineTo(-22 - rnd() * 14, 16); ctx.lineTo(-8, 14); ctx.fill();
+      ctx.fillStyle = p.flame[0] === "rainbow" ? "#fff" : p.flame[0]; ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(-17 - rnd() * 8, 14); ctx.lineTo(-9, 13); ctx.fill();
+    }
+    ctx.fillStyle = "#64748b"; ctx.fillRect(-20, -8, 11, 22); ctx.fillStyle = "#94a3b8"; ctx.fillRect(-20, -8, 11, 6);
+    if (g.suit) { ctx.fillStyle = "rgba(167,139,250,.35)"; ctx.strokeStyle = "#c4b5fd"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 2, 28, 0, 7); ctx.fill(); ctx.stroke(); }
+    ctx.fillStyle = o.color; ctx.fillRect(-10, -6, 20, 20); ctx.fillStyle = o.trim; ctx.fillRect(-10, 6, 20, 4);
+    ctx.fillRect(-9 + leg, 14, 7, 8); ctx.fillRect(2 - leg, 14, 7, 8);
+    ctx.fillStyle = "#fcd9b6"; ctx.beginPath(); ctx.arc(2, -13, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = o.id === "space" ? "#bae6fd" : o.trim; ctx.fillRect(3, -17, 8, 6); ctx.fillStyle = o.color; ctx.fillRect(-7, -22, 18, 5);
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+
+  let last = performance.now();
+  function frame(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; step(dt); draw(); requestAnimationFrame(frame); }
+  requestAnimationFrame(frame);
+
+  function begin() {
+    if (mode === "play" || (mode === "over" && overT < .5)) return;
+    newGame(); mode = "play"; hold = false; closePanels(); $("status").textContent = "Go!";
+  }
+  function press() { if (mode === "play") hold = true; else if (!document.querySelector(".panel.open")) begin(); }
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); press(); });
+  addEventListener("pointerup", () => { if (mode === "play") hold = false; });
+  addEventListener("pointercancel", () => { if (mode === "play") hold = false; });
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  addEventListener("keydown", e => { if (["Space", "ArrowUp", "KeyW"].includes(e.code)) { if (e.target.tagName === "BUTTON" && e.code === "Space") return; e.preventDefault(); if (!e.repeat) press(); } });
+  addEventListener("keyup", e => { if (["Space", "ArrowUp", "KeyW"].includes(e.code) && mode === "play") hold = false; });
+  addEventListener("blur", () => { hold = false; });
+
+  function closePanels() { $("shop").classList.remove("open"); $("missions").classList.remove("open"); }
+  $("play").onclick = e => { e.target.blur(); begin(); };
+  $("sound").onclick = e => { save.sound = !save.sound; e.target.textContent = `🔊 Sound: ${save.sound ? "on" : "off"}`; persist(); e.target.blur(); };
+  $("sound").textContent = `🔊 Sound: ${save.sound ? "on" : "off"}`;
+  $("closeShop").onclick = closePanels; $("closeMiss").onclick = closePanels;
+  $("shopBtn").onclick = e => { e.target.blur(); closePanels(); renderShop(); $("shop").classList.add("open"); };
+  $("missBtn").onclick = e => { e.target.blur(); closePanels(); renderMissions(); $("missions").classList.add("open"); };
+  function renderShop() {
+    $("bank").textContent = save.coins;
+    const mk = (list, ownKey, eqKey, host) => {
+      host.innerHTML = "";
+      for (const it of list) {
+        const owned = save[ownKey].includes(it.id), eq = save[eqKey] === it.id, d = document.createElement("div");
+        d.className = "item" + (eq ? " eq" : "");
+        const sw = it.color || (it.flame[0] === "rainbow" ? "linear-gradient(red,orange,yellow,green,blue,violet)" : it.flame[1]);
+        d.innerHTML = `<i style="background:${sw}"></i><b>${it.name}</b><br>`;
+        const b = document.createElement("button");
+        b.textContent = eq ? "Equipped" : owned ? "Equip" : `Buy ${it.cost} 🪙`; b.disabled = eq || (!owned && save.coins < it.cost);
+        b.onclick = () => { if (!owned) { save.coins -= it.cost; save[ownKey].push(it.id); } save[eqKey] = it.id; persist(); renderShop(); };
+        d.appendChild(b); host.appendChild(d);
+      }
+    };
+    mk(OUTFITS, "outfits", "outfit", $("outfits")); mk(PACKS, "packs", "pack", $("packs"));
+  }
+  function renderMissions() {
+    const host = $("missList"); host.innerHTML = "";
+    for (let i = 0; i < 3; i++) {
+      const m = MISSIONS[(save.mi + i) % MISSIONS.length], d = document.createElement("div");
+      d.className = "mission"; d.innerHTML = `<span>${m.t}</span><span>${i === 0 && !m.run ? `${Math.min(m.n, save.prog[m.k] || 0)}/${m.n} · ` : ""}+100 🪙</span>`; host.appendChild(d);
+    }
+    const p = document.createElement("p"); p.textContent = `Missions completed: ${save.mi}. Best distance: ${save.best} m.`; host.appendChild(p);
+  }
+
+  window.JR = { step, draw, get state() { return { mode, g, save, meters: meters() }; }, setBot(v) { botOn = v; }, start() { newGame(); mode = "play"; } };
+})();
+</script><script src="../ads.js"></script></body></html>

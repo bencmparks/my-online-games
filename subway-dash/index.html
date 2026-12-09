@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Subway Dash | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 31rem); padding: 1rem 1.25rem 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; }
+    a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde047; }
+    .bar { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-weight: bold; color: #fde047; flex-wrap: wrap; }
+    .wrap { position: relative; width: min(100%, 24rem, 62vh); margin: .6rem auto; aspect-ratio: 2 / 3; }
+    canvas { display: block; width: 100%; height: 100%; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f172a; image-rendering: pixelated; touch-action: none; }
+    .overlay { position: absolute; inset: .2rem; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: .8rem; border-radius: .4rem; background: rgb(15 23 42 / 82%); }
+    .overlay.show { display: flex; } .overlay h2 { margin: 0; font-size: 2rem; color: #fde047; text-shadow: .15rem .15rem 0 #db2777; } .overlay p { margin: 0; font-size: .9rem; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; } button:hover { background: #fef08a; }
+    button.small { padding: .35rem .7rem; font-size: .85rem; }
+    .skins { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; width: 100%; }
+    .skin { display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .35rem .2rem; border: .15rem solid #6366f1; border-radius: .5rem; background: #1e1b4b; color: #eef2ff; font-size: .72rem; }
+    .skin.sel { border-color: #fde047; background: #3730a3; } .skin.locked { opacity: .75; } .skin i { display: block; width: 1.5rem; height: 1.5rem; border-radius: .3rem; border: .15rem solid #0f172a; }
+    #msg { min-height: 1.3rem; margin: .3rem 0 0; color: #fde047; font-size: .9rem; font-weight: bold; } .help { margin: .3rem 0 0; font-size: .8rem; color: #c7d2fe; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🚇 Subway Dash</h1>
+  <div class="bar"><span>Score: <span id="score">0</span></span><span>Best: <span id="best">0</span></span><span>🪙 <span id="coins">0</span></span><button id="sound" class="small" type="button" aria-label="Toggle sound">🔊 Sound</button></div>
+  <div class="wrap" id="wrap">
+    <canvas id="game" width="480" height="720" aria-label="Subway Dash game"></canvas>
+    <div class="overlay show" id="title">
+      <h2>SUBWAY DASH</h2><p>Dodge trains, grab coins, run forever!</p>
+      <div class="skins" id="skins"></div>
+      <button id="play" type="button">▶ Play</button><p id="msg"></p>
+    </div>
+    <div class="overlay" id="over">
+      <h2>CRASH!</h2><p>Score: <b id="oScore">0</b> · Best: <b id="oBest">0</b></p><p id="oNew" style="color:#fde047;font-weight:bold"></p><p>Coins this run: 🪙 <b id="oCoins">0</b></p>
+      <button id="again" type="button">↻ Run again</button><button id="menu" class="small" type="button">Skins &amp; menu</button>
+    </div>
+  </div>
+  <p class="help">← → change lane · ↑ / Space jump · ↓ roll · swipe or tap on touch</p>
+</main><script>
+(() => {
+  const W = 480, H = 720, HOR = 230, CAMH = 390, D = 260, LANE = 120, FAR = 2600;
+  const cv = document.getElementById("game"), g = cv.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const SKINS = [
+    { name: "Rookie", cost: 0, cap: "#ef4444", shirt: "#3b82f6", pants: "#1e3a8a" },
+    { name: "Blue Jay", cost: 50, cap: "#1d4ed8", shirt: "#60a5fa", pants: "#1e293b" },
+    { name: "Sunny", cost: 120, cap: "#f59e0b", shirt: "#fde047", pants: "#92400e" },
+    { name: "Mint", cost: 250, cap: "#059669", shirt: "#6ee7b7", pants: "#065f46" },
+    { name: "Neon", cost: 450, cap: "#db2777", shirt: "#a855f7", pants: "#111827" },
+    { name: "Gold", cost: 800, cap: "#fbbf24", shirt: "#fcd34d", pants: "#b45309" }
+  ];
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("subwayDash." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("subwayDash." + k, JSON.stringify(v)); } catch (e) {} }
+  };
+  let best = store.get("best", 0), bank = store.get("coins", 0), owned = store.get("owned", [0]), skin = store.get("skin", 0), soundOn = store.get("sound", true);
+  if (!owned.includes(0)) owned.push(0);
+  if (!owned.includes(skin)) skin = 0;
+
+  let state = "title", objs, coinsRun, dist, speed, gen, t, shake, flash, particles;
+  const P = { lane: 1, px: 1, y: 0, vy: 0, roll: 0, run: 0 };
+
+  let ac = null;
+  function beep(f, d, type, vol, slide) {
+    if (!soundOn) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), v = ac.createGain(), n = ac.currentTime;
+      o.type = type || "square"; o.frequency.setValueAtTime(f, n); if (slide) o.frequency.exponentialRampToValueAtTime(slide, n + d);
+      v.gain.setValueAtTime(vol || .06, n); v.gain.exponentialRampToValueAtTime(.001, n + d);
+      o.connect(v); v.connect(ac.destination); o.start(n); o.stop(n + d);
+    } catch (e) {}
+  }
+  const sfx = { coin: () => beep(988, .09, "square", .05, 1480), jump: () => beep(300, .16, "square", .05, 600), roll: () => beep(220, .15, "triangle", .07, 110), lane: () => beep(420, .05, "triangle", .04), crash: () => beep(160, .5, "sawtooth", .1, 40) };
+
+  function refreshHud() { $("score").textContent = state === "play" ? Math.floor(dist / 10) : $("score").textContent; $("best").textContent = best; $("coins").textContent = bank + (state === "play" ? coinsRun : 0); $("sound").textContent = soundOn ? "🔊 Sound" : "🔇 Muted"; }
+
+  function buildSkins() {
+    const box = $("skins"); box.innerHTML = "";
+    SKINS.forEach((s, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "skin" + (i === skin ? " sel" : "") + (owned.includes(i) ? "" : " locked");
+      b.innerHTML = `<i style="background:linear-gradient(${s.cap} 35%,${s.shirt} 35% 70%,${s.pants} 70%)"></i><span>${s.name}</span><span>${owned.includes(i) ? (i === skin ? "Equipped" : "Owned") : "🪙 " + s.cost}</span>`;
+      b.onclick = () => {
+        if (owned.includes(i)) { skin = i; store.set("skin", i); $("msg").textContent = ""; }
+        else if (bank >= s.cost) { bank -= s.cost; owned.push(i); skin = i; store.set("coins", bank); store.set("owned", owned); store.set("skin", i); $("msg").textContent = s.name + " unlocked!"; sfx.coin(); }
+        else $("msg").textContent = "Need " + (s.cost - bank) + " more coins";
+        buildSkins(); refreshHud(); draw();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function reset() {
+    objs = []; particles = []; coinsRun = 0; dist = 0; speed = 380; gen = 700; t = 0; shake = 0; flash = 0;
+    Object.assign(P, { lane: 1, px: 1, y: 0, vy: 0, roll: 0, run: 0 });
+  }
+  function startRun() {
+    reset(); state = "play"; $("score").textContent = 0; $("title").classList.remove("show"); $("over").classList.remove("show"); refreshHud();
+  }
+  function showTitle() { state = "title"; $("over").classList.remove("show"); $("title").classList.add("show"); buildSkins(); refreshHud(); }
+  function crash() {
+    state = "over"; shake = 14; flash = 1; sfx.crash();
+    const score = Math.floor(dist / 10);
+    bank += coinsRun; store.set("coins", bank);
+    const isNew = score > best; if (isNew) { best = score; store.set("best", best); }
+    $("score").textContent = score;
+    $("oScore").textContent = score; $("oBest").textContent = best; $("oCoins").textContent = coinsRun; $("oNew").textContent = isNew && score > 0 ? "★ New high score! ★" : "";
+    refreshHud();
+    setTimeout(() => { if (state === "over") $("over").classList.add("show"); }, 450);
+  }
+
+  const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
+  const TRAINS = ["#dc2626", "#2563eb", "#16a34a", "#ea580c", "#7c3aed"];
+  function coinLine(lane, z, n, y) { for (let i = 0; i < n; i++) objs.push({ k: "coin", lane, z: z + i * 55, len: 0, y: y == null ? 24 : y, taken: false }); }
+  function spawnRow(z) {
+    const lanes = [0, 1, 2].sort(() => Math.random() - .5), r = Math.random(); let used = 0;
+    if (r < .32) {
+      const len = rnd(450, 800); objs.push({ k: "train", lane: lanes[0], z, len, c: pick(TRAINS) });
+      coinLine(lanes[1], z, 5); used = len;
+    } else if (r < .5) {
+      const len = rnd(400, 700); objs.push({ k: "train", lane: lanes[0], z, len, c: pick(TRAINS) }, { k: "train", lane: lanes[1], z: z + rnd(0, 120), len, c: pick(TRAINS) });
+      coinLine(lanes[2], z, 6); used = len + 120;
+    } else if (r < .72) {
+      const n = Math.random() < .5 ? 1 : 2;
+      for (let i = 0; i < n; i++) objs.push({ k: "low", lane: lanes[i], z, len: 22 });
+      for (let i = 0; i < n; i++) { objs.push({ k: "coin", lane: lanes[i], z: z - 50, len: 0, y: 60, taken: false }, { k: "coin", lane: lanes[i], z, len: 0, y: 95, taken: false }, { k: "coin", lane: lanes[i], z: z + 50, len: 0, y: 60, taken: false }); }
+      coinLine(lanes[2], z - 100, 5); used = 100;
+    } else if (r < .9) {
+      const n = Math.random() < .5 ? 1 : 2;
+      for (let i = 0; i < n; i++) objs.push({ k: "high", lane: lanes[i], z, len: 22 });
+      coinLine(lanes[n], z - 100, 6); used = 100;
+    } else {
+      coinLine(lanes[0], z, 8); objs.push({ k: "low", lane: lanes[1], z: z + 150, len: 22 }); coinLine(lanes[2], z, 4); used = 200;
+    }
+    gen = z + used + speed * rnd(.85, 1.2);
+  }
+
+  const BOX = { train: [0, 110], low: [0, 32], high: [38, 100] };
+  function step(dt) {
+    t += dt;
+    if (shake > 0) shake = Math.max(0, shake - dt * 30); if (flash > 0) flash = Math.max(0, flash - dt * 2);
+    for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 600 * dt; p.life -= dt; if (p.life <= 0) particles.splice(i, 1); }
+    if (state !== "play") return;
+    speed = Math.min(950, speed + 7 * dt);
+    const dz = speed * dt; dist += dz; gen -= dz;
+    for (const o of objs) o.z -= dz;
+    objs = objs.filter(o => o.z + o.len > -80 && !o.taken);
+    while (gen < FAR) spawnRow(gen);
+    $("score").textContent = Math.floor(dist / 10);
+    P.run += dt * speed * .02;
+    P.px += (P.lane - P.px) * Math.min(1, dt * 16);
+    if (P.roll > 0) P.roll -= dt;
+    if (P.y > 0 || P.vy > 0) { P.vy -= 1500 * dt; P.y += P.vy * dt; if (P.y <= 0) { P.y = 0; P.vy = 0; } }
+    const ph = P.roll > 0 ? 26 : 64;
+    for (const o of objs) {
+      if (o.z > 30 || o.z + o.len < -20 || Math.abs(P.px - o.lane) > (o.k === "coin" ? .5 : .62)) continue;
+      if (o.k === "coin") {
+        if (o.y + 10 > P.y && o.y - 10 < P.y + ph) {
+          o.taken = true; coinsRun++; sfx.coin(); refreshHud();
+          for (let i = 0; i < 5; i++) particles.push({ x: W / 2 + (o.lane - 1) * LANE, y: HOR + CAMH - o.y, vx: rnd(-90, 90), vy: rnd(-250, -60), life: .4, c: "#fde047" });
+        }
+      } else {
+        const b = BOX[o.k];
+        if (P.y < b[1] && P.y + ph > b[0]) { crash(); return; }
+      }
+    }
+  }
+  function act(a) {
+    if (state !== "play") return;
+    if (a === "left" && P.lane > 0) { P.lane--; sfx.lane(); }
+    else if (a === "right" && P.lane < 2) { P.lane++; sfx.lane(); }
+    else if (a === "up" && P.y === 0 && P.vy === 0) { P.vy = 540; P.y = 0.01; P.roll = 0; sfx.jump(); }
+    else if (a === "down") { if (P.y > 0) P.vy = -900; P.roll = .55; sfx.roll(); }
+  }
+
+  const proj = (x, y, z) => { const s = D / (D + Math.max(z, -D + 20)); return [W / 2 + x * s, HOR + (CAMH - y) * s, s]; };
+  function quad(a, b, c, d, col) { g.fillStyle = col; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(c[0], c[1]); g.lineTo(d[0], d[1]); g.closePath(); g.fill(); }
+  function shade(hex, f) { const n = parseInt(hex.slice(1), 16); return `rgb(${Math.min(255, (n >> 16) * f) | 0},${Math.min(255, ((n >> 8) & 255) * f) | 0},${Math.min(255, (n & 255) * f) | 0})`; }
+  const hash = n => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
+
+  function drawBox(x0, x1, y0, y1, z0, z1, col) {
+    z0 = Math.max(z0, -60);
+    const fa = proj(x0, y1, z0), fb = proj(x1, y1, z0), fc = proj(x1, y0, z0), fd = proj(x0, y0, z0);
+    const ba = proj(x0, y1, z1), bb = proj(x1, y1, z1), bc = proj(x1, y0, z1), bd = proj(x0, y0, z1);
+    if (x0 > 0) quad(fd, fa, ba, bd, shade(col, .65)); else if (x1 < 0) quad(fb, fc, bc, bb, shade(col, .65));
+    if (y1 < CAMH) quad(fa, fb, bb, ba, shade(col, 1.25));
+    quad(fa, fb, fc, fd, col);
+    return [fa, fb, fc, fd];
+  }
+  function drawTrain(o) {
+    const x0 = (o.lane - 1) * LANE - 46, x1 = x0 + 92, f = drawBox(x0, x1, 8, 110, o.z, o.z + o.len, o.c);
+    const w = f[1][0] - f[0][0], h = f[3][1] - f[0][1];
+    g.fillStyle = "#fef9c3"; g.fillRect(f[0][0] + w * .12, f[0][1] + h * .14, w * .76, h * .3);
+    g.fillStyle = "#0f172a"; g.fillRect(f[0][0] + w * .12, f[0][1] + h * .14, w * .76, h * .04);
+    g.fillStyle = "#fde047"; g.fillRect(f[0][0] + w * .1, f[0][1] + h * .62, w * .14, h * .12); g.fillRect(f[0][0] + w * .76, f[0][1] + h * .62, w * .14, h * .12);
+    g.fillStyle = "#0f172a"; g.fillRect(f[0][0], f[3][1] - h * .06, w, h * .06 + 1);
+  }
+  function drawLow(o) {
+    const x = (o.lane - 1) * LANE, f = drawBox(x - 46, x + 46, 0, 32, o.z, o.z + 22, "#f59e0b");
+    const w = f[1][0] - f[0][0];
+    g.fillStyle = "#111827"; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(f[0][0] + w * i / 4, f[3][1]); g.lineTo(f[0][0] + w * (i + .5) / 4, f[0][1]); g.lineTo(f[0][0] + w * (i + 1) / 4, f[0][1]); g.lineTo(f[0][0] + w * (i + .5) / 4, f[3][1]); g.fill(); }
+  }
+  function drawHigh(o) {
+    const x = (o.lane - 1) * LANE;
+    drawBox(x - 46, x - 38, 0, 100, o.z, o.z + 8, "#64748b"); drawBox(x + 38, x + 46, 0, 100, o.z, o.z + 8, "#64748b");
+    const f = drawBox(x - 46, x + 46, 38, 100, o.z, o.z + 8, "#ef4444");
+    const w = f[1][0] - f[0][0], h = f[3][1] - f[0][1];
+    g.fillStyle = "#fff"; for (let i = 0; i < 6; i += 2) g.fillRect(f[0][0] + w * i / 6, f[0][1], w / 6, h);
+  }
+  function drawCoin(o) {
+    const [sx, sy, s] = proj((o.lane - 1) * LANE, o.y, o.z), r = 11 * s, wob = Math.abs(Math.cos(t * 5 + o.z * .02));
+    g.fillStyle = "#b45309"; g.beginPath(); g.ellipse(sx, sy, r * (.25 + .75 * wob) + s, r + s, 0, 0, 7); g.fill();
+    g.fillStyle = "#fde047"; g.beginPath(); g.ellipse(sx, sy, r * (.25 + .75 * wob), r, 0, 0, 7); g.fill();
+  }
+  function drawPlayer() {
+    const sk = SKINS[skin], x = W / 2 + (P.px - 1) * LANE, gy = HOR + CAMH, by = gy - P.y;
+    g.fillStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.ellipse(x, gy + 2, Math.max(8, 26 - P.y * .12), 7, 0, 0, 7); g.fill();
+    const u = 8, leg = state === "play" && P.y === 0 ? Math.sin(P.run * 3) : 0.4;
+    if (P.roll > 0) {
+      g.fillStyle = sk.shirt; g.fillRect(x - 20, by - 26, 40, 26); g.fillStyle = sk.cap; g.fillRect(x - 20, by - 26, 14, 14); g.fillStyle = sk.pants; g.fillRect(x + 6, by - 14, 14, 14);
+      g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(x - 20 + ((t * 120) % 36), by - 26, 4, 26); return;
+    }
+    g.fillStyle = sk.pants; g.fillRect(x - 11 + leg * 4, by - 24, u, 24 - Math.abs(leg) * 6); g.fillRect(x + 3 - leg * 4, by - 24, u, 24 - Math.abs(leg) * 6);
+    g.fillStyle = "#111827"; g.fillRect(x - 12 + leg * 4, by - 4 - Math.abs(leg) * 6, u + 2, 4); g.fillRect(x + 3 - leg * 4, by - 4 - Math.abs(leg) * 6, u + 2, 4);
+    g.fillStyle = sk.shirt; g.fillRect(x - 14, by - 46, 28, 24);
+    g.fillStyle = "#fcd9b6"; g.fillRect(x - 20, by - 44 + leg * 4, 6, 16); g.fillRect(x + 14, by - 44 - leg * 4, 6, 16);
+    g.fillRect(x - 9, by - 62, 18, 16);
+    g.fillStyle = sk.cap; g.fillRect(x - 11, by - 66, 22, 8); g.fillRect(x - 11, by - 60, 28, 4);
+    g.fillStyle = "#111827"; g.fillRect(x - 4, by - 56, 3, 4); g.fillRect(x + 3, by - 56, 3, 4);
+    g.fillStyle = "#ef4444"; g.fillRect(x - 14, by - 46, 28, 4);
+  }
+  function draw() {
+    g.save();
+    if (shake > 0) g.translate(rnd(-shake, shake) * .5, rnd(-shake, shake) * .5);
+    const sky = g.createLinearGradient(0, 0, 0, HOR + 20); sky.addColorStop(0, "#1e1b4b"); sky.addColorStop(.6, "#be185d"); sky.addColorStop(1, "#fb923c");
+    g.fillStyle = sky; g.fillRect(-10, -10, W + 20, HOR + 30);
+    g.fillStyle = "#fde68a"; g.beginPath(); g.arc(W * .75, HOR - 50, 34, 0, 7); g.fill();
+    const d0 = dist || 0;
+    for (let i = 0; i < 14; i++) { const bw = 40 + hash(i) * 40, bh = 30 + hash(i + 9) * 90, bx = ((i * 78 - d0 * .004) % 1100 + 1100) % 1100 - 100; g.fillStyle = i % 2 ? "#3b0764" : "#4c1d95"; g.fillRect(bx, HOR - bh, bw, bh + 2); }
+    g.fillStyle = "#1e293b"; g.fillRect(-10, HOR, W + 20, H - HOR + 10);
+    const bz = 130, first = Math.floor(d0 / bz);
+    for (let k = Math.ceil(FAR / bz); k >= 0; k--) {
+      const idx = first + k, z = idx * bz - d0;
+      if (z + bz - 24 < -60) continue;
+      for (const side of [-1, 1]) {
+        const hh = 90 + hash(idx * 3 + side) * 230, col = hash(idx * 7 + side + 2) < .5 ? "#312e81" : "#4338ca", x0 = side * 215, x1 = side * 420;
+        drawBox(Math.min(x0, x1), Math.max(x0, x1), 0, hh, z, z + bz - 24, col);
+        const f = proj(side * 215, hh * .6, z); g.fillStyle = hash(idx + side * 5) < .5 ? "#fde047" : "#1e1b4b";
+        const s = f[2]; g.fillRect(side < 0 ? f[0] - 40 * s : f[0] + 4 * s, f[1], 30 * s, 16 * s);
+      }
+    }
+    quad(proj(-190, 0, FAR), proj(190, 0, FAR), proj(190, 0, -D + 40), proj(-190, 0, -D + 40), "#475569");
+    for (let l = 0; l < 3; l++) { const x = (l - 1) * LANE; quad(proj(x - 50, 0, FAR), proj(x + 50, 0, FAR), proj(x + 50, 0, -D + 40), proj(x - 50, 0, -D + 40), l === 1 ? "#52525b" : "#57534e"); }
+    for (let k = 0; k < 40; k++) { const z = k * 70 - (d0 % 70); if (z < -D + 40) continue; const a = proj(-190, 0, z), b = proj(190, 0, z), c = proj(190, 0, z + 16), d = proj(-190, 0, z + 16); quad(a, b, c, d, k % 2 ? "#44403c" : "#292524"); }
+    g.lineWidth = 3; g.strokeStyle = "#e2e8f0";
+    for (let l = 0; l < 3; l++) for (const dx of [-30, 30]) { const a = proj((l - 1) * LANE + dx, 0, FAR), b = proj((l - 1) * LANE + dx, 0, -D + 40); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+    const list = objs ? objs.filter(o => o.z + o.len > -30 && o.z < FAR).sort((a, b) => b.z - a.z) : [];
+    let drewP = false;
+    for (const o of list) {
+      if (!drewP && o.z < 0) { drawPlayer(); drewP = true; }
+      if (o.k === "train") drawTrain(o); else if (o.k === "low") drawLow(o); else if (o.k === "high") drawHigh(o); else drawCoin(o);
+    }
+    if (!drewP) drawPlayer();
+    const haze = g.createLinearGradient(0, HOR - 6, 0, HOR + 90); haze.addColorStop(0, "rgba(251,146,60,.9)"); haze.addColorStop(1, "rgba(251,146,60,0)");
+    g.fillStyle = haze; g.fillRect(0, HOR - 6, W, 96);
+    for (const p of particles) { g.fillStyle = p.c; g.fillRect(p.x, p.y, 5, 5); }
+    g.restore();
+    if (flash > 0) { g.fillStyle = `rgba(255,255,255,${flash * .6})`; g.fillRect(0, 0, W, H); }
+    if (state === "play") {
+      g.fillStyle = "rgba(15,23,42,.6)"; g.fillRect(10, 10, 150, 30);
+      g.fillStyle = "#fde047"; g.font = "bold 18px Arial"; g.textAlign = "left"; g.fillText("★ " + Math.floor(dist / 10) + "   ● " + coinsRun, 18, 31);
+    }
+  }
+
+  const keys = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", a: "left", d: "right", w: "up", s: "down", A: "left", D: "right", W: "up", S: "down", " ": "up" };
+  document.addEventListener("keydown", e => {
+    if (e.repeat && keys[e.key]) { e.preventDefault(); return; }
+    if (state !== "play" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); if (state === "over" && !$("over").classList.contains("show")) return; startRun(); return; }
+    if (keys[e.key]) { e.preventDefault(); act(keys[e.key]); }
+  });
+  let sw = null;
+  const wrap = $("wrap");
+  wrap.addEventListener("pointerdown", e => { if (state === "play") sw = { x: e.clientX, y: e.clientY, tap: true }; });
+  wrap.addEventListener("pointermove", e => {
+    if (!sw) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    act(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up")); sw = { x: e.clientX, y: e.clientY, tap: false };
+  });
+  ["pointerup", "pointercancel"].forEach(n => wrap.addEventListener(n, () => { if (sw && sw.tap && state === "play") act("up"); sw = null; }));
+  $("play").onclick = startRun; $("again").onclick = startRun; $("menu").onclick = showTitle;
+  $("sound").onclick = () => { soundOn = !soundOn; store.set("sound", soundOn); refreshHud(); if (soundOn) sfx.coin(); };
+
+  let last = 0;
+  function loop(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; step(dt); draw(); requestAnimationFrame(loop); }
+  reset(); buildSkins(); refreshHud(); draw();
+  requestAnimationFrame(loop);
+  window.subway = { step, draw, act, startRun, showTitle, get state() { return state; }, get objs() { return objs; }, P, get speed() { return speed; }, get dist() { return dist; }, get coins() { return coinsRun; }, get bank() { return bank; }, get best() { return best; } };
+  window.step = step;
+})();
+</script><script src="../ads.js"></script></body></html>

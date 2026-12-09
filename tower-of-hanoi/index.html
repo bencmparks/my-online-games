@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tower of Hanoi | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 46rem); padding: 1.5rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .6rem 0; color: #fef08a; }
+    canvas { display: block; width: 100%; height: auto; margin: 1rem auto; border: .2rem solid #86efac; border-radius: .6rem; background: #052e16; touch-action: none; user-select: none; }
+    button, select { padding: .6rem .9rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; }
+    button:disabled { opacity: .45; cursor: default; }
+    .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .5rem; margin: .5rem 0; }
+    .row label { display: flex; align-items: center; gap: .35rem; font-weight: bold; }
+    .stats { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.2rem; margin: .5rem 0; }
+    #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; } #stars { font-size: 2rem; min-height: 2.4rem; letter-spacing: .2rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🗼 Tower of Hanoi</h1><p>Move the whole stack to the last peg. Only one disc at a time, and never a bigger disc on a smaller one.</p>
+  <div class="row">
+    <label>Pegs <select id="pegs"><option value="3">3 pegs</option><option value="4">4 pegs</option></select></label>
+    <label>Discs <select id="discs"></select></label>
+    <button id="new" type="button">New game</button>
+  </div>
+  <div class="stats">
+    <span>Moves: <strong id="moves">0</strong> / optimal <strong id="optimal">7</strong></span>
+    <span>Time: <strong id="time">0:00</strong></span>
+    <span>Best: <strong id="best">-</strong></span>
+  </div>
+  <canvas id="game" width="720" height="360" aria-label="Tower of Hanoi board"></canvas>
+  <div id="stars" aria-live="polite"></div>
+  <div class="row">
+    <button id="undo" type="button">↩ Undo</button>
+    <button id="auto" type="button">🤖 Auto-solve</button>
+    <button id="sound" type="button">🔊 Sound on</button>
+  </div>
+  <p id="status" aria-live="polite"></p>
+  <p><small>Drag a disc, or click a peg then click where it should go. Keys: 1-4 pick a peg, U undo, R restart.</small></p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 720, H = 360, BASE = 320, DH = 22, PEG_TOP = 70;
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const pegsSel = $("pegs"), discsSel = $("discs"), statusEl = $("status"), starsEl = $("stars");
+  for (let i = 3; i <= 10; i++) discsSel.add(new Option(i + " discs", i));
+  discsSel.value = "4";
+  const saved = GameProfiles.getGame("tower-of-hanoi", { best: {}, soundOn: true });
+  if (!saved.best) saved.best = {};
+  let soundOn = saved.soundOn !== false;
+  let pegs = 3, n = 4, state = [], history = [], moves = 0, optimal = 0, startTime = 0, elapsed = 0, won = false, assisted = false, auto = false, autoToken = 0;
+  let anim = null, selected = null, drag = null, speed = 1, ptr = { x: 0, y: 0 };
+  const hues = i => `hsl(${(i * 37 + 345) % 360} 80% 58%)`;
+
+  // Frame-Stewart (optimal for 3 and 4 pegs)
+  const fsMemo = {};
+  function fsCount(d, k) {
+    if (d === 0) return 0; if (k === 3 || d === 1) return (2 ** d) - 1;
+    const key = d + "," + k; if (fsMemo[key] !== undefined) return fsMemo[key];
+    let best = Infinity; for (let m = 1; m < d; m++) best = Math.min(best, 2 * fsCount(m, k) + (2 ** (d - m)) - 1);
+    return fsMemo[key] = best;
+  }
+  function solve(d, from, to, spares, out) {
+    if (d === 0) return; if (d === 1) { out.push([from, to]); return; }
+    if (spares.length === 1) { solve(d - 1, from, spares[0], [to], out); out.push([from, to]); solve(d - 1, spares[0], to, [from], out); return; }
+    let bm = 1, bc = Infinity; for (let m = 1; m < d; m++) { const c = 2 * fsCount(m, spares.length + 2) + (2 ** (d - m)) - 1; if (c < bc) { bc = c; bm = m; } }
+    const [s0, ...rest] = spares;
+    solve(bm, from, s0, [to, ...rest], out); solve(d - bm, from, to, rest, out); solve(bm, s0, to, [from, ...rest], out);
+  }
+
+  let actx = null;
+  function beep(freq, dur = .09, type = "sine", vol = .08) {
+    if (!soundOn) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, actx.currentTime); g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + dur);
+      o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+    } catch (e) {}
+  }
+
+  const pegX = i => (i + .5) * W / pegs;
+  const discW = s => { const maxW = W / pegs * .9, minW = 38; return minW + (maxW - minW) * (n === 1 ? 1 : (s - 1) / (n - 1)); };
+  const slotY = idx => BASE - DH * (idx + 1) + DH / 2;
+  const LIFT_Y = PEG_TOP - 24;
+  const key = () => pegs + "-" + n;
+  const fmt = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
+  function updateBest() { const b = saved.best[key()]; $("best").textContent = b ? `${b.moves} moves, ${fmt(b.time)}` : "-"; }
+  function setStatus(t) { statusEl.textContent = t; }
+
+  function newGame(p, d) {
+    autoToken++; auto = false; anim = null; drag = null; selected = null;
+    if (p) pegsSel.value = p; if (d) discsSel.value = d;
+    pegs = +pegsSel.value; n = +discsSel.value;
+    state = Array.from({ length: pegs }, () => []);
+    for (let s = n; s >= 1; s--) state[0].push(s);
+    history = []; moves = 0; elapsed = 0; startTime = 0; won = false; assisted = false;
+    optimal = fsCount(n, pegs); starsEl.textContent = "";
+    $("optimal").textContent = optimal; $("moves").textContent = 0; $("time").textContent = "0:00";
+    updateBest(); refreshButtons();
+    setStatus("Move the tower to the last peg.");
+  }
+  function refreshButtons() { $("undo").disabled = auto || !history.length || won; $("auto").textContent = auto ? "⏹ Stop" : "🤖 Auto-solve"; }
+
+  function legal(a, b) {
+    if (a === b || !state[a].length) return false;
+    const s = state[a][state[a].length - 1], t = state[b][state[b].length - 1];
+    return !t || s < t;
+  }
+
+  // Updates state immediately; the returned promise resolves when the animation ends
+  function doMove(a, b, opts = {}) {
+    const s = state[a].pop(); state[b].push(s);
+    const fromY = slotY(state[a].length), toY = slotY(state[b].length - 1);
+    const start = opts.from || { x: pegX(a), y: fromY };
+    const dur = speed === 0 ? 0 : 360 / speed;
+    beep(300 + s * 30, .08, "triangle");
+    return new Promise(res => {
+      if (dur === 0) { res(); return; }
+      anim = { s, destPeg: b, fx: start.x, fy: start.y, tx: pegX(b), ty: toY, t0: performance.now(), dur, res, drop: opts.drop };
+      const mine = anim; setTimeout(() => { if (anim === mine) { anim = null; res(); } }, dur + 40);
+    });
+  }
+  function pathPos(a, t) {
+    const ease = u => u * u * (3 - 2 * u);
+    if (a.drop) { const e = ease(t); return { x: a.fx + (a.tx - a.fx) * e, y: a.fy + (a.ty - a.fy) * e }; }
+    if (t < .3) return { x: a.fx, y: a.fy + (LIFT_Y - a.fy) * ease(t / .3) };
+    if (t < .7) return { x: a.fx + (a.tx - a.fx) * ease((t - .3) / .4), y: LIFT_Y };
+    return { x: a.tx, y: LIFT_Y + (a.ty - LIFT_Y) * ease((t - .7) / .3) };
+  }
+
+  async function userMove(a, b, opts) {
+    if (!legal(a, b)) { beep(120, .15, "sawtooth", .05); setStatus("Can't place a bigger disc on a smaller one."); return; }
+    if (!startTime) startTime = performance.now();
+    history.push([a, b]); moves++; setStatus("");
+    const p = doMove(a, b, opts); $("moves").textContent = moves; refreshButtons();
+    await p;
+    if (state[pegs - 1].length === n) win();
+  }
+  function undo() {
+    if (auto || anim || !history.length || won) return;
+    const [a, b] = history.pop(); moves--; selected = null;
+    doMove(b, a); $("moves").textContent = moves; refreshButtons();
+  }
+  function win() {
+    if (won) return; won = true; auto = false;
+    elapsed = (performance.now() - (startTime || performance.now())) / 1000;
+    const stars = assisted ? 0 : moves <= optimal ? 3 : moves <= Math.ceil(optimal * 1.3) ? 2 : 1;
+    starsEl.textContent = assisted ? "🤖" : "⭐".repeat(stars) + "☆".repeat(3 - stars);
+    let msg = assisted ? `Solved by the robot in ${moves} moves (optimal).` : `Solved in ${moves} moves (optimal ${optimal}) in ${fmt(elapsed)}!`;
+    if (!assisted) {
+      const b = saved.best[key()];
+      if (!b || moves < b.moves || (moves === b.moves && elapsed < b.time)) { saved.best[key()] = { moves, time: Math.round(elapsed * 10) / 10 }; GameProfiles.saveGame("tower-of-hanoi", saved); msg += " New best!"; updateBest(); }
+    }
+    setStatus(msg); refreshButtons();
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .18, "sine", .08), i * 130));
+  }
+
+  async function autoSolve() {
+    if (auto) { auto = false; autoToken++; refreshButtons(); setStatus("Auto-solve stopped."); return; }
+    newGame(); const tok = autoToken; assisted = true; auto = true; startTime = performance.now(); refreshButtons();
+    setStatus("Auto-solving with the optimal solution…");
+    const seq = []; solve(n, 0, pegs - 1, Array.from({ length: pegs - 2 }, (_, i) => i + 1), seq);
+    for (const [a, b] of seq) {
+      if (tok !== autoToken) return;
+      history.push([a, b]); moves++;
+      await doMove(a, b); if (tok !== autoToken) return;
+      $("moves").textContent = moves;
+      if (speed !== 0) await new Promise(r => setTimeout(r, 60 / speed));
+    }
+    if (tok !== autoToken) return;
+    win();
+  }
+
+  function canvasPos(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  const pegAt = x => Math.max(0, Math.min(pegs - 1, Math.floor(x / (W / pegs))));
+  canvas.addEventListener("pointerdown", e => {
+    if (auto || anim || won) return; e.preventDefault();
+    const p = canvasPos(e); ptr = p; try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
+    drag = { peg: pegAt(p.x), sx: p.x, sy: p.y, moved: false };
+  });
+  canvas.addEventListener("pointermove", e => {
+    ptr = canvasPos(e);
+    if (drag && !drag.moved && Math.hypot(ptr.x - drag.sx, ptr.y - drag.sy) > 8 && state[drag.peg].length) { drag.moved = true; selected = null; }
+  });
+  function endDrag(e, cancel) {
+    if (!drag) return; const d = drag; drag = null; if (cancel) return;
+    const p = canvasPos(e), target = pegAt(p.x);
+    if (d.moved) { if (target !== d.peg) userMove(d.peg, target, { from: { x: p.x, y: p.y }, drop: true }); return; }
+    clickPeg(d.peg);
+  }
+  canvas.addEventListener("pointerup", e => endDrag(e, false));
+  canvas.addEventListener("pointercancel", e => endDrag(e, true));
+  function clickPeg(i) {
+    if (auto || anim || won) return;
+    if (selected === null) { if (state[i].length) { selected = i; beep(500, .05); } return; }
+    const a = selected; selected = null;
+    if (a !== i) userMove(a, i);
+  }
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "SELECT") return;
+    if (e.key >= "1" && e.key <= "4" && +e.key <= pegs) clickPeg(+e.key - 1);
+    else if (e.key === "u" || e.key === "U") undo();
+    else if (e.key === "r" || e.key === "R") newGame();
+  });
+  $("new").onclick = () => newGame(); $("undo").onclick = undo; $("auto").onclick = autoSolve;
+  pegsSel.onchange = discsSel.onchange = () => newGame();
+  function showSound() { $("sound").textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off"; }
+  $("sound").onclick = () => { soundOn = !soundOn; saved.soundOn = soundOn; GameProfiles.saveGame("tower-of-hanoi", saved); showSound(); beep(600); };
+  showSound();
+
+  function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  function drawDisc(s, x, y, glow) {
+    const w = discW(s); ctx.save();
+    if (glow) { ctx.shadowColor = "#fef08a"; ctx.shadowBlur = 16; }
+    roundRect(x - w / 2, y - DH / 2 + 1, w, DH - 2, 8); ctx.fillStyle = hues(s); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = "rgb(255 255 255 / 28%)"; roundRect(x - w / 2 + 4, y - DH / 2 + 3, w - 8, 5, 3); ctx.fill();
+    ctx.strokeStyle = "rgb(0 0 0 / 35%)"; ctx.lineWidth = 1.5; roundRect(x - w / 2, y - DH / 2 + 1, w, DH - 2, 8); ctx.stroke();
+    ctx.restore();
+  }
+  function frame(now) {
+    ctx.fillStyle = "#052e16"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#7c4a1e"; roundRect(10, BASE, W - 20, 16, 6); ctx.fill();
+    ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
+    for (let i = 0; i < pegs; i++) {
+      const x = pegX(i);
+      ctx.fillStyle = selected === i ? "#fef08a" : "#d6b98c"; roundRect(x - 5, PEG_TOP, 10, BASE - PEG_TOP, 4); ctx.fill();
+      ctx.fillStyle = "#86efac"; ctx.fillText(i + 1, x, BASE + 13);
+      if (i === pegs - 1) { ctx.fillStyle = "#fef08a"; ctx.fillText("GOAL", x, 16); }
+    }
+    let flying = null;
+    if (anim) {
+      const t = Math.min(1, (now - anim.t0) / anim.dur);
+      flying = { s: anim.s, ...pathPos(anim, t) };
+      if (t >= 1) { const r = anim.res; anim = null; flying = null; beep(180, .05, "square", .04); r(); }
+    }
+    for (let i = 0; i < pegs; i++) state[i].forEach((s, idx) => {
+      const top = idx === state[i].length - 1;
+      if (top && flying && anim && i === anim.destPeg) return;
+      if (top && drag && drag.moved && drag.peg === i) return;
+      drawDisc(s, pegX(i), top && selected === i ? LIFT_Y : slotY(idx), top && selected === i);
+    });
+    if (drag && drag.moved && state[drag.peg].length) drawDisc(state[drag.peg][state[drag.peg].length - 1], ptr.x, ptr.y, true);
+    if (flying) drawDisc(flying.s, flying.x, flying.y, false);
+    if (!won && startTime) $("time").textContent = fmt((performance.now() - startTime) / 1000);
+    requestAnimationFrame(frame);
+  }
+
+  newGame();
+  requestAnimationFrame(frame);
+
+  window.__hanoi = {
+    newGame: (p, d) => newGame(p, d), autoSolve: () => autoSolve(), setSpeed: v => { speed = v; },
+    info: () => ({ pegs, n, moves, optimal, won, assisted, state: state.map(p => p.slice()), stars: starsEl.textContent, best: saved.best }),
+    move: (a, b) => userMove(a, b), undo, legal
+  };
+})();
+</script><script src="../ads.js"></script></body></html>

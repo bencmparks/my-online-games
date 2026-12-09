@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boxing Random | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #7c2d12; color: #fff7ed; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #7c2d12, #9a3412); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(124 45 18 / 90%); text-align: center; } a { color: #fed7aa; } h1 { margin: .5rem 0; color: #fde047; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #1e1b4b; touch-action: none; user-select: none; }
+    button { padding: .65rem 1rem; margin: .15rem; border: 0; border-radius: .5rem; background: #fde047; color: #7c2d12; cursor: pointer; font: inherit; font-weight: bold; } #status { min-height: 1.5rem; color: #fde047; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🥊 Boxing Random</h1>
+  <canvas id="game" width="900" height="500" aria-label="Boxing Random game"></canvas>
+  <button id="sound" type="button">🔊 Sound: on</button><button id="menu" type="button">Title screen</button>
+  <p id="status" aria-live="polite">P1: W · P2: ↑ (or tap left / right half of the screen)</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 900, H = 500, FLOOR = 380, PL = 180, PR = 720, WIN = 5, LEG = 34;
+  const cv = document.querySelector("#game"), g = cv.getContext("2d");
+  const params = new URLSearchParams(location.search);
+  const saved = GameProfiles.getGame("boxing-random", { sound: true });
+  let sound = saved.sound !== false, actx = null;
+  const TWISTS = [
+    { name: "Normal gravity", grav: 1800, fric: 9, glove: 13 },
+    { name: "Low gravity!", grav: 600, fric: 9, glove: 13 },
+    { name: "BIG GLOVES!", grav: 1800, fric: 9, glove: 24 },
+    { name: "Slippery floor!", grav: 1800, fric: 0.5, glove: 13 }
+  ];
+  let state = "title", mode = 2, bots = false, t = 0, timer = 0, twist = TWISTS[0], round = 0, msg = "", shake = 0, overT = 0;
+  let F = [], sparks = [], stars = [], last = null;
+  window.__errs = 0; addEventListener("error", () => { window.__errs++; });
+
+  function beep(f, d, type, vol) {
+    if (!sound) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), v = actx.createGain();
+      o.type = type || "square"; o.frequency.value = f; v.gain.value = vol || 0.06;
+      v.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d);
+      o.connect(v); v.connect(actx.destination); o.start(); o.stop(actx.currentTime + d);
+    } catch (e) {}
+  }
+
+  function mk(i) {
+    const c = i ? { body: "#38bdf8", glove: "#1d4ed8", name: mode === 1 ? "Robot" : "P2" } : { body: "#f87171", glove: "#b91c1c", name: "P1" };
+    return Object.assign(c, { i, x: 0, y: 0, vx: 0, vy: 0, a: 0, av: 0, face: i ? -1 : 1, dmg: 0, score: 0, pt: -1, hit: false, cd: 0, stun: 0, ground: false, botT: 0.3 });
+  }
+  function resetRound() {
+    twist = TWISTS[round === 0 ? 0 : Math.floor(Math.random() * TWISTS.length)];
+    for (const f of F) {
+      f.x = f.i ? 560 : 340; f.y = FLOOR - LEG; f.vx = f.vy = f.a = f.av = 0; f.dmg = 0; f.pt = -1; f.hit = false; f.cd = 0; f.stun = 0; f.botT = 0.3 + Math.random() * 0.4;
+    }
+    sparks = []; state = "intro"; timer = 1.4; round++;
+  }
+  function newMatch(m, b) {
+    mode = m; bots = !!b; F = [mk(0), mk(1)]; round = 0;
+    stars = Array.from({ length: 40 }, () => ({ x: Math.random() * W, y: Math.random() * 260, r: Math.random() * 1.5 + 0.5 }));
+    resetRound();
+  }
+  function press(i) {
+    const f = F[i];
+    if (state !== "fight" || !f || f.pt >= 0 || f.cd > 0 || f.stun > 0) return;
+    f.pt = 0; f.hit = false; f.cd = 0.5; f.vx += f.face * 170; f.av += f.face * 3; beep(300, 0.08, "triangle");
+    if (f.ground) { f.vy = -430; f.ground = false; }
+  }
+  function glovePos(f) {
+    const P = 0.32, e = f.pt >= 0 ? Math.sin(Math.PI * Math.min(f.pt / P, 1)) : 0;
+    const rx = f.face * 10, ry = 20, fx = f.face * 58, fy = -6;
+    return { x: f.x + Math.sin(f.a) * 24 + rx + (fx - rx) * e, y: f.y - 14 + ry + (fy - ry) * e, e };
+  }
+  function ko(loser, why) {
+    const w = F[1 - loser.i]; w.score++; state = "ko"; timer = 1.6; shake = 0.4; beep(120, 0.4, "sawtooth", 0.1);
+    msg = w.name + " scores! " + why;
+    if (w.score >= WIN) { state = "over"; overT = 0; msg = w.name + " wins the match!"; }
+  }
+  function botThink(f, dt) {
+    f.botT -= dt; if (f.botT > 0) return;
+    const o = F[1 - f.i], d = Math.abs(o.x - f.x);
+    f.botT = 0.15 + Math.random() * 0.25;
+    if (d < 105 && Math.random() < 0.7) press(f.i);
+    else if (d >= 105 && Math.random() < 0.3 && f.x > PL + 50 && f.x < PR - 50) press(f.i);
+  }
+  function update(dt) {
+    t += dt; shake = Math.max(0, shake - dt);
+    sparks = sparks.filter(s => (s.l -= dt) > 0); for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 600 * dt; }
+    if (state === "title") return;
+    if (state === "over") { overT += dt; if (bots && overT > 1) newMatch(2, true); return; }
+    if (state === "intro") { timer -= dt; if (timer <= 0) state = "fight"; }
+    if (state === "ko") { timer -= dt; if (timer <= 0) resetRound(); }
+    for (const f of F) {
+      const o = F[1 - f.i];
+      if (state === "fight") f.face = o.x >= f.x ? 1 : -1;
+      if (state === "fight" && (mode === 1 ? f.i === 1 : bots)) botThink(f, dt);
+      f.cd = Math.max(0, f.cd - dt); f.stun = Math.max(0, f.stun - dt);
+      if (f.pt >= 0) { f.pt += dt; if (f.pt > 0.32) f.pt = -1; }
+      const pvx = f.vx;
+      f.vy += twist.grav * dt; const py = f.y; f.x += f.vx * dt; f.y += f.vy * dt;
+      f.ground = false;
+      if (f.x > PL - 6 && f.x < PR + 6 && f.vy >= 0 && py <= FLOOR - LEG + 1 && f.y >= FLOOR - LEG) { f.y = FLOOR - LEG; f.vy = 0; f.ground = true; }
+      f.vx *= Math.exp(-(f.ground ? twist.fric : 0.4) * dt);
+      f.av += (-90 * f.a - 5 * f.av - (f.vx - pvx) * 0.01) * dt; f.a += f.av * dt; f.a = Math.max(-1.2, Math.min(1.2, f.a));
+      if (f.y > H + 80 && state === "fight") ko(f, "Knocked out of the ring!");
+    }
+    if (state === "fight") {
+      const [a, b] = F, dx = b.x - a.x;
+      if (Math.abs(dx) < 36 && Math.abs(a.y - b.y) < 50) { const p = (36 - Math.abs(dx)) / 2 * (dx >= 0 ? 1 : -1); a.x -= p; b.x += p; }
+      for (const f of F) {
+        if (f.pt < 0 || f.hit || f.pt < 0.06 || f.pt > 0.2) continue;
+        const o = F[1 - f.i], gp = glovePos(f), r = twist.glove;
+        const hs = [{ x: o.x + Math.sin(o.a) * 38, y: o.y - 38, r: 17 }, { x: o.x, y: o.y, r: 20 }];
+        if (hs.some(h => Math.hypot(h.x - gp.x, h.y - gp.y) < h.r + r)) {
+          f.hit = true; o.dmg += 8 + Math.random() * 4; const k = 320 + o.dmg * 6;
+          o.vx = f.face * k; o.vy = -k * 0.55; o.ground = false; o.av += f.face * 8; o.stun = 0.35; shake = 0.2;
+          beep(110 + Math.random() * 40, 0.15, "square", 0.1);
+          for (let i = 0; i < 10; i++) sparks.push({ x: gp.x, y: gp.y, vx: (Math.random() - 0.5) * 400, vy: -Math.random() * 300, l: 0.5 });
+        }
+      }
+    }
+  }
+  function drawFighter(f) {
+    const hx = f.x + Math.sin(f.a) * 38, hy = f.y - 38 + (1 - Math.cos(f.a)) * 6;
+    g.lineCap = "round"; g.strokeStyle = "#111827"; g.lineWidth = 6;
+    const sw = f.ground ? Math.sin(t * 14 + f.i) * Math.min(1, Math.abs(f.vx) / 150) * 8 : 6;
+    g.beginPath(); g.moveTo(f.x - 6, f.y + 14); g.lineTo(f.x - 8 - sw, f.y + LEG); g.moveTo(f.x + 6, f.y + 14); g.lineTo(f.x + 8 + sw, f.y + LEG); g.stroke();
+    g.fillStyle = f.body; g.beginPath(); g.ellipse(f.x, f.y, 17, 22, f.a, 0, 7); g.fill();
+    g.strokeStyle = "#111827"; g.lineWidth = 3; g.beginPath(); g.moveTo(f.x + Math.sin(f.a) * 24, f.y - 14); const gp = glovePos(f); g.lineTo(gp.x, gp.y); g.stroke();
+    g.fillStyle = f.glove; g.beginPath(); g.arc(gp.x, gp.y, twist.glove, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke();
+    g.fillStyle = "#fde68a"; g.beginPath(); g.arc(hx, hy, 17, 0, 7); g.fill(); g.strokeStyle = "#111827"; g.stroke();
+    g.fillStyle = "#111827"; g.beginPath(); g.arc(hx + f.face * 7, hy - 3, 3, 0, 7); g.arc(hx + f.face * 1, hy - 3, 3, 0, 7); g.fill();
+    g.fillStyle = f.glove; g.fillRect(hx - 17, hy - 17, 34, 6);
+    g.fillStyle = "#fff"; g.font = "bold 14px Arial"; g.textAlign = "center"; g.fillText(f.name + " " + Math.round(f.dmg) + "%", f.x, f.y - 70);
+  }
+  function text(s, x, y, size, col) { g.font = "bold " + size + "px Arial"; g.textAlign = "center"; g.fillStyle = col || "#fff"; g.fillText(s, x, y); }
+  function draw() {
+    g.save(); const sx = shake > 0 ? (Math.random() - 0.5) * 10 : 0; g.translate(sx, 0);
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#1e1b4b"); gr.addColorStop(1, "#4c1d95"); g.fillStyle = gr; g.fillRect(-10, 0, W + 20, H);
+    g.fillStyle = "#fff"; for (const s of stars) { g.globalAlpha = 0.5 + 0.5 * Math.sin(t * 2 + s.x); g.fillRect(s.x, s.y, s.r, s.r); } g.globalAlpha = 1;
+    g.fillStyle = "#7c3aed"; g.fillRect(PL, FLOOR, PR - PL, 26); g.fillStyle = "#fde047"; g.fillRect(PL, FLOOR, PR - PL, 5);
+    g.fillStyle = "#4c1d95"; g.fillRect(PL + 20, FLOOR + 26, PR - PL - 40, 40);
+    g.strokeStyle = "#fb7185"; g.lineWidth = 4; for (const x of [PL + 6, PR - 6]) { g.beginPath(); g.moveTo(x, FLOOR); g.lineTo(x, FLOOR - 90); g.stroke(); }
+    for (const y of [FLOOR - 30, FLOOR - 60, FLOOR - 90]) { g.beginPath(); g.moveTo(PL + 6, y); g.lineTo(PR - 6, y); g.stroke(); }
+    if (state !== "title") {
+      for (const f of F) drawFighter(f);
+      g.fillStyle = "#fde047"; for (const s of sparks) g.fillRect(s.x, s.y, 4, 4);
+      text(F[0].score, 70, 60, 44, "#f87171"); text(F[1].score, W - 70, 60, 44, "#38bdf8");
+      text("First to " + WIN, W / 2, 30, 18, "#fed7aa"); text(twist.name, W / 2, 60, 22, "#fde047");
+      if (state === "intro") text("Round " + round + " – " + twist.name, W / 2, 200, 40, "#fde047");
+      if (state === "ko" || state === "over") text(msg, W / 2, 200, 36, "#fff");
+      if (state === "over") text("Tap or press W / ↑ to play again", W / 2, 245, 22, "#fed7aa");
+    } else {
+      text("BOXING RANDOM", W / 2, 130, 64, "#fde047");
+      text("One button. Wobbly arms. Total chaos.", W / 2, 175, 22, "#fed7aa");
+      g.fillStyle = "#fde047"; g.fillRect(W / 2 - 260, 230, 240, 70); g.fillRect(W / 2 + 20, 230, 240, 70);
+      text("2 Players", W / 2 - 140, 275, 28, "#7c2d12"); text("vs Robot", W / 2 + 140, 275, 28, "#7c2d12");
+      text("P1: W    P2: ↑    (touch: left / right half)", W / 2, 350, 20, "#fff");
+      text("Knock your rival off the ring. Hits stack % and send them flying farther.", W / 2, 385, 17, "#fed7aa");
+    }
+    g.restore();
+  }
+  function step(dt) {
+    update(dt); draw();
+    if (bots) document.title = "BOT " + state + " r" + round + " err" + window.__errs + " nan" + (F.some(f => [f.x, f.y, f.vx, f.vy, f.a, f.av, f.dmg].some(v => !Number.isFinite(v))) ? 1 : 0) + " s" + F[0].score + "-" + F[1].score;
+  }
+  function frame(ts) {
+    if (last === null) last = ts; const dt = Math.min(0.033, (ts - last) / 1000); last = ts;
+    if (dt > 0) step(dt); requestAnimationFrame(frame);
+  }
+  function act(i) {
+    if (state === "title") return;
+    if (state === "over") { if (overT > 0.5) newMatch(mode, bots); return; }
+    press(mode === 1 ? 0 : i);
+  }
+  addEventListener("keydown", e => {
+    if (e.repeat) return;
+    if (e.code === "KeyW") act(0); else if (e.code === "ArrowUp") { e.preventDefault(); act(1); }
+    else if (e.code === "Enter" && state === "title") newMatch(2, false);
+  });
+  cv.addEventListener("pointerdown", e => {
+    e.preventDefault(); const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+    if (state === "title") { if (y > 220 && y < 310) newMatch(x < W / 2 ? 2 : 1, false); return; }
+    act(x < W / 2 ? 0 : 1);
+  });
+  const soundBtn = document.querySelector("#sound");
+  soundBtn.textContent = "🔊 Sound: " + (sound ? "on" : "off");
+  soundBtn.addEventListener("click", () => { sound = !sound; saved.sound = sound; GameProfiles.saveGame("boxing-random", saved); soundBtn.textContent = "🔊 Sound: " + (sound ? "on" : "off"); });
+  document.querySelector("#menu").addEventListener("click", () => { state = "title"; });
+  window.__box = { step, newMatch, press, get state() { return state; }, get F() { return F; } };
+  if (params.has("bots")) { sound = false; newMatch(2, true); for (let i = 0; i < 3000; i++) step(1 / 60); }
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

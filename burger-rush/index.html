@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Burger Rush | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #7c2d12; color: #fff7ed; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #7c2d12, #9a3412); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(124 45 18 / 90%); text-align: center; } a { color: #fed7aa; } h1 { margin: .4rem 0; color: #fef08a; }
+    .wrap { position: relative; width: 100%; margin: .6rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #451a03; touch-action: none; user-select: none; -webkit-user-select: none; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fef08a; color: #7c2d12; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: default; } button:hover:not(:disabled) { background: #fde047; }
+    .hud { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; justify-content: center; font-weight: bold; color: #fef08a; } .hud span b { color: #fff; }
+    .bar { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; margin-top: .5rem; } #status { min-height: 1.4rem; color: #fef08a; font-weight: bold; margin: .5rem 0 0; }
+    #ov { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: .6rem; background: rgb(69 26 3 / 96%); border-radius: .6rem; overflow: auto; }
+    #ov.on { display: flex; } .card { width: 100%; max-height: 100%; overflow: auto; } .card h2 { margin: .2rem 0 .5rem; color: #fef08a; } .card p { margin: .3rem 0; }
+    .days { display: grid; grid-template-columns: repeat(10, 1fr); gap: .3rem; margin: .6rem 0; } .days button { padding: .4rem .1rem; font-size: .85rem; line-height: 1.1; } .days small { display: block; color: #b45309; font-size: .7rem; }
+    .shop { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .5rem; margin: .6rem 0; } .up { padding: .5rem; border: .15rem solid #fdba74; border-radius: .6rem; background: rgb(154 52 18 / 70%); text-align: left; font-size: .9rem; } .up b { color: #fef08a; }
+    .stars { font-size: 2rem; letter-spacing: .2rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🍔 Burger Rush</h1>
+  <div class="hud"><span>Day <b id="hDay">1</b>/20</span><span>Time <b id="hTime">0</b>s</span><span>Today <b id="hEarn">$0</b> / goal <b id="hGoal">$0</b></span><span>Wallet <b id="hCoins">$0</b></span></div>
+  <div class="wrap"><canvas id="game" width="800" height="500" aria-label="Burger Rush game"></canvas><div id="ov"></div></div>
+  <div class="bar"><button id="bPause" type="button">⏸ Pause</button><button id="bSound" type="button">🔊 Sound on</button><button id="bMenu" type="button">☰ Menu</button></div>
+  <p id="status" aria-live="polite">Click a customer's order to start!</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 800, H = 500, DAYS = 20, DAY_LEN = 100;
+  const cv = document.getElementById("game"), cx = cv.getContext("2d"), ov = document.getElementById("ov"), $ = id => document.getElementById(id);
+  const DEF = { unlocked: 1, coins: 0, up: { grill: 0, toast: 0, patience: 0, tips: 0, slots: 0, fry: 0 }, stars: {}, sound: true };
+  let save = GameProfiles.getGame("burger-rush", DEF);
+  save = Object.assign({}, DEF, save, { up: Object.assign({}, DEF.up, save.up || {}), stars: save.stars || {} });
+  const persist = () => GameProfiles.saveGame("burger-rush", save);
+  const UPS = [
+    { k: "grill", n: "Faster grill", d: "Patties cook 15% faster", max: 6, cost: l => 35 + l * 40 },
+    { k: "toast", n: "Faster toaster", d: "Buns toast 15% faster", max: 6, cost: l => 25 + l * 35 },
+    { k: "patience", n: "Comfy seats", d: "Customers wait 5s longer", max: 6, cost: l => 40 + l * 45 },
+    { k: "tips", n: "Tip jar", d: "Bigger tips from happy customers", max: 5, cost: l => 50 + l * 50 },
+    { k: "slots", n: "Bigger grill", d: "+1 patty slot (up to 5)", max: 2, cost: l => 80 + l * 120 },
+    { k: "fry", n: "Fryer & drinks", d: "Fries and drinks are 12% faster", max: 5, cost: l => 30 + l * 40 }
+  ];
+  const TOP_DAY = { cheese: 2, lettuce: 3, tomato: 4 }, DRINK_DAY = 5, FRY_DAY = 8, DOUBLE_DAY = 12;
+  const TOPS = ["cheese", "lettuce", "tomato"], PRICE = { bun: 2, patty: 3, cheese: 2, lettuce: 2, tomato: 2 };
+  const S = { screen: "menu", paused: false, day: 1, t: 0, earned: 0, goal: 0, cust: [null, null, null, null], grill: [], toast: [], fry: [], drink: [], plate: [], tray: [], spawn: 0, fl: [], served: 0, lost: 0, shake: 0, clock: 0, msg: "" };
+  const goalFor = d => 30 + d * 17;
+  const cookT = { grill: () => 7 * Math.pow(.85, save.up.grill), toast: () => 4 * Math.pow(.85, save.up.toast), fry: () => 6 * Math.pow(.88, save.up.fry), drink: () => 2.5 * Math.pow(.88, save.up.fry) };
+  const burnT = { grill: 6, toast: 4, fry: 6, drink: Infinity };
+
+  // layout
+  const PAN = { grill: [16, 222, 290, 120], toast: [316, 222, 130, 120], fry: [456, 222, 140, 120], drink: [606, 222, 178, 120] };
+  const slotCount = k => k === "grill" ? 3 + save.up.slots : 2;
+  const slotRect = (k, i) => k === "grill" ? [26 + i * 56, 262, 50, 64] : k === "toast" ? [326 + i * 60, 262, 54, 64] : k === "fry" ? [466 + i * 64, 262, 58, 64] : [616 + i * 80, 262, 70, 64];
+  const BIN = i => [26 + i * 94, 392, 84, 84], PLATE = [316, 352, 250, 140], DONE = [490, 372, 66, 50], TRASH = [490, 430, 66, 50];
+  const TRAYR = i => [584 + (i % 2) * 98, 384 + Math.floor(i / 2) * 58, 90, 52];
+  const custX = i => 100 + i * 200;
+  const inR = (x, y, r) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
+  const ctr = r => [r[0] + r[2] / 2, r[1] + r[3] / 2];
+  const unlocked = { cheese: () => S.day >= 2, lettuce: () => S.day >= 3, tomato: () => S.day >= 4, fry: () => S.day >= FRY_DAY, drink: () => S.day >= DRINK_DAY };
+
+  // audio
+  let ac = null;
+  function tone(f, d, type, vol, slide) {
+    if (!save.sound) return; try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type || "sine"; o.frequency.value = f; if (slide) o.frequency.linearRampToValueAtTime(slide, ac.currentTime + d);
+      g.gain.value = vol || .08; g.gain.linearRampToValueAtTime(0, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    } catch (e) { }
+  }
+  const sfx = { pop: () => tone(520, .08, "triangle"), ding: () => { tone(880, .12, "sine"); setTimeout(() => tone(1320, .18, "sine"), 90); }, coin: () => { tone(1040, .08, "square", .05); setTimeout(() => tone(1560, .15, "square", .05), 70); }, bad: () => tone(160, .25, "sawtooth", .07, 90), done: () => tone(700, .1, "triangle"), angry: () => tone(220, .3, "square", .05, 120), win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, .2, "triangle"), i * 120)) };
+
+  // game logic
+  function say(m) { S.msg = m; $("status").textContent = m; }
+  function float(x, y, text, color) { S.fl.push({ x, y, text, color: color || "#fff", t: 0 }); }
+  function newSlots(n) { return Array.from({ length: n }, () => ({ s: "empty", p: 0 })); }
+  function startDay(d) {
+    S.day = d; S.screen = "play"; S.paused = false; S.t = DAY_LEN; S.earned = 0; S.goal = goalFor(d); S.cust = [null, null, null, null];
+    S.grill = newSlots(slotCount("grill")); S.toast = newSlots(2); S.fry = newSlots(2); S.drink = newSlots(2); S.plate = []; S.tray = []; S.spawn = 1; S.fl = []; S.served = 0; S.lost = 0;
+    ov.className = ""; say(d === 1 ? "Click the toaster for a bun and the grill for a patty. Stack bun, then patty, press ✔ and click the customer!" : "Day " + d + " - reach $" + S.goal + "!"); updHud(); sfx.pop();
+  }
+  function genOrder(d) {
+    const avail = TOPS.filter(t => d >= TOP_DAY[t]), maxT = Math.min(avail.length, 1 + Math.floor(d / 5)), n = avail.length ? Math.floor(Math.random() * (maxT + 1)) : 0;
+    const pool = avail.slice().sort(() => Math.random() - .5).slice(0, n), burger = ["bun", "patty"];
+    if (d >= DOUBLE_DAY && Math.random() < .3) burger.push("patty");
+    pool.forEach(t => burger.push(t));
+    return { burger, key: burger.join(","), fries: d >= FRY_DAY && Math.random() < .5, drink: d >= DRINK_DAY && Math.random() < .55 };
+  }
+  const price = o => o.burger.reduce((a, b) => a + PRICE[b], 2) + (o.fries ? 4 : 0) + (o.drink ? 3 : 0);
+  function spawnCust() {
+    const free = S.cust.map((c, i) => c ? -1 : i).filter(i => i >= 0); if (!free.length) return false;
+    const i = free[Math.floor(Math.random() * free.length)], o = genOrder(S.day);
+    const base = (30 + 5 * save.up.patience) * Math.max(.6, 1 - S.day * .012), mx = base + (o.burger.length - 2) * 4 + (o.fries ? 6 : 0) + (o.drink ? 5 : 0);
+    S.cust[i] = { o, got: { burger: false, fries: !o.fries, drink: !o.drink }, pat: mx, max: mx, st: "wait", age: 0, pay: 0, look: { skin: ["#fcd9b6", "#e0ac69", "#c68642", "#8d5524"][Math.floor(Math.random() * 4)], hair: ["#3b2314", "#111827", "#b45309", "#fbbf24", "#9ca3af", "#dc2626"][Math.floor(Math.random() * 6)], shirt: ["#38bdf8", "#a78bfa", "#34d399", "#f472b6", "#fb923c", "#60a5fa"][Math.floor(Math.random() * 6)], style: Math.floor(Math.random() * 3) } };
+    sfx.ding(); return true;
+  }
+  function trayHas(t, key) { return S.tray.findIndex(x => x.t === t && (key === undefined || x.key === key)); }
+  function serve(i) {
+    const c = S.cust[i]; if (!c || c.st !== "wait") return;
+    let any = false;
+    const bi = !c.got.burger ? trayHas("burger", c.o.key) : -1; if (bi >= 0) { S.tray.splice(bi, 1); c.got.burger = true; any = true; }
+    if (!c.got.fries) { const k = trayHas("fries"); if (k >= 0) { S.tray.splice(k, 1); c.got.fries = true; any = true; } }
+    if (!c.got.drink) { const k = trayHas("drink"); if (k >= 0) { S.tray.splice(k, 1); c.got.drink = true; any = true; } }
+    if (!any) { if (S.tray.length) { c.pat = Math.max(0, c.pat - c.max * .1); float(custX(i), 100, "Not my order!", "#fca5a5"); sfx.bad(); say("That's not what they ordered - check the bubble."); } else say("Nothing ready yet - cook something first."); return; }
+    sfx.pop();
+    if (c.got.burger && c.got.fries && c.got.drink) {
+      const p = price(c.o), tip = Math.round(p * Math.min(.9, .3 + save.up.tips * .12) * (c.pat / c.max) * (c.pat / c.max > .5 ? 1 : .5));
+      c.pay = p + tip; c.tip = tip; c.st = "pay"; c.pat = 8; c.max = 8; float(custX(i), 90, "Yum! 😋", "#86efac");
+    }
+  }
+  function collect(i) {
+    const c = S.cust[i]; if (!c || c.st !== "pay") return;
+    S.earned += c.pay; save.coins += c.pay; S.served++; float(custX(i), 190, "+$" + c.pay + (c.tip ? " (tip $" + c.tip + ")" : ""), "#fde047"); sfx.coin(); c.st = "leave"; c.happy = true; c.age = 0; persist(); updHud();
+  }
+  function slotClick(k, i) {
+    const sl = S[k][i], r = slotRect(k, i), [x, y] = ctr(r);
+    if (sl.s === "empty") { sl.s = "cook"; sl.p = 0; sfx.pop(); return; }
+    if (sl.s === "cook") { say(k === "grill" ? "Still cooking - wait for the ding!" : "Not ready yet."); return; }
+    if (sl.s === "burnt") { sl.s = "empty"; sl.p = 0; float(x, y - 30, "Trashed", "#d1d5db"); sfx.bad(); return; }
+    if (k === "grill" || k === "toast") { if (S.plate.length >= 9) { say("Plate is full - finish or trash it."); return; } S.plate.push(k === "grill" ? "patty" : "bun"); }
+    else { if (S.tray.length >= 4) { say("Tray is full - serve something first."); return; } S.tray.push({ t: k === "fry" ? "fries" : "drink" }); }
+    sl.s = "empty"; sl.p = 0; sfx.pop();
+  }
+  function click(x, y) {
+    if (S.screen !== "play" || S.paused) return;
+    for (let i = 0; i < 4; i++) { const c = S.cust[i]; if (c && Math.abs(x - custX(i)) < 90 && y < 218) { if (c.st === "pay") collect(i); else serve(i); return; } }
+    for (const k of ["grill", "toast", "fry", "drink"]) { if ((k === "fry" && !unlocked.fry()) || (k === "drink" && !unlocked.drink())) continue; for (let i = 0; i < slotCount(k); i++) if (inR(x, y, slotRect(k, i))) return slotClick(k, i); }
+    for (let i = 0; i < 3; i++) if (inR(x, y, BIN(i)) && unlocked[TOPS[i]]()) { if (S.plate.length >= 9) { say("Plate is full - finish or trash it."); return; } S.plate.push(TOPS[i]); sfx.pop(); return; }
+    if (inR(x, y, DONE)) {
+      if (!S.plate.length) return say("Plate is empty."); if (S.plate[0] !== "bun") { sfx.bad(); return say("A burger starts with a bun!"); } if (!S.plate.includes("patty")) { sfx.bad(); return say("Add a patty first."); }
+      if (S.tray.length >= 4) return say("Tray is full - serve something first.");
+      S.tray.push({ t: "burger", key: S.plate.join(",") }); S.plate = []; sfx.ding(); return;
+    }
+    if (inR(x, y, TRASH)) { if (S.plate.length) { S.plate = []; sfx.bad(); } else if (S.tray.length) { S.tray.pop(); sfx.bad(); } }
+  }
+  function tick(dt) {
+    S.clock += dt; S.fl.forEach(f => f.t += dt); S.fl = S.fl.filter(f => f.t < 1.4); if (S.shake > 0) S.shake -= dt;
+    if (S.screen !== "play" || S.paused) return;
+    S.t = Math.max(0, S.t - dt);
+    for (const k of ["grill", "toast", "fry", "drink"]) S[k].forEach(sl => {
+      if (sl.s === "cook") { sl.p += dt; if (sl.p >= cookT[k]()) { sl.s = "done"; sl.p = 0; sfx.done(); } } else if (sl.s === "done") { sl.p += dt; if (sl.p >= burnT[k]) { sl.s = "burnt"; sfx.bad(); } }
+    });
+    if (S.t > 0) { S.spawn -= dt; if (S.spawn <= 0) { if (spawnCust()) S.spawn = Math.max(4.5, 9 - S.day * .22) * (.75 + Math.random() * .5); else S.spawn = 1; } }
+    S.cust.forEach((c, i) => {
+      if (!c) return; c.age += dt;
+      if (c.st === "wait" || c.st === "pay") { c.pat -= dt; if (c.pat <= 0) { if (c.st === "wait") { S.lost++; float(custX(i), 100, "😠 Left!", "#fca5a5"); sfx.angry(); } c.happy = c.st === "pay"; c.st = "leave"; c.age = 0; } }
+      else if (c.age > .6) S.cust[i] = null;
+    });
+    if (S.t <= 0 && S.cust.every(c => !c)) endDay();
+    updHud();
+  }
+  function stars() { return S.earned >= S.goal * 2 ? 3 : S.earned >= S.goal * 1.5 ? 2 : S.earned >= S.goal ? 1 : 0; }
+  function endDay() {
+    const st = stars(), win = st > 0; S.screen = "result";
+    if (win) { save.stars[S.day] = Math.max(save.stars[S.day] || 0, st); save.unlocked = Math.max(save.unlocked, Math.min(DAYS, S.day + 1)); sfx.win(); } else sfx.angry(); persist();
+    const last = win && S.day === DAYS;
+    show(`<div class="card"><h2>${win ? (last ? "🏆 You finished all 20 days!" : "Day " + S.day + " complete!") : "Day " + S.day + " - goal missed"}</h2><div class="stars">${"⭐".repeat(st)}${"✩".repeat(3 - st)}</div>
+      <p>Earned <b>$${S.earned}</b> of $${S.goal} goal · Served ${S.served} · Lost ${S.lost}</p><p>Wallet: <b>$${save.coins}</b>${st < 3 ? " · 3 stars needs $" + S.goal * 2 : ""}</p>
+      <div class="bar"><button data-a="shop">🛒 Upgrade shop</button><button data-a="day" data-d="${S.day}">↻ Replay day</button>${win && !last ? `<button data-a="day" data-d="${S.day + 1}">Next day ▶</button>` : ""}<button data-a="menu">Menu</button></div></div>`);
+  }
+  function show(html) { ov.innerHTML = html; ov.className = "on"; }
+  function menu() {
+    S.screen = "menu"; S.paused = false;
+    let g = ""; for (let d = 1; d <= DAYS; d++) { const ok = d <= save.unlocked, s = save.stars[d] || 0; g += `<button data-a="day" data-d="${d}" ${ok ? "" : "disabled"}>${ok ? d : "🔒"}<small>${ok ? "★".repeat(s) + "☆".repeat(3 - s) : ""}</small></button>`; }
+    show(`<div class="card"><h2>🍔 Burger Rush</h2><p>Take orders, grill, toast, stack and serve - then collect payment and tips!</p><p>Reach each day's money goal. 20 days, new foods as you go.</p><div class="days">${g}</div>
+      <div class="bar"><button data-a="day" data-d="${save.unlocked}">▶ ${save.unlocked > 1 ? "Continue (day " + save.unlocked + ")" : "Start"}</button><button data-a="shop">🛒 Shop ($${save.coins})</button><button data-a="reset">Reset progress</button></div>
+      <p style="font-size:.85rem;color:#fed7aa">Click: customers to serve/collect, stations to cook/take, bins to add toppings, ✔ to finish a burger, 🗑 to trash. Space = pause.</p></div>`);
+    updHud();
+  }
+  function shop() {
+    S.screen = "shop";
+    const items = UPS.map(u => { const l = save.up[u.k], c = u.cost(l), maxed = l >= u.max; return `<div class="up"><b>${u.n}</b> (Lv ${l}/${u.max})<br>${u.d}<br><button data-a="buy" data-k="${u.k}" ${maxed || save.coins < c ? "disabled" : ""}>${maxed ? "Maxed" : "Buy $" + c}</button></div>`; }).join("");
+    show(`<div class="card"><h2>🛒 Upgrade shop</h2><p>Wallet: <b>$${save.coins}</b></p><div class="shop">${items}</div><div class="bar"><button data-a="day" data-d="${Math.min(DAYS, save.unlocked)}">▶ Play day ${Math.min(DAYS, save.unlocked)}</button><button data-a="menu">Menu</button></div></div>`);
+    updHud();
+  }
+  function buy(k) { const u = UPS.find(x => x.k === k), l = save.up[k], c = u.cost(l); if (l >= u.max || save.coins < c) return false; save.coins -= c; save.up[k]++; persist(); sfx.coin(); return true; }
+  ov.addEventListener("click", e => {
+    const b = e.target.closest("button[data-a]"); if (!b || b.disabled) return; const a = b.dataset.a;
+    if (a === "day") startDay(+b.dataset.d); else if (a === "shop") shop(); else if (a === "menu") menu(); else if (a === "buy") { buy(b.dataset.k); shop(); }
+    else if (a === "resume") togglePause(); else if (a === "reset") { if (confirm("Erase all Burger Rush progress?")) { save = JSON.parse(JSON.stringify(DEF)); persist(); menu(); } }
+  });
+  function togglePause() {
+    if (S.screen !== "play") return; S.paused = !S.paused;
+    if (S.paused) show(`<div class="card"><h2>⏸ Paused</h2><div class="bar"><button data-a="resume">▶ Resume</button><button data-a="menu">Quit to menu</button></div></div>`); else ov.className = "";
+    updHud();
+  }
+  function updHud() { $("hDay").textContent = S.day; $("hTime").textContent = Math.ceil(S.t); $("hEarn").textContent = "$" + S.earned; $("hGoal").textContent = "$" + S.goal; $("hCoins").textContent = "$" + save.coins; $("bPause").textContent = S.paused ? "▶ Resume" : "⏸ Pause"; }
+  $("bPause").onclick = togglePause; $("bMenu").onclick = menu;
+  const sndBtn = () => { $("bSound").textContent = save.sound ? "🔊 Sound on" : "🔇 Sound off"; };
+  $("bSound").onclick = () => { save.sound = !save.sound; persist(); sndBtn(); sfx.pop(); }; sndBtn();
+  document.addEventListener("keydown", e => { if (e.code === "Space" && S.screen === "play") { e.preventDefault(); togglePause(); } else if (e.key === "m" || e.key === "M") $("bSound").click(); });
+  cv.addEventListener("pointerdown", e => { e.preventDefault(); const r = cv.getBoundingClientRect(); click((e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height); });
+
+  // drawing
+  function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
+  function pill(x, y, w, h, r, fill, stroke) { rr(x, y, w, h, r); cx.fillStyle = fill; cx.fill(); cx.lineWidth = 3; cx.strokeStyle = stroke || "#3b1d0a"; cx.stroke(); }
+  function ing(t, x, by, w) {
+    cx.lineWidth = Math.max(1.5, w / 28); cx.strokeStyle = "#3b1d0a";
+    if (t === "top") { const h = w * .4; cx.beginPath(); cx.ellipse(x, by, w / 2, h, 0, Math.PI, 0); cx.closePath(); cx.fillStyle = "#f59e0b"; cx.fill(); cx.stroke(); cx.fillStyle = "#fef3c7"; for (let i = -1; i <= 1; i++) { cx.beginPath(); cx.ellipse(x + i * w * .16, by - h * (.55 + (i === 0 ? .15 : 0)), w * .03, w * .015, .4, 0, 7); cx.fill(); } return h; }
+    if (t === "bun") { const h = w * .16; rr(x - w / 2, by - h, w, h, h / 2); cx.fillStyle = "#fbbf24"; cx.fill(); cx.stroke(); return h; }
+    if (t === "patty") { const h = w * .17; rr(x - w * .47, by - h, w * .94, h, h / 2); cx.fillStyle = "#7c2d12"; cx.fill(); cx.stroke(); return h; }
+    if (t === "cheese") { const h = w * .07; cx.beginPath(); cx.moveTo(x - w * .5, by - h); cx.lineTo(x + w * .5, by - h); cx.lineTo(x + w * .4, by + w * .06); cx.lineTo(x + w * .2, by - h * .2); cx.lineTo(x, by + w * .08); cx.lineTo(x - w * .2, by - h * .2); cx.lineTo(x - w * .4, by + w * .02); cx.closePath(); cx.fillStyle = "#fde047"; cx.fill(); cx.stroke(); return h; }
+    if (t === "lettuce") { const h = w * .1; cx.beginPath(); cx.moveTo(x - w * .5, by); for (let i = 0; i < 8; i++) cx.quadraticCurveTo(x - w * .5 + w / 8 * (i + .5), by - h * (i % 2 ? .4 : 1.6), x - w * .5 + w / 8 * (i + 1), by); cx.closePath(); cx.fillStyle = "#4ade80"; cx.fill(); cx.stroke(); return h; }
+    if (t === "tomato") { const h = w * .09; rr(x - w * .42, by - h, w * .84, h, h / 2); cx.fillStyle = "#ef4444"; cx.fill(); cx.stroke(); return h; }
+    return 6;
+  }
+  function stack(items, x, by, w, top) { let y = by; for (const t of items) y -= ing(t, x, y, w) - 1; if (top) ing("top", x, y + 1, w); }
+  function friesIcon(x, y, s, col) { for (let i = -2; i <= 2; i++) { cx.fillStyle = col || "#fde047"; cx.strokeStyle = "#92400e"; cx.lineWidth = 1.5; cx.beginPath(); cx.roundRect(x + i * s * .16 - s * .07, y - s * (.55 + (i % 2 ? .08 : 0)), s * .14, s * .5, 2); cx.fill(); cx.stroke(); } cx.beginPath(); cx.moveTo(x - s * .4, y - s * .1); cx.lineTo(x + s * .4, y - s * .1); cx.lineTo(x + s * .3, y + s * .35); cx.lineTo(x - s * .3, y + s * .35); cx.closePath(); cx.fillStyle = "#ef4444"; cx.fill(); cx.strokeStyle = "#3b1d0a"; cx.lineWidth = 2; cx.stroke(); }
+  function cupIcon(x, y, s, fill) { const path = () => { cx.beginPath(); cx.moveTo(x - s * .3, y - s * .45); cx.lineTo(x + s * .3, y - s * .45); cx.lineTo(x + s * .22, y + s * .35); cx.lineTo(x - s * .22, y + s * .35); cx.closePath(); }; path(); cx.fillStyle = "#e0f2fe"; cx.fill(); if (fill > 0) { const fy = y + s * .35 - (s * .8) * fill; cx.save(); path(); cx.clip(); cx.fillStyle = "#f97316"; cx.fillRect(x - s, fy, s * 2, s); cx.restore(); } path(); cx.strokeStyle = "#3b1d0a"; cx.lineWidth = 2; cx.stroke(); cx.fillStyle = "#ef4444"; cx.fillRect(x + s * .02, y - s * .75, s * .06, s * .32); }
+  function drawCust(c, i) {
+    const x = custX(i); let a = 1, off = 0;
+    if (c.age < .5 && c.st === "wait") { a = c.age / .5; off = (1 - a) * 30; } if (c.st === "leave") { a = Math.max(0, 1 - c.age / .6); off = c.happy ? -c.age * 30 : c.age * 40; }
+    cx.save(); cx.globalAlpha = a; cx.translate(0, off + Math.sin(S.clock * 3 + i) * 1.5);
+    const f = c.pat / c.max, L = c.look, cy = 140, mood = c.st === "pay" ? 2 : f > .5 ? 2 : f > .25 ? 1 : 0;
+    pill(x - 32, cy + 22, 64, 40, 16, L.shirt); cx.beginPath(); cx.arc(x, cy, 28, 0, 7); cx.fillStyle = L.skin; cx.fill(); cx.lineWidth = 3; cx.strokeStyle = "#3b1d0a"; cx.stroke();
+    cx.fillStyle = L.hair; cx.beginPath(); if (L.style === 0) cx.arc(x, cy - 4, 29, Math.PI * 1.05, Math.PI * 1.95); else if (L.style === 1) { cx.arc(x, cy - 6, 29, Math.PI, 0); cx.lineTo(x + 29, cy - 4); cx.lineTo(x - 29, cy - 4); } else { cx.arc(x, cy - 8, 29, Math.PI * 1.1, Math.PI * 1.9); cx.arc(x - 24, cy - 18, 10, 0, 7); cx.arc(x + 24, cy - 18, 10, 0, 7); } cx.fill(); cx.stroke();
+    cx.fillStyle = "#111"; cx.beginPath(); cx.arc(x - 10, cy + 2, 3.5, 0, 7); cx.arc(x + 10, cy + 2, 3.5, 0, 7); cx.fill();
+    if (mood === 0) { cx.strokeStyle = "#7f1d1d"; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(x - 16, cy - 8); cx.lineTo(x - 5, cy - 3); cx.moveTo(x + 16, cy - 8); cx.lineTo(x + 5, cy - 3); cx.stroke(); }
+    cx.strokeStyle = "#3b1d0a"; cx.lineWidth = 3; cx.beginPath(); if (mood === 2) cx.arc(x, cy + 10, 9, .1 * Math.PI, .9 * Math.PI); else if (mood === 1) { cx.moveTo(x - 8, cy + 16); cx.lineTo(x + 8, cy + 16); } else cx.arc(x, cy + 24, 9, 1.15 * Math.PI, 1.85 * Math.PI); cx.stroke();
+    if (mood === 0) { cx.fillStyle = "rgba(239,68,68,.25)"; cx.beginPath(); cx.arc(x, cy, 28, 0, 7); cx.fill(); }
+    if (c.st === "wait" || c.st === "pay") {
+      const bx = x - 78; pill(bx, 6, 156, 78, 14, "#fff7ed", "#7c2d12"); cx.beginPath(); cx.moveTo(x - 8, 84); cx.lineTo(x, 96); cx.lineTo(x + 8, 84); cx.fillStyle = "#fff7ed"; cx.fill();
+      cx.textAlign = "center";
+      if (c.st === "pay") { cx.font = "bold 22px Arial"; cx.fillStyle = "#b45309"; cx.fillText("🪙 $" + c.pay, x, 40); cx.font = "bold 13px Arial"; cx.fillStyle = "#7c2d12"; cx.fillText("Click to collect!", x, 66); }
+      else { const hx = c.o.fries || c.o.drink ? x - 38 : x; stack(c.o.burger, hx, 70, 52, true); if (c.got.burger) { cx.font = "bold 28px Arial"; cx.fillStyle = "#16a34a"; cx.fillText("✔", hx, 50); }
+        if (c.o.fries) { friesIcon(x + 22, 52, 34, c.got.fries ? "#bbf7d0" : "#fde047"); if (c.got.fries) { cx.font = "bold 22px Arial"; cx.fillStyle = "#16a34a"; cx.fillText("✔", x + 22, 50); } }
+        if (c.o.drink) { cupIcon(x + 56, 48, 34, 1); if (c.got.drink) { cx.font = "bold 22px Arial"; cx.fillStyle = "#16a34a"; cx.fillText("✔", x + 56, 50); } } }
+      pill(x - 48, 98, 96, 9, 4, "#451a03", "#451a03"); const bw = 90 * Math.max(0, f); if (bw > 1) { rr(x - 45, 99.5, bw, 6, 3); cx.fillStyle = f > .5 ? "#4ade80" : f > .25 ? "#facc15" : "#ef4444"; cx.fill(); }
+    }
+    cx.restore();
+  }
+  function drawSlot(k, i) {
+    const sl = S[k][i], r = slotRect(k, i), [x, y] = ctr(r);
+    pill(r[0], r[1], r[2], r[3], 10, k === "grill" ? "#374151" : k === "toast" ? "#d1d5db" : k === "fry" ? "#fcd34d" : "#bae6fd");
+    const T = cookT[k](), prog = sl.s === "cook" ? sl.p / T : sl.s === "empty" ? 0 : 1;
+    cx.textAlign = "center";
+    if (sl.s !== "empty") {
+      if (k === "grill") { cx.beginPath(); cx.ellipse(x, y - 2, 20, 13, 0, 0, 7); cx.fillStyle = sl.s === "burnt" ? "#171717" : sl.s === "done" ? "#7c2d12" : `hsl(${(350 + prog * 30) % 360},${65 - prog * 20}%,${62 - prog * 32}%)`; cx.fill(); cx.strokeStyle = "#3b1d0a"; cx.lineWidth = 2; cx.stroke(); if (sl.s === "cook") { cx.strokeStyle = "rgba(255,255,255,.5)"; cx.beginPath(); cx.moveTo(x - 6 + Math.sin(S.clock * 8 + i) * 2, y - 20); cx.lineTo(x - 4, y - 30); cx.moveTo(x + 6, y - 20); cx.lineTo(x + 8 + Math.sin(S.clock * 7 + i) * 2, y - 30); cx.stroke(); } }
+      else if (k === "toast") { cx.fillStyle = sl.s === "burnt" ? "#171717" : `hsl(40,${90 - prog * 20}%,${80 - prog * 40}%)`; rr(x - 20, y - 14, 40, 26, 10); cx.fill(); cx.strokeStyle = "#3b1d0a"; cx.lineWidth = 2; cx.stroke(); }
+      else if (k === "fry") friesIcon(x, y + 4, 40, sl.s === "burnt" ? "#171717" : sl.s === "done" ? "#fde047" : "#fef9c3");
+      else cupIcon(x, y, 40, sl.s === "cook" ? prog : 1);
+      if (sl.s === "cook") { pill(r[0] + 5, r[1] + r[3] - 12, r[2] - 10, 8, 4, "#1f2937", "#1f2937"); rr(r[0] + 6, r[1] + r[3] - 10.5, (r[2] - 12) * prog, 5, 2.5); cx.fillStyle = "#4ade80"; cx.fill(); }
+      else if (sl.s === "done") { cx.font = "bold 14px Arial"; cx.fillStyle = "#16a34a"; cx.fillText(k === "drink" ? "Ready!" : "Done!", x, r[1] + r[3] - 4); }
+      else { cx.font = "bold 12px Arial"; cx.fillStyle = "#dc2626"; cx.fillText("Burnt! 🗑", x, r[1] + r[3] - 4); }
+    } else { cx.font = "bold 12px Arial"; cx.fillStyle = k === "grill" ? "#9ca3af" : "#6b7280"; cx.fillText("click", x, y + 4); }
+  }
+  function panel(k, label, lockDay) {
+    const p = PAN[k], locked = lockDay && S.day < lockDay; pill(p[0], p[1], p[2], p[3], 14, k === "grill" ? "#4b5563" : k === "toast" ? "#9ca3af" : k === "fry" ? "#d97706" : "#0284c7");
+    cx.font = "bold 14px Arial"; cx.textAlign = "left"; cx.fillStyle = "#fff"; cx.fillText(label, p[0] + 10, p[1] + 22);
+    if (locked) { cx.fillStyle = "rgba(0,0,0,.6)"; rr(p[0], p[1], p[2], p[3], 14); cx.fill(); cx.fillStyle = "#fde68a"; cx.textAlign = "center"; cx.font = "bold 15px Arial"; cx.fillText("🔒 Day " + lockDay, p[0] + p[2] / 2, p[1] + p[3] / 2 + 5); return; }
+    for (let i = 0; i < slotCount(k); i++) drawSlot(k, i);
+  }
+  function draw() {
+    cx.save(); if (S.shake > 0) cx.translate((Math.random() - .5) * 6, 0);
+    const g = cx.createLinearGradient(0, 0, 0, 215); g.addColorStop(0, "#fed7aa"); g.addColorStop(1, "#fdba74"); cx.fillStyle = g; cx.fillRect(0, 0, W, 218);
+    cx.fillStyle = "#fb923c"; for (let i = 0; i < 20; i++) cx.fillRect(i * 44, 0, 22, 218);
+    cx.fillStyle = "rgba(255,247,237,.55)"; cx.fillRect(0, 0, W, 218);
+    S.cust.forEach((c, i) => c && drawCust(c, i));
+    cx.fillStyle = "#92400e"; cx.fillRect(0, 190, W, 28); cx.fillStyle = "#b45309"; cx.fillRect(0, 190, W, 6); cx.strokeStyle = "#3b1d0a"; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(0, 218); cx.lineTo(W, 218); cx.stroke();
+    cx.fillStyle = "#78350f"; cx.fillRect(0, 219, W, 281); cx.fillStyle = "#92400e"; for (let i = 0; i < 16; i++) cx.fillRect(i * 52, 219, 2, 281);
+    panel("grill", "🔥 Grill"); panel("toast", "🍞 Toaster"); panel("fry", "🍟 Fryer", FRY_DAY); panel("drink", "🥤 Drinks", DRINK_DAY);
+    pill(16, 352, 290, 140, 14, "#a16207"); cx.font = "bold 14px Arial"; cx.textAlign = "left"; cx.fillStyle = "#fff"; cx.fillText("Toppings", 26, 374);
+    for (let i = 0; i < 3; i++) { const r = BIN(i), ok = unlocked[TOPS[i]](); pill(r[0], r[1], r[2], r[3], 10, "#fef3c7"); cx.textAlign = "center"; if (ok) { for (let j = 0; j < 3; j++) ing(TOPS[i], r[0] + 42, r[1] + 52 - j * 4, 60); cx.font = "bold 12px Arial"; cx.fillStyle = "#7c2d12"; cx.fillText(TOPS[i], r[0] + 42, r[1] + 76); } else { cx.fillStyle = "rgba(0,0,0,.55)"; rr(r[0], r[1], r[2], r[3], 10); cx.fill(); cx.font = "bold 12px Arial"; cx.fillStyle = "#fde68a"; cx.fillText("🔒 Day " + TOP_DAY[TOPS[i]], r[0] + 42, r[1] + 46); } }
+    pill(PLATE[0], PLATE[1], PLATE[2], PLATE[3], 14, "#15803d"); cx.font = "bold 14px Arial"; cx.textAlign = "left"; cx.fillStyle = "#fff"; cx.fillText("Plate (bottom → top)", 326, 374);
+    cx.beginPath(); cx.ellipse(400, 478, 70, 11, 0, 0, 7); cx.fillStyle = "#f8fafc"; cx.fill(); cx.strokeStyle = "#3b1d0a"; cx.lineWidth = 3; cx.stroke(); stack(S.plate, 400, 476, 96, false);
+    pill(DONE[0], DONE[1], DONE[2], DONE[3], 10, "#4ade80"); pill(TRASH[0], TRASH[1], TRASH[2], TRASH[3], 10, "#f87171"); cx.font = "bold 24px Arial"; cx.textAlign = "center"; cx.fillStyle = "#14532d"; cx.fillText("✔", DONE[0] + 33, DONE[1] + 34); cx.fillStyle = "#7f1d1d"; cx.font = "bold 22px Arial"; cx.fillText("🗑", TRASH[0] + 33, TRASH[1] + 33);
+    pill(576, 352, 208, 140, 14, "#1d4ed8"); cx.font = "bold 14px Arial"; cx.textAlign = "left"; cx.fillStyle = "#fff"; cx.fillText("Tray (ready to serve)", 586, 374);
+    for (let i = 0; i < 4; i++) { const r = TRAYR(i); pill(r[0], r[1], r[2], r[3], 8, "#dbeafe"); const it = S.tray[i]; if (!it) continue; const [x, y] = ctr(r); if (it.t === "burger") stack(it.key.split(","), x, y + 22, 50, true); else if (it.t === "fries") friesIcon(x, y + 4, 40); else cupIcon(x, y, 40, 1); }
+    cx.textAlign = "center"; S.fl.forEach(f => { cx.globalAlpha = Math.max(0, 1 - f.t / 1.4); cx.font = "bold 18px Arial"; cx.lineWidth = 4; cx.strokeStyle = "#3b1d0a"; cx.strokeText(f.text, f.x, f.y - f.t * 40); cx.fillStyle = f.color; cx.fillText(f.text, f.x, f.y - f.t * 40); cx.globalAlpha = 1; });
+    cx.restore();
+  }
+  let last = performance.now();
+  function frame(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; tick(dt); draw(); requestAnimationFrame(frame); }
+
+  // test hooks and bot
+  function bot() {
+    if (S.screen !== "play" || S.paused) return false;
+    const act = (x, y) => { click(x, y); return true; }, at = (k, i) => ctr(slotRect(k, i)), find = (k, s) => S[k].findIndex(z => z.s === s);
+    const pay = S.cust.findIndex(c => c && c.st === "pay"); if (pay >= 0) return act(custX(pay), 120);
+    const waits = S.cust.map((c, i) => c && c.st === "wait" ? i : -1).filter(i => i >= 0);
+    for (const i of waits) { const c = S.cust[i]; if ((!c.got.burger && trayHas("burger", c.o.key) >= 0) || (!c.got.fries && trayHas("fries") >= 0) || (!c.got.drink && trayHas("drink") >= 0)) return act(custX(i), 120); }
+    for (const k of ["grill", "toast", "fry"]) { const b = find(k, "burnt"); if (b >= 0) return act(...at(k, b)); }
+    const needs = { burger: waits.filter(i => !S.cust[i].got.burger), fries: waits.filter(i => !S.cust[i].got.fries).length, drink: waits.filter(i => !S.cust[i].got.drink).length };
+    const cnt = (k, s) => S[k].filter(z => z.s === s).length, trayN = t => S.tray.filter(z => z.t === t).length;
+    if (S.tray.length < 4) { if (trayN("fries") < needs.fries && cnt("fry", "done")) return act(...at("fry", find("fry", "done"))); if (trayN("drink") < needs.drink && cnt("drink", "done")) return act(...at("drink", find("drink", "done"))); }
+    const tg = needs.burger.map(i => S.cust[i]).find(c => trayHas("burger", c.o.key) < 0);
+    if (tg && S.tray.length < 4) {
+      const rec = tg.o.burger, p = S.plate;
+      if (p.some((t, j) => t !== rec[j])) return act(...ctr(TRASH));
+      if (p.length === rec.length) return act(...ctr(DONE));
+      const nx = rec[p.length];
+      if (nx === "bun") { if (cnt("toast", "done")) return act(...at("toast", find("toast", "done"))); } else if (nx === "patty") { if (cnt("grill", "done")) return act(...at("grill", find("grill", "done"))); } else return act(...ctr(BIN(TOPS.indexOf(nx))));
+    }
+    const burgers = needs.burger.length, pat = needs.burger.reduce((a, i) => a + S.cust[i].o.burger.filter(t => t === "patty").length, 0);
+    const start = (k, want) => { const e = find(k, "empty"); if (e >= 0 && cnt(k, "cook") + cnt(k, "done") < want) return act(...at(k, e)); return false; };
+    if (start("grill", pat)) return true; if (start("toast", burgers)) return true;
+    if (unlocked.fry() && start("fry", needs.fries)) return true; if (unlocked.drink() && start("drink", needs.drink)) return true;
+    return false;
+  }
+  window.__br = { S, save, click, tick, bot, startDay, buy, UPS, stars, goalFor, layout: { slotRect, BIN, DONE, TRASH, custX } };
+  if (/[?&]selftest/.test(location.search)) {
+    const out = [], errs = []; window.addEventListener("error", e => errs.push(String(e.message)));
+    save.sound = false; let seed = 7; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let d = 1; d <= DAYS; d++) {
+      let tries = 0, st = 0;
+      while (tries < 4 && !st) {
+        tries++; startDay(d); let acc = 0, guard = 0;
+        while (S.screen === "play" && guard++ < 6000) { tick(.1); acc += .1; if (acc >= .35) { acc = 0; bot(); } }
+        st = stars(); out.push(`day ${d} try ${tries}: earned ${S.earned}/${S.goal} stars ${st} served ${S.served} lost ${S.lost}`);
+        if (!st) for (const u of UPS) while (buy(u.k));
+      }
+      if (!st) { out.push("FAILED day " + d); break; }
+      let bought = true; while (bought) { bought = false; for (const u of UPS.slice().sort((a, b) => a.cost(save.up[a.k]) - b.cost(save.up[b.k]))) if (buy(u.k)) { bought = true; break; } }
+    }
+    const pre = document.createElement("pre"); pre.id = "selftest"; pre.textContent = "SELFTEST\n" + out.join("\n") + "\nERRORS " + errs.length + " " + errs.join("|") + "\nUPS " + JSON.stringify(save.up) + "\nUNLOCKED " + save.unlocked; document.body.appendChild(pre);
+    save = JSON.parse(JSON.stringify(DEF)); localStorage.clear();
+  }
+  menu(); requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reversi | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 37rem); padding: 1.5rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .6rem 0; color: #fef08a; }
+    canvas { display: block; width: min(100%, 30rem); height: auto; margin: 1rem auto; border: .25rem solid #86efac; border-radius: .6rem; background: #0f6b3a; touch-action: manipulation; cursor: pointer; }
+    button, select { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; }
+    button:disabled { opacity: .5; cursor: default; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; margin: .5rem 0; align-items: center; }
+    .score { display: flex; justify-content: center; gap: 1rem; font-size: 1.15rem; font-weight: bold; }
+    .score span { padding: .35rem .9rem; border-radius: 2rem; border: .15rem solid transparent; }
+    .score .turn { border-color: #fef08a; background: rgb(0 0 0 / 25%); }
+    #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; } #record { font-size: .9rem; color: #bbf7d0; }
+    .hide { display: none; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>⚫⚪ Reversi</h1><p>Outflank your opponent's discs to flip them. Most discs wins.</p>
+  <div class="row">
+    <label>Mode <select id="mode"><option value="robot">vs Robot</option><option value="2p">2 Players</option></select></label>
+    <label id="diffLabel">Robot <select id="diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
+    <label id="sideLabel">You play <select id="side"><option value="1">Black (first)</option><option value="2">White</option></select></label>
+  </div>
+  <div class="score"><span id="sb">⚫ Black 2</span><span id="sw">⚪ White 2</span></div>
+  <canvas id="board" width="480" height="480" aria-label="Reversi board"></canvas>
+  <p id="status" aria-live="polite"></p>
+  <div class="row"><button id="newgame" type="button">New game</button><button id="undo" type="button">Undo</button><button id="hints" type="button">Hints: on</button><button id="sound" type="button">Sound: on</button></div>
+  <p id="record"></p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const E = 0, B = 1, W = 2, DIRS = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+  const $ = s => document.querySelector(s);
+  const cv = $("#board"), ctx = cv.getContext("2d"), CELL = 60;
+  const saved = GameProfiles.getGame("reversi", { win: 0, loss: 0, draw: 0, black: 0, white: 0, tie2p: 0, hints: true, sound: true });
+  let board, turn, history, over, mode = "robot", diff = "normal", human = B, anim = new Map(), lastMove = -1, botTimer = 0, fast = false, busy = false;
+  const opp = p => 3 - p;
+
+  function flipsFor(b, p, i) {
+    if (b[i] !== E) return [];
+    const x = i % 8, y = i >> 3, out = [];
+    for (const [dx, dy] of DIRS) {
+      const line = []; let cx = x + dx, cy = y + dy;
+      while (cx >= 0 && cx < 8 && cy >= 0 && cy < 8 && b[cy * 8 + cx] === opp(p)) { line.push(cy * 8 + cx); cx += dx; cy += dy; }
+      if (line.length && cx >= 0 && cx < 8 && cy >= 0 && cy < 8 && b[cy * 8 + cx] === p) out.push(...line);
+    }
+    return out;
+  }
+  function moves(b, p) { const m = []; for (let i = 0; i < 64; i++) if (b[i] === E) { const f = flipsFor(b, p, i); if (f.length) m.push({ i, f }); } return m; }
+  function count(b, p) { let n = 0; for (let i = 0; i < 64; i++) if (b[i] === p) n++; return n; }
+  function applyMove(b, p, mv) { const n = b.slice(); n[mv.i] = p; for (const f of mv.f) n[f] = p; return n; }
+
+  const WT = [
+    120,-20,20,5,5,20,-20,120,
+    -20,-40,-5,-5,-5,-5,-40,-20,
+    20,-5,15,3,3,15,-5,20,
+    5,-5,3,3,3,3,-5,5,
+    5,-5,3,3,3,3,-5,5,
+    20,-5,15,3,3,15,-5,20,
+    -20,-40,-5,-5,-5,-5,-40,-20,
+    120,-20,20,5,5,20,-20,120];
+  const CORNERS = [[0,[1,8,9]],[7,[6,15,14]],[56,[48,57,49]],[63,[62,55,54]]];
+  // Squares next to a corner stop being bad once that corner is taken.
+  function posScore(b, p) {
+    let s = 0;
+    for (let i = 0; i < 64; i++) {
+      if (b[i] === E) continue;
+      let w = WT[i];
+      for (const [c, adj] of CORNERS) if (adj.includes(i) && b[c] !== E) w = 8;
+      s += b[i] === p ? w : -w;
+    }
+    return s;
+  }
+  function evaluate(b, p) { return posScore(b, p) + 6 * (moves(b, p).length - moves(b, opp(p)).length); }
+  function finalScore(b, p) { const d = count(b, p) - count(b, opp(p)); return d > 0 ? 100000 + d : d < 0 ? -100000 + d : 0; }
+  function search(b, p, root, depth, a, beta) {
+    const ms = moves(b, p);
+    if (!ms.length) {
+      if (!moves(b, opp(p)).length) return finalScore(b, root);
+      return search(b, opp(p), root, depth, a, beta);
+    }
+    if (depth === 0) return evaluate(b, root);
+    ms.sort((m, n) => WT[n.i] - WT[m.i]);
+    if (p === root) { let best = -Infinity; for (const m of ms) { best = Math.max(best, search(applyMove(b, p, m), opp(p), root, depth - 1, a, beta)); a = Math.max(a, best); if (a >= beta) break; } return best; }
+    let best = Infinity; for (const m of ms) { best = Math.min(best, search(applyMove(b, p, m), opp(p), root, depth - 1, a, beta)); beta = Math.min(beta, best); if (a >= beta) break; } return best;
+  }
+  function pick(b, p, level) {
+    const ms = moves(b, p); if (!ms.length) return null;
+    if (level === "easy") {
+      if (Math.random() < .5) return ms[Math.floor(Math.random() * ms.length)];
+      const top = Math.max(...ms.map(m => m.f.length)), g = ms.filter(m => m.f.length === top); return g[Math.floor(Math.random() * g.length)];
+    }
+    if (level === "normal") {
+      let best = -Infinity, c = ms[0];
+      for (const m of ms) { const s = posScore(applyMove(b, p, m), p) + Math.random(); if (s > best) { best = s; c = m; } }
+      return c;
+    }
+    const empties = 64 - count(b, B) - count(b, W), depth = empties <= 10 ? 5 : 4;
+    let best = -Infinity, bm = ms[0];
+    for (const m of ms.sort((x, y) => WT[y.i] - WT[x.i])) { const s = search(applyMove(b, p, m), opp(p), p, depth - 1, -Infinity, Infinity) + Math.random() * .01; if (s > best) { best = s; bm = m; } }
+    return bm;
+  }
+
+  function newBoard() { const b = Array(64).fill(E); b[27] = W; b[36] = W; b[28] = B; b[35] = B; return b; }
+  function isBot(p) { return mode === "robot" && p !== human; }
+  function name(p) { return p === B ? "Black" : "White"; }
+
+  function reset() {
+    clearTimeout(botTimer); board = newBoard(); turn = B; history = []; over = false; anim.clear(); lastMove = -1; busy = false;
+    sync(); maybeBot();
+  }
+  function play(mv) {
+    history.push({ board: board.slice(), turn, lastMove });
+    const p = turn, old = board; board = applyMove(board, p, mv); lastMove = mv.i;
+    if (!fast) { const t = performance.now(); mv.f.forEach((f, k) => anim.set(f, { from: old[f], to: p, t0: t + k * 40 })); busy = true; tone(p === B ? 330 : 440, .08); startAnim(); setTimeout(() => { anim.clear(); busy = false; draw(); }, 700 + mv.f.length * 40); }
+    turn = opp(p);
+    const note = settle();
+    sync(note);
+    if (!over) maybeBot();
+  }
+  // Skips a player with no moves, or ends the game; returns a pass message.
+  function settle() {
+    if (moves(board, turn).length) return "";
+    const passed = turn;
+    if (!moves(board, opp(turn)).length) { finish(); return ""; }
+    turn = opp(turn);
+    return `${name(passed)} has no move and passes.`;
+  }
+  function finish() {
+    over = true; const b = count(board, B), w = count(board, W);
+    if (mode === "robot") { const mine = count(board, human), theirs = count(board, opp(human)); saved[mine > theirs ? "win" : mine < theirs ? "loss" : "draw"]++; }
+    else saved[b > w ? "black" : w > b ? "white" : "tie2p"]++;
+    GameProfiles.saveGame("reversi", saved);
+    if (!fast) tone(b === w ? 300 : 660, .3);
+  }
+  function maybeBot() {
+    if (over || fast || !isBot(turn)) return;
+    clearTimeout(botTimer);
+    botTimer = setTimeout(function go() {
+      if (busy) { botTimer = setTimeout(go, 100); return; }
+      if (over || !isBot(turn)) return;
+      const mv = pick(board, turn, diff);
+      if (mv) play(mv);
+    }, 450);
+  }
+  function undo() {
+    if (!history.length) return;
+    clearTimeout(botTimer);
+    let s = history.pop();
+    // Against the robot, go back to the human's last turn.
+    while (mode === "robot" && history.length && isBot(s.turn)) s = history.pop();
+    if (mode === "robot" && isBot(s.turn)) { reset(); return; }
+    board = s.board; turn = s.turn; lastMove = s.lastMove; over = false; anim.clear();
+    sync(); maybeBot();
+  }
+
+  let ac = null;
+  function tone(freq, dur) {
+    if (!saved.sound) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = "triangle"; o.frequency.value = freq;
+      g.gain.setValueAtTime(.15, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + dur);
+      o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+    } catch (e) {}
+  }
+
+  function sync(note = "") {
+    const b = count(board, B), w = count(board, W);
+    $("#sb").textContent = `⚫ Black ${b}`; $("#sw").textContent = `⚪ White ${w}`;
+    $("#sb").classList.toggle("turn", !over && turn === B); $("#sw").classList.toggle("turn", !over && turn === W);
+    let s;
+    if (over) s = b === w ? `Draw ${b}–${w}!` : mode === "robot" ? (count(board, human) > count(board, opp(human)) ? `You win ${Math.max(b, w)}–${Math.min(b, w)}! 🎉` : `Robot wins ${Math.max(b, w)}–${Math.min(b, w)}.`) : `${b > w ? "Black" : "White"} wins ${Math.max(b, w)}–${Math.min(b, w)}! 🎉`;
+    else s = mode === "robot" ? (isBot(turn) ? "Robot is thinking…" : "Your turn.") : `${name(turn)}'s turn.`;
+    $("#status").textContent = (note ? note + " " : "") + s;
+    $("#undo").disabled = !history.length;
+    $("#hints").textContent = `Hints: ${saved.hints ? "on" : "off"}`; $("#sound").textContent = `Sound: ${saved.sound ? "on" : "off"}`;
+    $("#record").textContent = `Vs Robot: ${saved.win} wins · ${saved.loss} losses · ${saved.draw} draws   |   2 Players: Black ${saved.black} · White ${saved.white} · ties ${saved.tie2p}`;
+    $("#diffLabel").classList.toggle("hide", mode !== "robot"); $("#sideLabel").classList.toggle("hide", mode !== "robot");
+    draw();
+  }
+
+  let raf = 0;
+  function startAnim() { if (!raf) raf = requestAnimationFrame(tick); }
+  function tick() { raf = 0; draw(); if (anim.size) raf = requestAnimationFrame(tick); }
+
+  function disc(cx, cy, r, color, sx) {
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(Math.max(sx, .04), 1);
+    const g = ctx.createRadialGradient(-r * .3, -r * .3, r * .1, 0, 0, r);
+    if (color === B) { g.addColorStop(0, "#555"); g.addColorStop(1, "#050505"); } else { g.addColorStop(0, "#fff"); g.addColorStop(1, "#c9c9c9"); }
+    ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+  function draw() {
+    const now = performance.now();
+    ctx.fillStyle = "#0f6b3a"; ctx.fillRect(0, 0, 480, 480);
+    ctx.strokeStyle = "#064e2b"; ctx.lineWidth = 2;
+    for (let i = 0; i <= 8; i++) { ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, 480); ctx.moveTo(0, i * CELL); ctx.lineTo(480, i * CELL); ctx.stroke(); }
+    ctx.fillStyle = "#064e2b"; for (const [x, y] of [[2,2],[6,2],[2,6],[6,6]]) { ctx.beginPath(); ctx.arc(x * CELL, y * CELL, 4, 0, 7); ctx.fill(); }
+    if (lastMove >= 0) { ctx.fillStyle = "rgba(254,240,138,.3)"; ctx.fillRect((lastMove % 8) * CELL + 1, (lastMove >> 3) * CELL + 1, CELL - 2, CELL - 2); }
+    for (let i = 0; i < 64; i++) {
+      if (board[i] === E) continue;
+      const cx = (i % 8) * CELL + CELL / 2, cy = (i >> 3) * CELL + CELL / 2, a = anim.get(i);
+      if (a) {
+        const t = (now - a.t0) / 420;
+        if (t >= 1) { anim.delete(i); disc(cx, cy, 24, board[i], 1); }
+        else if (t <= 0) disc(cx, cy, 24, a.from, 1);
+        else disc(cx, cy, 24 + Math.sin(t * Math.PI) * 4, t < .5 ? a.from : a.to, Math.abs(Math.cos(t * Math.PI)));
+      } else disc(cx, cy, 24, board[i], 1);
+    }
+    if (busy && !anim.size) busy = false;
+    if (saved.hints && !over && !isBot(turn) && !busy) {
+      ctx.fillStyle = turn === B ? "rgba(0,0,0,.35)" : "rgba(255,255,255,.45)";
+      for (const m of moves(board, turn)) { ctx.beginPath(); ctx.arc((m.i % 8) * CELL + CELL / 2, (m.i >> 3) * CELL + CELL / 2, 8, 0, 7); ctx.fill(); }
+    }
+  }
+
+  cv.addEventListener("pointerdown", e => {
+    if (over || busy || isBot(turn)) return;
+    const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8);
+    const mv = moves(board, turn).find(m => m.i === y * 8 + x);
+    if (mv) play(mv); else tone(120, .1);
+  });
+  $("#newgame").onclick = reset; $("#undo").onclick = undo;
+  $("#hints").onclick = () => { saved.hints = !saved.hints; GameProfiles.saveGame("reversi", saved); sync(); };
+  $("#sound").onclick = () => { saved.sound = !saved.sound; GameProfiles.saveGame("reversi", saved); sync(); };
+  $("#mode").onchange = e => { mode = e.target.value; reset(); };
+  $("#diff").onchange = e => { diff = e.target.value; reset(); };
+  $("#side").onchange = e => { human = +e.target.value; reset(); };
+  document.addEventListener("keydown", e => { if (e.key === "u" || e.key === "U") undo(); if (e.key === "n" || e.key === "N") reset(); });
+
+  // Test hooks
+  window.__reversi = {
+    state: () => ({ board: board.slice(), turn, over, history: history.length, saved: JSON.parse(JSON.stringify(saved)) }),
+    legal: (p = turn) => moves(board, p).map(m => m.i),
+    click: i => { const mv = moves(board, turn).find(m => m.i === i); if (!mv || over) return false; play(mv); return true; },
+    undo, reset, setMode: (m, d, h) => { mode = m; if (d) diff = d; if (h) human = h; reset(); },
+    setFast: v => { fast = v; },
+    fullGame: (lb, lw) => {
+      fast = true; mode = "2p"; reset(); let n = 0, passes = 0;
+      while (!over && n++ < 200) {
+        const t = turn, mv = pick(board, t, t === B ? lb : lw);
+        if (!mv) return { err: "no move but not over" };
+        const exp = board.slice(); exp[mv.i] = t; mv.f.forEach(f => exp[f] = t);
+        const flipsOk = mv.f.length > 0 && count(exp, t) === count(board, t) + 1 + mv.f.length;
+        play(mv);
+        if (!flipsOk || exp.some((v, k) => v !== board[k])) return { err: "mismatch" };
+        if (!over && turn === t) passes++;
+      }
+      return { over, b: count(board, B), w: count(board, W), moves: n, passes, empties: 64 - count(board, B) - count(board, W), noMoves: !moves(board, B).length && !moves(board, W).length };
+    }
+  };
+  reset();
+})();
+</script><script src="../ads.js"></script></body></html>

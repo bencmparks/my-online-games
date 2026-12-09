@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neon Pong | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0b1020; color: #e0f2fe; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0b1020, #1e1b4b); }
+    main { width: min(100%, 52rem); padding: 1.5rem; border: .2rem solid #22d3ee; border-radius: 1.25rem; background: rgb(11 16 32 / 90%); text-align: center; } a { color: #67e8f9; } h1 { margin: .6rem 0; color: #f0abfc; text-shadow: 0 0 .6rem #d946ef; }
+    canvas { display: block; width: 100%; height: auto; margin: 1rem auto; border: .2rem solid #22d3ee; border-radius: .6rem; background: #050816; touch-action: none; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #67e8f9; color: #0b1020; cursor: pointer; font: inherit; font-weight: bold; margin: .15rem; }
+    button.on { background: #f0abfc; box-shadow: 0 0 .6rem #d946ef; }
+    .row { margin: .4rem 0; } .row > span { display: inline-block; min-width: 4.5rem; color: #a5f3fc; } #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🏓 Neon Pong</h1><p>First to 7 wins. Catch power-ups with the ball!</p>
+  <canvas id="game" width="800" height="500" aria-label="Neon Pong game"></canvas>
+  <div class="row"><span>Mode</span><span id="modes"></span></div>
+  <div class="row"><span>Arena</span><span id="arenas"></span></div>
+  <div class="row"><button id="start" type="button">Start game</button><button id="sound" type="button">🔊 Sound on</button><button id="menu" type="button">Title</button></div>
+  <p id="status" aria-live="polite">P1: W / S · P2: ↑ / ↓ · or drag on each side of the screen.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 800, H = 500, WIN = 7, PH = 90, PW = 12, PX = 24, R = 8;
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), statusEl = document.querySelector("#status");
+  const MODES = [["2p", "2 Players"], ["easy", "Robot Easy"], ["normal", "Robot Normal"], ["hard", "Robot Hard"]];
+  const ARENAS = [["classic", "Classic"], ["obstacles", "Obstacles"], ["bumpers", "Corner bumpers"]];
+  const PU = { big: ["#4ade80", "BIG"], multi: ["#facc15", "x3"], slow: ["#60a5fa", "SLOW"], shield: ["#f472b6", "WALL"], curve: ["#fb923c", "CURVE"] };
+  const BOT = { easy: { spd: 230, err: 60, react: .5 }, normal: { spd: 340, err: 28, react: .3 }, hard: { spd: 470, err: 8, react: .12 }, bvb: { spd: 400, err: 15, react: .2 } };
+  const OBST = [{ x: 380, y: 90, w: 40, h: 90 }, { x: 380, y: 320, w: 40, h: 90 }];
+  const BUMP = [[220, 125], [580, 125], [220, 375], [580, 375]];
+  const saved = GameProfiles.getGame("neon-pong", { wins: 0, sound: true });
+  let sel = { mode: "normal", arena: "classic" }, g = null, state = "title", sound = saved.sound !== false, actx = null, parts = [], t = 0;
+  const keys = {}, touch = new Map(), rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function beep(f, d = .08, type = "square", v = .05) {
+    if (!sound) return;
+    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), gn = actx.createGain(); o.type = type; o.frequency.value = f; gn.gain.value = v; gn.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + d); o.connect(gn).connect(actx.destination); o.start(); o.stop(actx.currentTime + d); } catch (e) {}
+  }
+  function burst(x, y, color, n = 12, sp = 220) { for (let i = 0; i < n; i++) { const a = rnd(0, 6.283), s = rnd(40, sp); parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(.3, .7), max: .7, color }); } if (parts.length > 400) parts.splice(0, parts.length - 400); }
+
+  function newBall(dir) { const a = rnd(-.4, .4); return { x: W / 2, y: H / 2, vx: Math.cos(a) * 340 * dir, vy: Math.sin(a) * 340, spin: 0, last: dir > 0 ? 0 : 1, trail: [] }; }
+  function newGame() {
+    const bots = { "2p": [0, 0], easy: [0, 1], normal: [0, 1], hard: [0, 1], bvb: [1, 1] }[sel.mode];
+    g = { score: [0, 0], py: [H / 2, H / 2], pv: [0, 0], big: [0, 0], shield: [false, false], curve: [0, 0], slow: 0, balls: [], pus: [], puT: 4, serve: 1, serveDir: Math.random() < .5 ? 1 : -1, bot: bots, botT: [0, 0], botY: [H / 2, H / 2], winner: -1, flash: 0 };
+    parts = []; state = "play";
+  }
+  const ph = i => PH * (g.big[i] > 0 ? 1.6 : 1);
+
+  function launch() { g.balls = [newBall(g.serveDir)]; }
+  function point(side) {
+    g.score[side]++; beep(side ? 330 : 440, .25, "sawtooth"); burst(side ? 0 : W, H / 2, side ? "#22d3ee" : "#f0abfc", 40, 400);
+    g.shield = [false, false]; g.curve = [0, 0]; g.slow = 0; g.pus = [];
+    if (g.score[side] >= WIN) { g.winner = side; state = "over"; statusEl.textContent = (side ? "Player 2 / Robot" : "Player 1") + " wins!"; if (side === 0 || sel.mode === "2p") { saved.wins++; GameProfiles.saveGame("neon-pong", saved); } return; }
+    g.serveDir = side ? -1 : 1; g.serve = 1.1; g.balls = [];
+  }
+  function botMove(i, dt) {
+    const b = BOT[sel.mode] || BOT.normal, px = i ? W - PX : PX;
+    g.botT[i] -= dt;
+    if (g.botT[i] <= 0) {
+      g.botT[i] = b.react;
+      let best = null;
+      for (const bl of g.balls) { const toward = i ? bl.vx > 0 : bl.vx < 0; if (toward && (!best || Math.abs(bl.x - px) < Math.abs(best.x - px))) best = bl; }
+      g.botY[i] = best ? best.y + rnd(-b.err, b.err) : H / 2;
+    }
+    return clamp((g.botY[i] - g.py[i]) * 8, -b.spd, b.spd);
+  }
+  function addPU() {
+    const kinds = Object.keys(PU), kind = kinds[Math.floor(Math.random() * kinds.length)];
+    for (let k = 0; k < 20; k++) { const x = rnd(250, 550), y = rnd(60, H - 60); if (sel.arena === "obstacles" && OBST.some(o => x > o.x - 30 && x < o.x + o.w + 30 && y > o.y - 30 && y < o.y + o.h + 30)) continue; if (sel.arena === "bumpers" && BUMP.some(b => Math.hypot(x - b[0], y - b[1]) < 60)) continue; g.pus.push({ x, y, kind, life: 10 }); return; }
+  }
+  function apply(kind, side, ball) {
+    beep(760, .15, "triangle", .06); burst(ball.x, ball.y, PU[kind][0], 20);
+    if (kind === "big") g.big[side] = 9; else if (kind === "slow") g.slow = 5; else if (kind === "shield") g.shield[side] = true; else if (kind === "curve") g.curve[side] = 1;
+    else if (kind === "multi") for (let k = 0; k < 2; k++) { const a = Math.atan2(ball.vy, ball.vx) + (k ? .45 : -.45), s = Math.hypot(ball.vx, ball.vy); g.balls.push({ x: ball.x, y: ball.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, spin: 0, last: ball.last, trail: [] }); }
+  }
+
+  function step(dt) {
+    dt = Math.min(dt, .05); t += dt;
+    for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.life <= 0) parts.splice(i, 1); }
+    if (!g || state !== "play") return;
+    g.flash = Math.max(0, g.flash - dt);
+    for (let i = 0; i < 2; i++) {
+      let v = 0;
+      if (g.bot[i]) v = botMove(i, dt);
+      else { const up = i ? keys.ArrowUp : keys.w, dn = i ? keys.ArrowDown : keys.s; v = ((dn ? 1 : 0) - (up ? 1 : 0)) * 520; }
+      const old = g.py[i], tp = touch.size ? [...touch.values()].find(o => o.side === i) : null;
+      if (tp && !g.bot[i]) g.py[i] += clamp(tp.y - g.py[i], -900 * dt, 900 * dt); else g.py[i] += v * dt;
+      g.py[i] = clamp(g.py[i], ph(i) / 2, H - ph(i) / 2); g.pv[i] = dt ? (g.py[i] - old) / dt : 0;
+      g.big[i] = Math.max(0, g.big[i] - dt);
+    }
+    g.slow = Math.max(0, g.slow - dt);
+    if (g.serve > 0) { g.serve -= dt; if (g.serve <= 0) launch(); return; }
+    if (!g.balls.length) launch();
+    g.puT -= dt; if (g.puT <= 0) { g.puT = rnd(5, 9); if (g.pus.length < 2) addPU(); }
+    for (let i = g.pus.length - 1; i >= 0; i--) if ((g.pus[i].life -= dt) <= 0) g.pus.splice(i, 1);
+    const sc = g.slow > 0 ? .55 : 1;
+    for (let bi = g.balls.length - 1; bi >= 0; bi--) {
+      const b = g.balls[bi], h = dt * sc;
+      b.vy += b.spin * .4 * Math.abs(b.vx) * h; b.spin *= 1 - .8 * h; b.vy = clamp(b.vy, -750, 750);
+      b.x += b.vx * h; b.y += b.vy * h;
+      b.trail.push([b.x, b.y]); if (b.trail.length > 16) b.trail.shift();
+      if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy); beep(260, .04); } else if (b.y > H - R) { b.y = H - R; b.vy = -Math.abs(b.vy); beep(260, .04); }
+      if (sel.arena === "obstacles") for (const o of OBST) {
+        const cx = clamp(b.x, o.x, o.x + o.w), cy = clamp(b.y, o.y, o.y + o.h), dx = b.x - cx, dy = b.y - cy;
+        if (dx * dx + dy * dy < R * R) {
+          if (Math.abs(dx) > Math.abs(dy) || (dx === 0 && dy === 0)) { const left = b.x < o.x + o.w / 2; b.vx = Math.abs(b.vx) * (left ? -1 : 1); b.x = left ? o.x - R : o.x + o.w + R; } else { const top = b.y < o.y + o.h / 2; b.vy = Math.abs(b.vy) * (top ? -1 : 1); b.y = top ? o.y - R : o.y + o.h + R; }
+          beep(300, .05); burst(b.x, b.y, "#94a3b8", 5, 120);
+        }
+      }
+      if (sel.arena === "bumpers") for (const [bx, by] of BUMP) {
+        const dx = b.x - bx, dy = b.y - by, d = Math.hypot(dx, dy);
+        if (d < 22 + R) {
+          const nx = d ? dx / d : 1, ny = d ? dy / d : 0, dot = b.vx * nx + b.vy * ny;
+          if (dot < 0) { b.vx -= 2 * dot * nx; b.vy -= 2 * dot * ny; if (Math.hypot(b.vx, b.vy) < 800) { b.vx *= 1.06; b.vy *= 1.06; } beep(520, .06, "triangle"); burst(b.x, b.y, "#f0abfc", 8, 160); }
+          b.x = bx + nx * (22 + R + .5); b.y = by + ny * (22 + R + .5);
+        }
+      }
+      for (let i = g.pus.length - 1; i >= 0; i--) { const p = g.pus[i]; if (Math.hypot(b.x - p.x, b.y - p.y) < R + 14) { g.pus.splice(i, 1); apply(p.kind, b.last, b); } }
+      for (let i = 0; i < 2; i++) {
+        const edge = i ? W - PX - PW / 2 : PX + PW / 2, hh = ph(i) / 2 + R * .6;
+        if ((i ? b.vx > 0 : b.vx < 0) && (i ? b.x + R >= edge : b.x - R <= edge) && (i ? b.x - R < W : b.x + R > 0) && Math.abs(b.y - g.py[i]) <= hh) {
+          const off = clamp((b.y - g.py[i]) / hh, -1, 1), s = Math.min(Math.hypot(b.vx, b.vy) * 1.07 + 12, 880), a = off * 1.0;
+          b.vx = Math.cos(a) * s * (i ? -1 : 1); b.vy = Math.sin(a) * s;
+          b.x = i ? edge - R : edge + R;
+          b.spin = clamp(g.pv[i] / 520 * 1.5, -2, 2);
+          if (g.curve[i] > 0) { g.curve[i] = 0; b.spin = (b.spin >= 0 ? 1 : -1) * 3; }
+          b.last = i; beep(i ? 420 : 520, .06); burst(b.x, b.y, i ? "#f0abfc" : "#22d3ee", 10); g.flash = .08;
+        }
+      }
+      for (let i = 0; i < 2; i++) {
+        if (g.shield[i] && (i ? b.x + R > W - 6 : b.x - R < 6)) { g.shield[i] = false; b.vx = Math.abs(b.vx) * (i ? -1 : 1); b.x = i ? W - 6 - R : 6 + R; beep(200, .15, "sawtooth"); burst(b.x, b.y, "#f472b6", 25); }
+      }
+      if (![b.x, b.y, b.vx, b.vy].every(Number.isFinite)) { g.balls.splice(bi, 1); if (!g.balls.length) launch(); continue; }
+      if (Math.abs(b.vx) < 150) b.vx = (b.vx < 0 ? -1 : 1) * 150;
+      if (b.x < -R * 2 || b.x > W + R * 2) {
+        const lost = b.x < 0 ? 0 : 1; g.balls.splice(bi, 1);
+        if (!g.balls.length) { point(1 - lost); return; }
+      }
+    }
+  }
+
+  function glowRect(x, y, w, h, c) { ctx.shadowColor = c; ctx.shadowBlur = 16; ctx.fillStyle = c; ctx.fillRect(x, y, w, h); ctx.shadowBlur = 0; }
+  function text(s, x, y, size, c, align = "center") { ctx.font = `bold ${size}px Arial`; ctx.textAlign = align; ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 12; ctx.fillText(s, x, y); ctx.shadowBlur = 0; }
+  function draw() {
+    ctx.fillStyle = "#050816"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "rgb(34 211 238 / 25%)"; ctx.lineWidth = 2; ctx.setLineDash([10, 14]); ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.setLineDash([]);
+    if (state === "title" || !g) {
+      text("NEON PONG", W / 2, 190, 72, "#f0abfc"); text(`${MODES.find(m => m[0] === sel.mode)[1]} · ${ARENAS.find(a => a[0] === sel.arena)[1]}`, W / 2, 250, 26, "#67e8f9");
+      text("Press Enter / Space or Start", W / 2, 310, 22, "#fef08a");
+      text("P1: W / S    P2: ↑ / ↓    Touch: drag each side", W / 2, 360, 18, "#a5f3fc"); text(`Wins: ${saved.wins}`, W / 2, 400, 16, "#a5f3fc");
+      const bx = 400 + Math.cos(t * 1.7) * 300, by = 450 + Math.sin(t * 3.1) * 25; glowRect(bx - 6, by - 6, 12, 12, "#fff"); return;
+    }
+    if (sel.arena === "obstacles") OBST.forEach(o => glowRect(o.x, o.y, o.w, o.h, "#94a3b8"));
+    if (sel.arena === "bumpers") BUMP.forEach(([x, y]) => { ctx.shadowColor = "#d946ef"; ctx.shadowBlur = 18; ctx.strokeStyle = "#f0abfc"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 22, 0, 6.283); ctx.stroke(); ctx.shadowBlur = 0; });
+    for (let i = 0; i < 2; i++) if (g.shield[i]) glowRect(i ? W - 6 : 0, 0, 6, H, "#f472b6");
+    for (const p of g.pus) { const c = PU[p.kind][0]; ctx.shadowColor = c; ctx.shadowBlur = 14; ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 14 + Math.sin(t * 6) * 2, 0, 6.283); ctx.stroke(); ctx.shadowBlur = 0; text(PU[p.kind][1], p.x, p.y + 4, 10, c); }
+    for (let i = 0; i < 2; i++) { const h = ph(i); glowRect(i ? W - PX - PW / 2 : PX - PW / 2, g.py[i] - h / 2, PW, h, i ? "#f0abfc" : "#22d3ee"); }
+    for (const b of g.balls) {
+      const hot = Math.abs(b.spin) > 1.5;
+      b.trail.forEach((p, k) => { ctx.globalAlpha = k / b.trail.length * .5; ctx.fillStyle = g.slow > 0 ? "#60a5fa" : "#fff"; ctx.beginPath(); ctx.arc(p[0], p[1], R * k / b.trail.length, 0, 6.283); ctx.fill(); });
+      ctx.globalAlpha = 1; ctx.shadowColor = hot ? "#fb923c" : "#fff"; ctx.shadowBlur = 18; ctx.fillStyle = hot ? "#fb923c" : "#fff"; ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+    }
+    for (const p of parts) { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.color; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); } ctx.globalAlpha = 1;
+    text(g.score[0], W / 2 - 60, 60, 48, "#22d3ee"); text(g.score[1], W / 2 + 60, 60, 48, "#f0abfc");
+    const tags = []; if (g.slow > 0) tags.push("SLOW"); if (g.curve[0] > 0) tags.push("P1 CURVE"); if (g.curve[1] > 0) tags.push("P2 CURVE"); if (tags.length) text(tags.join(" · "), W / 2, H - 14, 14, "#fef08a");
+    if (g.serve > 0 && state === "play") text("Get ready", W / 2, H / 2 - 40, 24, "#fef08a");
+    if (state === "over") { ctx.fillStyle = "rgb(5 8 22 / 70%)"; ctx.fillRect(0, 0, W, H); text(g.winner ? (g.bot[1] ? "Robot wins!" : "Player 2 wins!") : "Player 1 wins!", W / 2, 230, 52, g.winner ? "#f0abfc" : "#22d3ee"); text("Enter / Space to play again · Esc for title", W / 2, 290, 20, "#fef08a"); }
+  }
+
+  function begin(mode) { if (mode) sel.mode = mode; newGame(); statusEl.textContent = sel.mode === "2p" ? "P1: W / S · P2: ↑ / ↓" : "Move with W / S (or drag the left side)."; g.serve = .8; refresh(); }
+  function toTitle() { state = "title"; g = null; refresh(); }
+  function refresh() {
+    document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === sel.mode));
+    document.querySelectorAll("[data-arena]").forEach(b => b.classList.toggle("on", b.dataset.arena === sel.arena));
+    document.querySelector("#sound").textContent = sound ? "🔊 Sound on" : "🔇 Sound off";
+  }
+  MODES.forEach(([k, n]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.dataset.mode = k; b.onclick = () => { sel.mode = k; refresh(); }; document.querySelector("#modes").append(b); });
+  ARENAS.forEach(([k, n]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.dataset.arena = k; b.onclick = () => { sel.arena = k; refresh(); }; document.querySelector("#arenas").append(b); });
+  document.querySelector("#start").onclick = () => begin();
+  document.querySelector("#menu").onclick = toTitle;
+  document.querySelector("#sound").onclick = () => { sound = !sound; saved.sound = sound; GameProfiles.saveGame("neon-pong", saved); refresh(); beep(600); };
+  document.addEventListener("keydown", e => {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys[k] = true;
+    if (["ArrowUp", "ArrowDown", " "].includes(e.key)) e.preventDefault();
+    if ((k === "Enter" || k === " ") && state !== "play" && !(e.target instanceof HTMLButtonElement)) begin(); else if (k === "Escape") toTitle();
+  });
+  document.addEventListener("keyup", e => { keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
+  const pos = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; };
+  canvas.addEventListener("pointerdown", e => { if (state !== "play") { begin(); return; } const p = pos(e); touch.set(e.pointerId, { side: p.x < W / 2 ? 0 : 1, y: p.y }); try { canvas.setPointerCapture(e.pointerId); } catch (x) {} });
+  canvas.addEventListener("pointermove", e => { const o = touch.get(e.pointerId); if (o) o.y = pos(e).y; });
+  ["pointerup", "pointercancel"].forEach(n => canvas.addEventListener(n, e => touch.delete(e.pointerId)));
+
+  let last = 0;
+  function frame(ts) { const dt = last ? (ts - last) / 1000 : 0; last = ts; step(dt); draw(); requestAnimationFrame(frame); }
+  window.__neonPong = { step, draw, start: (mode, arena) => { sel.arena = arena || sel.arena; begin(mode); g.serve = 0; }, get state() { return state; }, get g() { return g; }, get parts() { return parts; } };
+  refresh(); requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

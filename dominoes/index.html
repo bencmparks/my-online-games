@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dominoes | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 60rem); padding: 1.25rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .4rem 0; color: #fef08a; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #86efac; border-radius: .6rem; background: #064e3b; touch-action: manipulation; }
+    button, select { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; }
+    button:disabled { opacity: .4; cursor: default; } .row { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; align-items: center; margin: .5rem 0; }
+    #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; } #scores { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; margin: .5rem 0; }
+    .pl { padding: .3rem .7rem; border: .15rem solid #86efac; border-radius: .6rem; background: #052e16; } .pl.turn { background: #fef08a; color: #14532d; font-weight: bold; }
+    #testout { display: none; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🁣 Dominoes</h1><p>Match the ends, draw from the boneyard, and be first to 100 points.</p>
+  <div class="row">
+    <label>Robots <select id="robots"><option>1</option><option>2</option><option>3</option></select></label>
+    <label>Level <select id="level"><option value="0">Easy</option><option value="1" selected>Normal</option><option value="2">Hard</option></select></label>
+    <button id="newMatch" type="button">New match</button>
+    <span>Wins: <strong id="wins">0</strong> / <strong id="played">0</strong></span>
+  </div>
+  <div id="scores"></div>
+  <canvas id="game" width="900" height="600" aria-label="Dominoes table"></canvas>
+  <div class="row"><button id="draw" type="button">Draw tile</button><button id="pass" type="button">Pass</button><button id="hint" type="button">Hint</button><button id="sound" type="button">Sound: on</button><button id="next" type="button" hidden>Next round</button></div>
+  <p id="status" aria-live="polite"></p><pre id="testout"></pre>
+</main><script src="../shared/profile.js"></script><script>
+"use strict";
+const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), $ = s => document.querySelector(s);
+const saved = GameProfiles.getGame("dominoes", { wins: 0, played: 0 });
+const params = new URLSearchParams(location.search), FAST = params.has("test") || params.has("autobot");
+let G = null, soundOn = true, audio = null, selected = -1, hintIdx = -1, layout = [], handRects = [], timer = null, busy = false;
+const pips = t => t.a + t.b, sum = h => h.reduce((s, t) => s + pips(t), 0);
+
+// ---------- engine ----------
+function setup(nRobots, level, auto) {
+  const players = [];
+  for (let i = 0; i <= nRobots; i++) players.push({ name: i === 0 ? "You" : "Robot " + i, hand: [], score: 0, robot: auto || i > 0 });
+  G = { players, level, target: 100, round: 0, chain: [], boneyard: [], turn: 0, passes: 0, roundOver: null, matchOver: null, auto };
+  newRound();
+}
+function newRound() {
+  const tiles = []; for (let a = 0; a <= 6; a++) for (let b = a; b <= 6; b++) tiles.push({ a, b });
+  for (let i = tiles.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tiles[i], tiles[j]] = [tiles[j], tiles[i]]; }
+  const n = G.players.length, per = n === 2 ? 7 : n === 3 ? 6 : 5;
+  G.players.forEach(p => { p.hand = tiles.splice(0, per); });
+  G.boneyard = tiles; G.chain = []; G.passes = 0; G.roundOver = null; G.round++;
+  let best = -1, who = 0;
+  G.players.forEach((p, i) => p.hand.forEach(t => { const v = (t.a === t.b ? 100 : 0) + pips(t); if (v > best) { best = v; who = i; } }));
+  G.turn = who;
+}
+const ends = () => G.chain.length ? [G.chain[0].a, G.chain[G.chain.length - 1].b] : null;
+function moves(p) {
+  const out = [], e = ends();
+  p.hand.forEach((t, i) => {
+    if (!e) out.push({ i, end: "R" });
+    else { if (t.a === e[0] || t.b === e[0]) out.push({ i, end: "L" }); if (t.a === e[1] || t.b === e[1]) out.push({ i, end: "R" }); }
+  });
+  return out;
+}
+function play(pi, i, end) {
+  const p = G.players[pi];
+  if (!moves(p).some(m => m.i === i && m.end === end)) throw new Error("illegal move");
+  const t = p.hand.splice(i, 1)[0], e = ends();
+  if (!e) G.chain.push({ a: t.a, b: t.b });
+  else if (end === "L") G.chain.unshift(t.b === e[0] ? { a: t.a, b: t.b } : { a: t.b, b: t.a });
+  else G.chain.push(t.a === e[1] ? { a: t.a, b: t.b } : { a: t.b, b: t.a });
+  G.passes = 0; sfx("play");
+  if (!p.hand.length) return finish(pi, "domino");
+  G.turn = (pi + 1) % G.players.length;
+}
+function drawOne(pi) { G.players[pi].hand.push(G.boneyard.pop()); sfx("draw"); }
+function pass(pi) {
+  if (G.boneyard.length || moves(G.players[pi]).length) throw new Error("illegal pass");
+  G.passes++; sfx("pass");
+  if (G.passes >= G.players.length) {
+    const tot = G.players.map(p => sum(p.hand)), low = Math.min(...tot), w = tot.indexOf(low);
+    if (tot.filter(v => v === low).length > 1) return finish(-1, "blocked");
+    return finish(w, "blocked");
+  }
+  G.turn = (pi + 1) % G.players.length;
+}
+function finish(w, type) {
+  let pts = 0;
+  if (w >= 0) {
+    pts = G.players.reduce((s, p, i) => s + (i === w ? 0 : sum(p.hand)), 0);
+    if (type === "blocked") pts = Math.max(0, pts - sum(G.players[w].hand) * (G.players.length - 1));
+    G.players[w].score += pts;
+  }
+  G.roundOver = { winner: w, type, pts };
+  const top = Math.max(...G.players.map(p => p.score));
+  if (top >= G.target) {
+    const leaders = G.players.filter(p => p.score === top);
+    if (leaders.length === 1) G.matchOver = G.players.indexOf(leaders[0]);
+  }
+}
+function pick(pi, mv, level) {
+  const p = G.players[pi];
+  if (level === 0) return mv[Math.floor(Math.random() * mv.length)];
+  const e = ends(); let best = null, bs = -1e9;
+  for (const m of mv) {
+    const t = p.hand[m.i];
+    let s = pips(t) + (t.a === t.b ? 2 : 0) + Math.random() * .5;
+    if (level === 2 && e) {
+      const v = m.end === "L" ? (t.b === e[0] ? t.a : t.b) : (t.a === e[1] ? t.b : t.a), other = m.end === "L" ? e[1] : e[0];
+      const rest = p.hand.filter((_, k) => k !== m.i), has = x => rest.filter(r => r.a === x || r.b === x).length;
+      let seen = has(v) + (t.a === v) + (t.b === v); G.chain.forEach(c => { seen += (c.a === v) + (c.b === v); });
+      s += has(v) * 3 + has(other) * 1.5 - (has(v) === 0 ? 5 : 0) - Math.max(0, 7 - Math.min(7, seen)) * 0.8;
+    }
+    if (s > bs) { bs = s; best = m; }
+  }
+  return best;
+}
+// one robot action: returns "play" | "draw" | "pass"
+function robotAct(pi) {
+  const mv = moves(G.players[pi]);
+  if (mv.length) { const m = pick(pi, mv, G.level); play(pi, m.i, m.end); return "play"; }
+  if (G.boneyard.length) { drawOne(pi); return "draw"; }
+  pass(pi); return "pass";
+}
+
+// ---------- sound ----------
+function beep(f, d, type) {
+  if (!soundOn) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain(); o.type = type || "square"; o.frequency.value = f;
+    g.gain.setValueAtTime(.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + d);
+    o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + d);
+  } catch (e) { /* audio unavailable */ }
+}
+function sfx(k) { if (FAST) return; if (k === "play") beep(220, .09); else if (k === "draw") beep(330, .08, "triangle"); else if (k === "pass") beep(120, .15, "sawtooth"); else if (k === "win") { beep(523, .15); setTimeout(() => beep(784, .25), 150); } else if (k === "lose") beep(150, .4, "sawtooth"); }
+
+// ---------- drawing ----------
+const PIP = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+function drawTile(x, y, w, h, a, b, o) {
+  o = o || {};
+  ctx.save(); ctx.translate(x, y);
+  if (o.dim) ctx.globalAlpha = .55;
+  ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
+  ctx.fillStyle = o.fill || "#fffbeb"; ctx.strokeStyle = o.stroke || "#78716c"; ctx.lineWidth = o.lw || 1.5;
+  ctx.beginPath(); ctx.roundRect(0, 0, w, h, Math.min(w, h) * .18); ctx.fill(); ctx.shadowColor = "transparent"; ctx.stroke();
+  const q = Math.min(w, h), horiz = w >= h;
+  ctx.strokeStyle = "#a8a29e"; ctx.lineWidth = 1.5; ctx.beginPath();
+  if (horiz) { ctx.moveTo(w / 2, q * .12); ctx.lineTo(w / 2, h - q * .12); } else { ctx.moveTo(q * .12, h / 2); ctx.lineTo(w - q * .12, h / 2); }
+  ctx.stroke();
+  [[a, 0], [b, 1]].forEach(([v, half]) => {
+    const ox = horiz ? half * q : 0, oy = horiz ? 0 : half * q, g = q * .22, r = q * .075 + 1;
+    ctx.fillStyle = "#1c1917";
+    PIP[v].forEach(c => { ctx.beginPath(); ctx.arc(ox + q / 2 + ((c % 3) - 1) * g * 1.45, oy + q / 2 + (Math.floor(c / 3) - 1) * g * 1.45, r, 0, 7); ctx.fill(); });
+  });
+  ctx.restore();
+}
+function computeLayout() {
+  const W = 860, H = 330, gap = 5, n = G.chain.length; layout = [];
+  if (!n) return;
+  let chosen = null;
+  for (let s = 48; s >= 12; s -= 2) {
+    const rows = []; let row = [], used = 0;
+    G.chain.forEach((t, i) => { const w = t.a === t.b ? s : 2 * s; if (used + w + gap > W && row.length) { rows.push(row); row = []; used = 0; } row.push({ i, w }); used += w + gap; });
+    rows.push(row);
+    const hs = rows.map(r => (r.some(it => G.chain[it.i].a === G.chain[it.i].b) ? 2 * s : s) + 8), tot = hs.reduce((x, y) => x + y, 0);
+    chosen = { s, rows, hs, tot };
+    if (tot <= H) break;
+  }
+  let y = 20 + (H - chosen.tot) / 2;
+  chosen.rows.forEach((row, ri) => {
+    const rw = row.reduce((x, it) => x + it.w + gap, -gap); let x = 20 + (W - rw) / 2;
+    const seq = ri % 2 ? row.slice().reverse() : row;
+    seq.forEach(it => {
+      const t = G.chain[it.i], dbl = t.a === t.b, h = dbl ? 2 * chosen.s : chosen.s;
+      layout.push({ i: it.i, x, y: y + (chosen.hs[ri] - h) / 2, w: it.w, h, a: ri % 2 ? t.b : t.a, b: ri % 2 ? t.a : t.b });
+      x += it.w + gap;
+    });
+    y += chosen.hs[ri];
+  });
+}
+function draw() {
+  ctx.clearRect(0, 0, 900, 600);
+  const g = ctx.createRadialGradient(450, 200, 50, 450, 250, 600); g.addColorStop(0, "#047857"); g.addColorStop(1, "#064e3b"); ctx.fillStyle = g; ctx.fillRect(0, 0, 900, 600);
+  if (!G) return;
+  computeLayout();
+  const human = G.players[0], mv = humanTurn() ? moves(human) : [], e = ends();
+  const endRects = [];
+  if (selected >= 0 && humanTurn()) mv.filter(m => m.i === selected && e).forEach(m => endRects.push(m.end));
+  layout.forEach(r => {
+    const isFirst = r.i === 0, isLast = r.i === G.chain.length - 1;
+    const hot = (isFirst && endRects.includes("L")) || (isLast && endRects.includes("R"));
+    drawTile(r.x, r.y, r.w, r.h, r.a, r.b, hot ? { stroke: "#f59e0b", lw: 4, fill: "#fef3c7" } : {});
+    if (hot) { ctx.fillStyle = "#f59e0b"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center"; ctx.fillText(isFirst && isLast ? "here (left/right half)" : isFirst ? "◀ here" : "here ▶", r.x + r.w / 2, Math.max(12, r.y - 4)); }
+  });
+  if (!G.chain.length) { ctx.fillStyle = "#bbf7d0"; ctx.font = "20px Arial"; ctx.textAlign = "center"; ctx.fillText(humanTurn() ? "You start — play any tile" : "Waiting for the first tile…", 450, 190); }
+  ctx.fillStyle = "#bbf7d0"; ctx.font = "14px Arial"; ctx.textAlign = "left"; ctx.fillText(`Boneyard: ${G.boneyard.length}`, 16, 372);
+  ctx.textAlign = "right"; ctx.fillText(e ? `Open ends: ${e[0]} and ${e[1]}` : "", 884, 372);
+  ctx.strokeStyle = "#86efac55"; ctx.beginPath(); ctx.moveTo(16, 382); ctx.lineTo(884, 382); ctx.stroke();
+  const n = human.hand.length, tw = Math.min(52, 860 / Math.max(n, 1) - 6), th = tw * 2, tot = n * (tw + 6) - 6;
+  handRects = [];
+  const legal = new Set(mv.map(m => m.i));
+  human.hand.forEach((t, i) => {
+    const x = (900 - tot) / 2 + i * (tw + 6), lift = i === selected ? 22 : legal.has(i) ? 8 : 0, y = 440 - lift;
+    handRects.push({ x, y, w: tw, h: th });
+    drawTile(x, y, tw, th, t.a, t.b, i === hintIdx ? { stroke: "#f59e0b", lw: 4, fill: "#fef3c7" } : i === selected ? { stroke: "#16a34a", lw: 4 } : legal.has(i) ? { stroke: "#16a34a", lw: 2.5 } : { dim: humanTurn() });
+  });
+  ctx.fillStyle = "#bbf7d0"; ctx.font = "14px Arial"; ctx.textAlign = "center"; ctx.fillText("Your tiles", 450, 585);
+}
+function humanTurn() { return G && !G.players[G.turn].robot && !G.roundOver && !busy; }
+
+// ---------- UI flow ----------
+function renderScores() {
+  $("#scores").innerHTML = G.players.map((p, i) => `<span class="pl${i === G.turn && !G.roundOver ? " turn" : ""}">${p.name}: ${p.score} pts · ${p.hand.length} tiles</span>`).join("");
+}
+function status(t) { $("#status").textContent = t; }
+function refresh() {
+  renderScores(); draw();
+  const ht = humanTurn(), mv = ht ? moves(G.players[0]) : [];
+  $("#draw").disabled = !(ht && !mv.length && G.boneyard.length);
+  $("#pass").disabled = !(ht && !mv.length && !G.boneyard.length);
+  $("#hint").disabled = !ht || !mv.length;
+  $("#next").hidden = !(G.roundOver && G.matchOver === null);
+}
+function tick() {
+  clearTimeout(timer);
+  if (G.roundOver) return roundEnded();
+  refresh();
+  const pi = G.turn, p = G.players[pi];
+  if (p.robot) {
+    timer = setTimeout(() => { const act = robotAct(pi); if (!G.roundOver && act !== "play") status(`${p.name} ${act === "draw" ? "drew a tile" : "passed"}.`); tick(); }, FAST ? 0 : 650);
+  } else {
+    const mv = moves(p);
+    status(mv.length ? (selected >= 0 ? "Now click the highlighted end of the chain." : "Your turn — click a tile.") : G.boneyard.length ? "No move: draw a tile." : "No move and the boneyard is empty: pass.");
+  }
+}
+function roundEnded() {
+  const r = G.roundOver, w = r.winner >= 0 ? G.players[r.winner].name : null;
+  let msg = r.type === "domino" ? `${w} went out and scores ${r.pts}!` : w ? `Blocked! ${w} has the fewest pips and scores ${r.pts}.` : "Blocked, and it's a tie: no points.";
+  if (G.matchOver !== null) {
+    const m = G.players[G.matchOver]; msg += ` ${m.name === "You" ? "YOU WIN THE MATCH! 🎉" : m.name + " wins the match."}`;
+    if (!G.counted) { G.counted = true; if (!G.auto) { saved.played++; if (G.matchOver === 0) saved.wins++; GameProfiles.saveGame("dominoes", saved); showStats(); } sfx(G.matchOver === 0 ? "win" : "lose"); }
+  }
+  status(msg); refresh();
+  if (G.auto && G.matchOver === null) timer = setTimeout(() => { newRound(); tick(); }, FAST ? 0 : 900);
+}
+function showStats() { $("#wins").textContent = saved.wins; $("#played").textContent = saved.played; }
+function startMatch(auto) { clearTimeout(timer); selected = hintIdx = -1; busy = false; setup(+$("#robots").value, +$("#level").value, !!auto); tick(); }
+function afterHuman() { selected = hintIdx = -1; tick(); }
+canvas.addEventListener("click", ev => {
+  if (!humanTurn()) return;
+  const b = canvas.getBoundingClientRect(), px = (ev.clientX - b.left) * 900 / b.width, py = (ev.clientY - b.top) * 600 / b.height, mv = moves(G.players[0]);
+  if (selected >= 0) {
+    const last = G.chain.length - 1, canL = mv.some(m => m.i === selected && m.end === "L"), canR = mv.some(m => m.i === selected && m.end === "R");
+    for (const r of layout) {
+      if (px < r.x || px > r.x + r.w || py < r.y - 18 || py > r.y + r.h) continue;
+      let end = null;
+      if (r.i === 0 && canL && r.i === last && canR) end = px < r.x + r.w / 2 ? "L" : "R";
+      else if (r.i === 0 && canL) end = "L";
+      else if (r.i === last && canR) end = "R";
+      if (end) { play(0, selected, end); return afterHuman(); }
+    }
+  }
+  for (let i = handRects.length - 1; i >= 0; i--) {
+    const r = handRects[i];
+    if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
+      const opts = mv.filter(m => m.i === i);
+      if (!opts.length) { status("That tile doesn't match either end."); return; }
+      if (opts.length === 1) { play(0, i, opts[0].end); return afterHuman(); }
+      selected = selected === i ? -1 : i; hintIdx = -1; refresh(); status(selected >= 0 ? "Click the highlighted end (left or right) to place it." : "Your turn — click a tile.");
+      return;
+    }
+  }
+  if (selected >= 0) { selected = -1; refresh(); }
+});
+$("#draw").onclick = () => { if (humanTurn() && !moves(G.players[0]).length && G.boneyard.length) { drawOne(0); selected = hintIdx = -1; tick(); } };
+$("#pass").onclick = () => { if (humanTurn()) { pass(0); afterHuman(); } };
+$("#hint").onclick = () => {
+  if (!humanTurn()) return; const mv = moves(G.players[0]); if (!mv.length) return;
+  const m = pick(0, mv, 2); hintIdx = m.i; selected = -1; refresh(); status(G.chain.length ? `Hint: try the highlighted tile on the ${m.end === "L" ? "left" : "right"} end.` : "Hint: the highlighted tile is a strong opener.");
+};
+$("#sound").onclick = () => { soundOn = !soundOn; $("#sound").textContent = "Sound: " + (soundOn ? "on" : "off"); };
+$("#next").onclick = () => { newRound(); selected = hintIdx = -1; tick(); };
+$("#newMatch").onclick = () => startMatch(false);
+showStats();
+
+// ---------- test hooks ----------
+function selfTest() {
+  const errs = []; let runs = 0; const keep = G;
+  for (const n of [1, 2, 3]) for (const level of [0, 1, 2]) for (let k = 0; k < 4; k++) {
+    try {
+      setup(n, level, true); let acts = 0, rounds = 0;
+      while (G.matchOver === null) {
+        if (G.roundOver) { rounds++; if (rounds > 400) throw new Error("too many rounds " + G.players.map(p => p.score)); newRound(); }
+        const pi = G.turn, before = moves(G.players[pi]).length;
+        const act = robotAct(pi); acts++;
+        if (act === "pass" && (before || G.boneyard.length)) throw new Error("bad pass");
+        const all = [...G.chain.map(t => [Math.min(t.a, t.b), Math.max(t.a, t.b)].join()), ...G.boneyard.map(t => [t.a, t.b].join()), ...G.players.flatMap(p => p.hand.map(t => [Math.min(t.a, t.b), Math.max(t.a, t.b)].join()))];
+        if (all.length !== 28 || new Set(all).size !== 28) throw new Error("tile conservation broken");
+        for (let i = 0; i + 1 < G.chain.length; i++) if (G.chain[i].b !== G.chain[i + 1].a) throw new Error("chain mismatch");
+        if (acts > 100000) throw new Error("runaway");
+      }
+      runs++;
+    } catch (e) { errs.push(`${n + 1}p L${level}: ${e.message}`); }
+  }
+  G = keep; return { ok: !errs.length, errs, runs };
+}
+window.DominoTest = { selfTest, get state() { return G; } };
+if (params.has("test")) {
+  const r = selfTest(); $("#testout").textContent = "SELFTEST " + JSON.stringify(r);
+  if (params.has("autobot")) { startMatch(true); setTimeout(() => { $("#testout").textContent += "\nUIGAME " + JSON.stringify({ over: G.matchOver, round: G.round, scores: G.players.map(p => p.score) }); }, 2000); }
+} else if (params.has("autobot")) startMatch(true);
+else startMatch(false);
+</script><script src="../ads.js"></script></body>
+</html>

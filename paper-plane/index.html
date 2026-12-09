@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Plane | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e3a5f; color: #eff6ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e3a5f, #1d4ed8); }
+    main { width: min(100%, 52rem); padding: 1.5rem; border: .2rem solid #93c5fd; border-radius: 1.25rem; background: rgb(30 58 95 / 90%); text-align: center; } a { color: #bfdbfe; } h1 { margin: .6rem 0; color: #fef08a; }
+    canvas { display: block; width: 100%; height: auto; margin: 1rem auto; border: .2rem solid #93c5fd; border-radius: .6rem; background: #0f172a; touch-action: none; cursor: crosshair; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #fef08a; color: #1e3a5f; cursor: pointer; font: inherit; font-weight: bold; }
+    #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>✈️ Paper Plane</h1><p>Glide through the office and beyond. Ride updrafts, grab stars, dodge hazards.</p>
+  <p>Score: <strong id="score">0</strong> · Distance: <strong id="dist">0</strong> m · Best: <strong id="best">0</strong> m <button id="sound" type="button">🔊 Sound on</button></p>
+  <canvas id="game" width="800" height="450" aria-label="Paper Plane game"></canvas>
+  <p id="status" aria-live="polite">Mouse, touch or ↑/↓ (W/S) to steer. Space or click to start.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 800, H = 450, CEIL = 36, FLOOR = 408, PX = 170;
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+  const $ = s => document.querySelector(s), scoreEl = $("#score"), distEl = $("#dist"), bestEl = $("#best"), statusEl = $("#status"), soundBtn = $("#sound");
+  const GP = window.GameProfiles;
+  const saved = GP ? GP.getGame("paper-plane", { bestDist: 0, bestScore: 0 }) : { bestDist: 0, bestScore: 0 };
+  const save = () => { if (GP) GP.saveGame("paper-plane", saved); };
+  bestEl.textContent = saved.bestDist;
+  const ENVS = [
+    { name: "Office", at: 0, sky: ["#fde68a", "#fcd9a0"], floor: "#7c5a3a", wall: "#f5e9cf" },
+    { name: "Rooftop Sky", at: 1000, sky: ["#38bdf8", "#bae6fd"], floor: "#475569", wall: "#7dd3fc" },
+    { name: "Night Storm", at: 2500, sky: ["#0f172a", "#312e81"], floor: "#1e1b4b", wall: "#1e1b4b" }
+  ];
+  let sound = true, actx = null;
+  function beep(f, d, type, vol, slide) {
+    if (!sound) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+      o.type = type || "sine"; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + d);
+      g.gain.setValueAtTime(vol || .06, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d);
+    } catch (e) {}
+  }
+  soundBtn.onclick = () => { sound = !sound; soundBtn.textContent = sound ? "🔊 Sound on" : "🔇 Sound off"; };
+
+  let state = "title", startEnv = 0, g, keys = {}, pointerY = null, t = 0;
+  function reset() {
+    g = { x: 0, y: 220, vy: 0, speed: 250, stars: 0, objs: [], nextX: 700, parts: [], dead: false, env: startEnv, flash: 0, lift: 0 };
+    for (let i = 0; i < 6; i++) spawnStar(450 + i * 60, 200 + Math.sin(i) * 40);
+  }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  function spawnStar(x, y) { g.objs.push({ k: "star", x, y, r: 11, got: false }); }
+  function spawn() {
+    const x = g.nextX, d = x / 10, gap = Math.max(300, 460 - d * .04);
+    const r = Math.random();
+    if (r < .24) g.objs.push({ k: "fan", x, len: rnd(80, 190), a: rnd(0, 6) });
+    else if (r < .44) g.objs.push({ k: "stapler", x, w: 90, h: 34 });
+    else if (r < .6) { const gy = rnd(CEIL + 110, FLOOR - 110); g.objs.push({ k: "window", x, gy, gh: 170, w: 36 }); spawnStar(x + 18, gy); }
+    else if (r < .82) { g.objs.push({ k: "draft", x, w: 100, kind: r < .71 ? "fan" : "rad" }); for (let i = 0; i < 3; i++) spawnStar(x + 50, FLOOR - 120 - i * 60); }
+    else { for (let i = 0; i < 5; i++) spawnStar(x + i * 40, rnd(120, 300)); }
+    g.nextX += gap + rnd(0, 120);
+  }
+  function envAt(d) { let e = 0; ENVS.forEach((v, i) => { if (d >= v.at) e = i; }); return e; }
+
+  function die() {
+    if (g.dead) return; g.dead = true; state = "over"; beep(300, .5, "sawtooth", .08, 60);
+    const dist = Math.floor(g.x / 10), score = dist + g.stars * 50;
+    g.final = score; g.newBest = dist > saved.bestDist;
+    if (dist > saved.bestDist) saved.bestDist = dist;
+    if (score > saved.bestScore) saved.bestScore = score;
+    save(); bestEl.textContent = saved.bestDist;
+    statusEl.textContent = `Crashed! ${dist} m, ${g.stars} stars, score ${score}. Space or click to retry.`;
+  }
+  function segDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1, l = dx * dx + dy * dy, u = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l));
+    return Math.hypot(px - x1 - u * dx, py - y1 - u * dy);
+  }
+
+  function step(dt) {
+    t += dt;
+    if (state !== "play") return;
+    dt = Math.min(dt, .05);
+    let axis = 0;
+    if (keys.up) axis -= 1;
+    if (keys.down) axis += 1;
+    if (!axis && pointerY !== null) axis = Math.max(-1, Math.min(1, (pointerY - g.y) / 50));
+    g.speed = Math.min(430, 250 + g.x / 100 * .6);
+    const want = axis * 250 + 35;
+    g.vy += (want - g.vy) * Math.min(1, 5 * dt);
+    g.lift = 0;
+    const wx = g.x + PX;
+    for (const o of g.objs) {
+      if (o.k === "draft" && wx > o.x && wx < o.x + o.w && g.y < FLOOR) {
+        const power = o.kind === "fan" ? 760 : 620;
+        g.vy -= power * dt * Math.max(.25, 1 - (FLOOR - g.y) / 330); g.lift = 1;
+      }
+    }
+    g.vy = Math.max(-300, Math.min(300, g.vy));
+    g.y += g.vy * dt; g.x += g.speed * dt;
+    if (g.lift && Math.random() < .3) beep(500 + Math.random() * 200, .05, "sine", .01);
+    if (g.y < CEIL + 8) { g.y = CEIL + 8; g.vy = Math.max(g.vy, 0); }
+    if (g.y > FLOOR - 8) return die();
+    while (g.nextX < g.x + W + 200) spawn();
+    g.objs = g.objs.filter(o => o.x + 200 > g.x);
+    const px = PX + g.x, py = g.y;
+    for (const o of g.objs) {
+      if (o.k === "star" && !o.got && Math.hypot(o.x - px, o.y - py) < o.r + 12) { o.got = true; g.stars++; g.flash = .15; beep(880, .12, "triangle", .06, 1320); }
+      else if (o.k === "fan") {
+        o.a += dt * 5; const hy = CEIL + o.len, hx = o.x;
+        if (Math.abs(px - hx) < 6 && py < hy) return die();
+        const bl = 62, cx = Math.cos(o.a) * bl, cy = Math.sin(o.a) * bl * .35;
+        if (segDist(px, py, hx - cx, hy - cy, hx + cx, hy + cy) < 9) return die();
+        const c2 = Math.cos(o.a + Math.PI / 2) * bl, s2 = Math.sin(o.a + Math.PI / 2) * bl * .35;
+        if (segDist(px, py, hx - c2, hy - s2, hx + c2, hy + s2) < 9) return die();
+      } else if (o.k === "stapler") {
+        if (px > o.x - 8 && px < o.x + o.w + 8 && py > FLOOR - o.h - 9) return die();
+      } else if (o.k === "window") {
+        if (px > o.x - 6 && px < o.x + o.w + 6 && (py < o.gy - o.gh / 2 + 6 || py > o.gy + o.gh / 2 - 6)) return die();
+      }
+    }
+    if (Math.random() < .5) g.parts.push({ x: px - 12, y: py + 2, l: .5 });
+    g.parts.forEach(p => p.l -= dt); g.parts = g.parts.filter(p => p.l > 0);
+    g.flash = Math.max(0, g.flash - dt);
+    const dist = Math.floor(g.x / 10), e = envAt(dist);
+    if (e !== g.env) { g.env = e; beep(660, .3, "square", .04, 990); statusEl.textContent = `Entering: ${ENVS[e].name}!`; }
+    scoreEl.textContent = dist + g.stars * 50; distEl.textContent = dist;
+  }
+
+  function begin() {
+    reset(); state = "play"; statusEl.textContent = `${ENVS[g.env].name} — go!`; scoreEl.textContent = 0; distEl.textContent = 0; beep(520, .15, "triangle", .05, 780);
+  }
+
+  function drawPlane(x, y, ang) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    ctx.fillStyle = "#f8fafc"; ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-22, -12); ctx.lineTo(-12, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#cbd5e1"; ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-22, 12); ctx.lineTo(-12, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(24, 0); ctx.lineTo(-12, 0); ctx.stroke();
+    ctx.restore();
+  }
+  function star(x, y, r, col) {
+    ctx.fillStyle = col; ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill();
+  }
+  function drawBg(env, camX) {
+    const E = ENVS[env], gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, E.sky[0]); gr.addColorStop(1, E.sky[1]);
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    if (env === 0) {
+      ctx.fillStyle = E.wall; ctx.fillRect(0, CEIL, W, FLOOR - CEIL);
+      for (let i = -1; i < 8; i++) { const x = i * 140 - (camX * .3 % 140); ctx.fillStyle = "#bfdbfe"; ctx.fillRect(x + 30, 110, 80, 90); ctx.strokeStyle = "#a16207"; ctx.lineWidth = 4; ctx.strokeRect(x + 30, 110, 80, 90); ctx.beginPath(); ctx.moveTo(x + 70, 110); ctx.lineTo(x + 70, 200); ctx.stroke(); }
+    } else if (env === 1) {
+      for (let i = -1; i < 9; i++) { const x = i * 120 - (camX * .2 % 120), h = 80 + ((i + 40) * 37 % 90); ctx.fillStyle = "#64748b"; ctx.fillRect(x, FLOOR - h, 90, h); ctx.fillStyle = "#e2e8f0"; for (let j = 0; j < h - 20; j += 22) { ctx.fillRect(x + 12, FLOOR - h + 10 + j, 16, 10); ctx.fillRect(x + 52, FLOOR - h + 10 + j, 16, 10); } }
+      ctx.fillStyle = "rgba(255,255,255,.8)"; for (let i = 0; i < 5; i++) { const x = ((i * 220 - camX * .1) % 1000 + 1000) % 1000 - 100; ctx.beginPath(); ctx.ellipse(x, 90 + i * 25, 60, 20, 0, 0, 7); ctx.fill(); }
+    } else {
+      ctx.fillStyle = "#fff"; for (let i = 0; i < 50; i++) { const x = ((i * 97 - camX * .05 * (1 + i % 3)) % W + W) % W; ctx.globalAlpha = .4 + (i % 3) * .2; ctx.fillRect(x, (i * 53) % 380, 2, 2); } ctx.globalAlpha = 1;
+      for (let i = -1; i < 9; i++) { const x = i * 120 - (camX * .25 % 120), h = 100 + ((i + 40) * 53 % 100); ctx.fillStyle = "#0b1020"; ctx.fillRect(x, FLOOR - h, 90, h); ctx.fillStyle = "#fde047"; for (let j = 0; j < h - 20; j += 26) { if ((i + j) % 3) ctx.fillRect(x + 12, FLOOR - h + 12 + j, 10, 10); } }
+      if (Math.floor(t * 2.5 + camX / 300) % 9 === 0) { ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(0, 0, W, H); }
+    }
+    ctx.fillStyle = E.floor; ctx.fillRect(0, FLOOR, W, H - FLOOR);
+    ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(0, 0, W, CEIL);
+  }
+  function drawWorld(gg) {
+    const cam = gg.x, env = gg.env;
+    drawBg(env, cam);
+    for (const o of gg.objs) {
+      const sx = o.x - cam;
+      if (sx < -200 || sx > W + 120) continue;
+      if (o.k === "star") { if (!o.got) star(sx, o.y + Math.sin(t * 4 + o.x) * 3, o.r, "#facc15"); }
+      else if (o.k === "draft") {
+        ctx.fillStyle = "rgba(255,255,255,.14)"; ctx.fillRect(sx, FLOOR - 330, o.w, 330);
+        ctx.fillStyle = "rgba(255,255,255,.55)";
+        for (let i = 0; i < 8; i++) { const yy = FLOOR - ((t * 140 + i * 45) % 330); ctx.fillRect(sx + 8 + ((i * 29) % (o.w - 16)), yy, 3, 12); }
+        if (o.kind === "fan") {
+          ctx.fillStyle = "#334155"; ctx.fillRect(sx + 10, FLOOR - 22, o.w - 20, 22); ctx.fillStyle = "#94a3b8"; ctx.fillRect(sx + 16, FLOOR - 18, o.w - 32, 4);
+          ctx.fillRect(sx + 16, FLOOR - 10, o.w - 32, 4);
+        } else {
+          ctx.fillStyle = "#b91c1c"; ctx.fillRect(sx + 6, FLOOR - 38, o.w - 12, 38); ctx.fillStyle = "#7f1d1d";
+          for (let i = 0; i < 6; i++) ctx.fillRect(sx + 12 + i * 14, FLOOR - 34, 6, 30);
+        }
+      } else if (o.k === "fan") {
+        const hy = CEIL + o.len; ctx.strokeStyle = "#475569"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(sx, CEIL); ctx.lineTo(sx, hy); ctx.stroke();
+        ctx.fillStyle = "#1e293b"; ctx.beginPath(); ctx.arc(sx, hy, 10, 0, 7); ctx.fill();
+        for (let b = 0; b < 2; b++) { const a = o.a + b * Math.PI / 2; ctx.strokeStyle = env === 0 ? "#78350f" : "#94a3b8"; ctx.lineWidth = 12; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(sx - Math.cos(a) * 62, hy - Math.sin(a) * 22); ctx.lineTo(sx + Math.cos(a) * 62, hy + Math.sin(a) * 22); ctx.stroke(); }
+        ctx.lineCap = "butt";
+      } else if (o.k === "stapler") {
+        ctx.fillStyle = "#dc2626"; ctx.fillRect(sx, FLOOR - 16, o.w, 16);
+        ctx.fillStyle = "#1f2937"; ctx.beginPath(); ctx.moveTo(sx + 4, FLOOR - 16); ctx.lineTo(sx + o.w, FLOOR - o.h); ctx.lineTo(sx + o.w, FLOOR - 22); ctx.lineTo(sx + 12, FLOOR - 16); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#9ca3af"; ctx.fillRect(sx + o.w - 14, FLOOR - 12, 12, 4);
+      } else if (o.k === "window") {
+        const top = o.gy - o.gh / 2, bot = o.gy + o.gh / 2;
+        ctx.fillStyle = "rgba(186,230,253,.75)"; ctx.fillRect(sx, CEIL, o.w, top - CEIL); ctx.fillRect(sx, bot, o.w, FLOOR - bot);
+        ctx.fillStyle = "#a16207"; ctx.fillRect(sx - 4, CEIL, 4, top - CEIL); ctx.fillRect(sx + o.w, CEIL, 4, top - CEIL); ctx.fillRect(sx - 4, top - 8, o.w + 8, 8);
+        ctx.fillRect(sx - 4, bot, o.w + 8, 8); ctx.fillRect(sx - 4, bot, 4, FLOOR - bot); ctx.fillRect(sx + o.w, bot, 4, FLOOR - bot);
+        ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fillRect(sx + 6, CEIL + 6, 5, top - CEIL - 20); ctx.fillRect(sx + 6, bot + 14, 5, FLOOR - bot - 20);
+      }
+    }
+    gg.parts.forEach(p => { ctx.fillStyle = `rgba(255,255,255,${p.l})`; ctx.fillRect(p.x - cam, p.y, 3, 3); });
+    if (gg.flash) { ctx.fillStyle = `rgba(250,204,21,${gg.flash * 1.5})`; ctx.fillRect(0, 0, W, H); }
+    if (!gg.dead) drawPlane(PX, gg.y, Math.atan2(gg.vy, gg.speed));
+    else drawPlane(PX, Math.min(gg.y, FLOOR - 6), .9);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "left";
+    ctx.fillText(`⭐ ${gg.stars}   ${Math.floor(gg.x / 10)} m   ${ENVS[gg.env].name}`, 12, 24);
+  }
+  const hiEnv = () => envAt(saved.bestDist);
+  function overlay(title, lines, extra) {
+    ctx.fillStyle = "rgba(15,23,42,.72)"; ctx.fillRect(0, 0, W, H); ctx.textAlign = "center";
+    ctx.fillStyle = "#fef08a"; ctx.font = "bold 54px Arial"; ctx.fillText(title, W / 2, 150);
+    ctx.fillStyle = "#fff"; ctx.font = "20px Arial"; lines.forEach((l, i) => ctx.fillText(l, W / 2, 205 + i * 30));
+    if (extra) extra();
+  }
+  const envBtns = ENVS.map((e, i) => ({ x: W / 2 - 255 + i * 175, y: 330, w: 160, h: 44, i }));
+  function draw() {
+    if (!g) reset();
+    drawWorld(state === "title" ? { ...g, x: t * 120, env: startEnv, objs: [], parts: [], stars: 0, y: 225 + Math.sin(t * 2) * 30, vy: Math.cos(t * 2) * 60, speed: 250, dead: false, flash: 0 } : g);
+    if (state === "title") {
+      overlay("Paper Plane", ["Glide, ride updrafts, grab stars.", "Mouse / touch / ↑ ↓ to steer.  Click or Space to start."], () => {
+        ctx.font = "bold 15px Arial";
+        envBtns.forEach(b => {
+          const ok = b.i <= hiEnv();
+          ctx.fillStyle = b.i === startEnv && ok ? "#fef08a" : "rgba(255,255,255,.2)"; ctx.fillRect(b.x, b.y, b.w, b.h);
+          ctx.fillStyle = b.i === startEnv && ok ? "#1e3a5f" : "#fff"; ctx.fillText(ok ? ENVS[b.i].name : `🔒 ${ENVS[b.i].at} m`, b.x + b.w / 2, b.y + 28);
+        });
+        ctx.fillStyle = "#bfdbfe"; ctx.fillText(`Best: ${saved.bestDist} m   Hi-score: ${saved.bestScore}`, W / 2, 410);
+      });
+    } else if (state === "over") {
+      overlay("Crashed!", [`Distance ${Math.floor(g.x / 10)} m · Stars ${g.stars}`, `Score ${g.final}${g.newBest ? "  — NEW BEST!" : ""}`, "Click or Space to fly again"]);
+    }
+  }
+
+  function press() { if (state === "title" || state === "over") begin(); }
+  addEventListener("keydown", e => {
+    if (["ArrowUp", "ArrowDown", " "].includes(e.key)) e.preventDefault();
+    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = true;
+    else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
+    else if (e.key === " " || e.key === "Enter") press();
+    else if (e.key === "m" || e.key === "M") soundBtn.click();
+  });
+  addEventListener("keyup", e => {
+    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = false;
+    else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = false;
+  });
+  function toLocal(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  canvas.addEventListener("pointermove", e => { pointerY = toLocal(e).y; });
+  canvas.addEventListener("pointerdown", e => {
+    const p = toLocal(e); pointerY = p.y;
+    if (state === "title") {
+      const b = envBtns.find(b => p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h);
+      if (b) { if (b.i <= hiEnv()) startEnv = b.i; return; }
+    }
+    press();
+  });
+  canvas.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") pointerY = null; });
+
+  window.paperPlane = { step, begin, get state() { return state; }, get g() { return g; }, setPointerY: y => { pointerY = y; }, draw, W, H, FLOOR, CEIL, PX };
+  let last = performance.now();
+  function loop(now) { step((now - last) / 1000); last = now; draw(); requestAnimationFrame(loop); }
+  reset(); requestAnimationFrame(loop);
+})();
+</script><script src="../ads.js"></script></body></html>

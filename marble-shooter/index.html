@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marble Shooter | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 41rem); padding: 1.5rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .6rem 0; color: #fef08a; }
+    canvas { display: block; width: min(100%, 36rem); height: auto; margin: 1rem auto; border: .2rem solid #86efac; border-radius: .6rem; background: #052e16; touch-action: none; cursor: crosshair; }
+    button { padding: .65rem 1rem; margin: 0 .2rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; } #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🔮 Marble Shooter</h1><p>Shoot marbles to match 3 or more before the chain reaches the skull.</p>
+  <p>Level: <strong id="level">1</strong> · Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong></p>
+  <canvas id="game" width="640" height="640" aria-label="Marble Shooter game"></canvas>
+  <button id="levels" type="button">Levels</button><button id="swap" type="button">Swap marble</button><button id="sound" type="button">Sound: on</button>
+  <p id="status" aria-live="polite">Aim with the mouse, click to shoot. Space or right-click swaps marbles.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const GP = window.GameProfiles || { getGame: (k, d) => d, saveGame() {} };
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const W = 640, H = 640, CX = 320, CY = 320, D = 28, R = 14, LEVELS = 20;
+  const COLORS = ["#ef4444", "#3b82f6", "#22c55e", "#facc15", "#a855f7", "#22d3ee"];
+  const SHADE = ["#7f1d1d", "#1e3a8a", "#14532d", "#a16207", "#581c87", "#155e75"];
+  const POWERS = ["slow", "rev", "bomb", "bolt"], ICON = { slow: "❄", rev: "⏪", bomb: "💣", bolt: "⚡" };
+  const saved = GP.getGame("marble-shooter", { unlocked: 1, stars: {}, best: {} });
+  saved.stars ||= {}; saved.best ||= {}; saved.unlocked ||= 1;
+  const store = () => GP.saveGame("marble-shooter", saved);
+
+  const st = { mode: "title", level: 1, chain: [], shots: [], parts: [], texts: [], bolts: [], spawned: 0, total: 0, score: 0, combo: 0, slow: 0, rev: 0, prog: 0, cur: 0, nxt: 0, aim: -Math.PI / 2, cool: 0, stars: 0, def: null, t: 0 };
+  let path = null, L = 0, sEnter = 0, pathCv = null, sound = localStorage.getItem("marble-shooter-sound") !== "off";
+
+  function levelDef(n) {
+    const types = ["round", "square", "wavy", "oval"];
+    return { n, type: types[(n - 1) % 4], turns: 2.3 + ((n * 7) % 9) / 8, dir: n % 2 ? 1 : -1, a0: ((n * 47) % 360) * Math.PI / 180, colors: n < 4 ? 3 : n < 9 ? 4 : n < 18 ? 5 : 6, count: Math.min(28 + n * 5, 125), speed: 18 + n * 1.6, rEnd: 105 + (n % 3) * 8, amp: 10 + (n % 5) * 3 };
+  }
+
+  function buildPath(def) {
+    const raw = [], N = 6000;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, th = def.a0 + def.dir * 2 * Math.PI * def.turns * t;
+      let r = 470 + (def.rEnd - 470) * t, c = Math.cos(th), s = Math.sin(th), x, y;
+      if (def.type === "wavy") r += def.amp * Math.sin(th * 3);
+      if (def.type === "square") r *= Math.pow(Math.pow(Math.abs(c), 4) + Math.pow(Math.abs(s), 4), -0.25);
+      x = r * c; y = r * s;
+      if (def.type === "oval") { x *= 1.12; y *= 0.88; }
+      raw.push([CX + x, CY + y]);
+    }
+    const xs = [raw[0][0]], ys = [raw[0][1]];
+    let carry = 0;
+    for (let i = 1; i < raw.length; i++) {
+      const [x0, y0] = raw[i - 1], [x1, y1] = raw[i], seg = Math.hypot(x1 - x0, y1 - y0);
+      let d = 1 - carry;
+      while (d <= seg) { xs.push(x0 + (x1 - x0) * d / seg); ys.push(y0 + (y1 - y0) * d / seg); d += 1; }
+      carry = seg - (d - 1);
+    }
+    const dl = Math.hypot(xs[1] - xs[0], ys[1] - ys[0]);
+    path = { x: xs, y: ys, dx: (xs[1] - xs[0]) / dl, dy: (ys[1] - ys[0]) / dl };
+    L = xs.length - 1;
+    sEnter = 0;
+    for (let i = 0; i < xs.length; i++) if (xs[i] >= 0 && xs[i] <= W && ys[i] >= 0 && ys[i] <= H) { sEnter = i; break; }
+    pathCv = document.createElement("canvas"); pathCv.width = W; pathCv.height = H;
+    const g = pathCv.getContext("2d");
+    g.lineJoin = "round"; g.lineCap = "round";
+    const stroke = (w, col) => { g.beginPath(); g.moveTo(xs[0], ys[0]); for (let i = 4; i < xs.length; i += 4) g.lineTo(xs[i], ys[i]); g.lineWidth = w; g.strokeStyle = col; g.stroke(); };
+    stroke(D + 16, "#78552b"); stroke(D + 8, "#2b1d0c"); stroke(D + 2, "#1a1208");
+    const [ex, ey] = pos(L);
+    const rg = g.createRadialGradient(ex, ey, 6, ex, ey, 46);
+    rg.addColorStop(0, "#000"); rg.addColorStop(.7, "#3b0a0a"); rg.addColorStop(1, "rgba(127,29,29,0)");
+    g.fillStyle = rg; g.beginPath(); g.arc(ex, ey, 46, 0, 7); g.fill();
+    g.font = "38px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#fff"; g.fillText("💀", ex, ey + 2);
+  }
+  function pos(s) {
+    if (s < 0) return [path.x[0] + path.dx * s, path.y[0] + path.dy * s];
+    if (s >= L) return [path.x[L], path.y[L]];
+    const i = Math.floor(s), f = s - i;
+    return [path.x[i] + (path.x[i + 1] - path.x[i]) * f, path.y[i] + (path.y[i + 1] - path.y[i]) * f];
+  }
+
+  let actx = null;
+  function beep(f, d = .1, type = "sine", vol = .12, slide = 0) {
+    if (!sound) return;
+    try {
+      actx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === "suspended") actx.resume();
+      const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+      o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
+      o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d);
+    } catch (e) {}
+  }
+
+  function colorsInPlay() {
+    const set = [...new Set(st.chain.map(b => b.c))];
+    return set.length ? set : Array.from({ length: st.def.colors }, (_, i) => i);
+  }
+  function pickColor() { const c = colorsInPlay(); return c[Math.floor(Math.random() * c.length)]; }
+
+  function startLevel(n) {
+    st.level = Math.max(1, Math.min(LEVELS, n)); st.def = levelDef(st.level); buildPath(st.def);
+    Object.assign(st, { mode: "playing", chain: [], shots: [], parts: [], texts: [], bolts: [], spawned: 0, total: st.def.count, score: 0, combo: 0, slow: 0, rev: 0, prog: 0, cool: 0, stars: 0 });
+    st.cur = Math.floor(Math.random() * st.def.colors); st.nxt = Math.floor(Math.random() * st.def.colors);
+    status("Match 3 or more. Power-up marbles trigger when popped!"); hud();
+  }
+  function status(t) { $("status").textContent = t; }
+  function hud() { $("level").textContent = st.level; $("score").textContent = st.score; $("best").textContent = saved.best[st.level] || 0; }
+
+  let lastC = -1, lastC2 = -2;
+  function spawn(s) {
+    let c;
+    do { c = Math.floor(Math.random() * st.def.colors); } while (c === lastC && c === lastC2);
+    lastC2 = lastC; lastC = c;
+    const p = st.spawned > 8 && Math.random() < .055 ? POWERS[Math.floor(Math.random() * 4)] : null;
+    st.chain.push({ s, c, p, sc: 1 }); st.spawned++;
+  }
+
+  const touching = (c, i, j) => c[i].s - c[j].s <= D + .5;
+  function tryMatch(i) {
+    const c = st.chain, col = c[i].c; let a = i, b = i;
+    while (a > 0 && c[a - 1].c === col && touching(c, a - 1, a)) a--;
+    while (b < c.length - 1 && c[b + 1].c === col && touching(c, b, b + 1)) b++;
+    if (b - a + 1 >= 3) { removeRange(a, b); return true; }
+    return false;
+  }
+  function burst(x, y, ci, n = 8) {
+    for (let k = 0; k < n; k++) { const a = Math.random() * 6.3, v = 60 + Math.random() * 160; st.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: .5 + Math.random() * .3, c: COLORS[ci] }); }
+  }
+  function removeRange(a, b) {
+    const c = st.chain, rem = c.splice(a, b - a + 1), n = rem.length; st.combo++;
+    const pts = n * 10 * st.combo + (n > 3 ? (n - 3) * 10 : 0); st.score += pts;
+    const mid = rem[n >> 1], [mx, my] = pos(mid.s);
+    st.texts.push({ x: mx, y: my, t: st.combo > 1 ? `+${pts} Combo x${st.combo}!` : `+${pts}`, life: 1.1 });
+    const acts = [];
+    rem.forEach(r => { const [x, y] = pos(r.s); burst(x, y, r.c); if (r.p) acts.push([r.p, x, y]); });
+    beep(380 + Math.min(st.combo, 8) * 70, .16, "triangle", .14, 200);
+    acts.forEach(([p, x, y]) => power(p, x, y));
+    hud();
+  }
+  function killBall(b) { const i = st.chain.indexOf(b); if (i < 0) return; const [x, y] = pos(b.s); burst(x, y, b.c, 6); st.chain.splice(i, 1); st.score += 10; }
+  function power(p, x, y) {
+    const c = st.chain;
+    st.texts.push({ x, y: y - 20, t: { slow: "Slow!", rev: "Reverse!", bomb: "Bomb!", bolt: "Lightning!" }[p], life: 1.2 });
+    if (p === "slow") { st.slow = 6; beep(300, .4, "sine", .15, -150); }
+    if (p === "rev") { st.rev = 1.8; st.slow = 0; beep(500, .4, "sawtooth", .08, -300); }
+    if (p === "bomb") {
+      beep(90, .4, "sawtooth", .2, -40);
+      for (let k = 0; k < 24; k++) { const a = Math.random() * 6.3, v = 100 + Math.random() * 220; st.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: .6, c: "#fb923c" }); }
+      [...c].forEach(b => { const [bx, by] = pos(b.s); if (Math.hypot(bx - x, by - y) < 95) killBall(b); });
+    }
+    if (p === "bolt" && c.length) {
+      const cnt = {}; c.forEach(b => cnt[b.c] = (cnt[b.c] || 0) + 1);
+      const col = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+      beep(1200, .3, "square", .08, -900);
+      [...c].forEach(b => { if (b.c === col) { const [bx, by] = pos(b.s); st.bolts.push({ x1: CX, y1: CY, x2: bx, y2: by, life: .3 }); killBall(b); } });
+    }
+  }
+
+  function insertShot(j, sh) {
+    const c = st.chain, [bx, by] = pos(c[j].s), [ax, ay] = pos(c[j].s + 1), [px, py] = pos(c[j].s - 1);
+    const tx = ax - px, ty = ay - py, ahead = (sh.x - bx) * tx + (sh.y - by) * ty > 0, idx = ahead ? j : j + 1;
+    const nb = { s: 0, c: sh.c, p: null, sc: .5 };
+    nb.s = idx === c.length ? c[idx - 1].s - D : c[idx].s + D;
+    c.splice(idx, 0, nb);
+    for (let k = idx - 1; k >= 0; k--) { const need = c[k + 1].s + D; if (c[k].s < need) c[k].s = need; else break; }
+    beep(160, .08, "square", .1);
+    st.combo = 0;
+    if (!tryMatch(idx)) st.combo = 0;
+  }
+
+  function updateShots(dt) {
+    const c = st.chain, hitR = (D * .92) ** 2;
+    for (let i = st.shots.length - 1; i >= 0; i--) {
+      const sh = st.shots[i]; sh.x += sh.vx * dt; sh.y += sh.vy * dt;
+      if (sh.x < -40 || sh.x > W + 40 || sh.y < -40 || sh.y > H + 40) { st.shots.splice(i, 1); continue; }
+      let best = -1, bd = 1e9;
+      for (let j = 0; j < c.length; j++) {
+        const [bx, by] = pos(c[j].s), d = (bx - sh.x) ** 2 + (by - sh.y) ** 2;
+        if (d < hitR && d < bd) { bd = d; best = j; }
+      }
+      if (best >= 0) { st.shots.splice(i, 1); insertShot(best, sh); }
+    }
+  }
+
+  function moveChain(dt) {
+    const c = st.chain;
+    if (c.length) {
+      let v;
+      if (st.rev > 0) v = -110;
+      else { v = st.def.speed * (st.slow > 0 ? .3 : 1); if (c[0].s < sEnter + 40) v = Math.max(v, 260); }
+      const gap = c.map((b, i) => i > 0 && c[i - 1].s - b.s > D + .5);
+      const groups = 1 + gap.filter(Boolean).length;
+      let g = 0; const sp = [];
+      for (let i = 0; i < c.length; i++) {
+        if (gap[i]) g++;
+        sp.push(st.rev > 0 ? v : g === 0 ? (groups > 1 ? 0 : v) : 300);
+      }
+      const joins = [];
+      for (let i = 0; i < c.length; i++) c[i].s += sp[i] * dt;
+      for (let i = 1; i < c.length; i++) {
+        if (c[i].s > c[i - 1].s - D) { c[i].s = c[i - 1].s - D; if (gap[i]) joins.push(c[i]); }
+      }
+      joins.reverse().forEach(b => {
+        const i = st.chain.indexOf(b); if (i < 1) return;
+        if (st.chain[i - 1].c === b.c) tryMatch(i); else st.combo = 0;
+      });
+    }
+    if (st.rev <= 0 && st.spawned < st.total) {
+      const last = st.chain[st.chain.length - 1];
+      if (!last) spawn(0); else if (last.s >= D) spawn(last.s - D);
+    }
+    st.chain.forEach(b => { if (b.sc < 1) b.sc = Math.min(1, b.sc + dt * 4); });
+  }
+
+  function step(dt) {
+    st.t += dt;
+    for (let i = st.parts.length - 1; i >= 0; i--) { const p = st.parts[i]; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; if (p.life <= 0) st.parts.splice(i, 1); }
+    for (let i = st.texts.length - 1; i >= 0; i--) { const p = st.texts[i]; p.y -= 25 * dt; p.life -= dt; if (p.life <= 0) st.texts.splice(i, 1); }
+    for (let i = st.bolts.length - 1; i >= 0; i--) { st.bolts[i].life -= dt; if (st.bolts[i].life <= 0) st.bolts.splice(i, 1); }
+    if (st.mode !== "playing") return;
+    st.cool -= dt;
+    if (st.slow > 0) st.slow -= dt;
+    if (st.rev > 0) st.rev -= dt;
+    updateShots(dt);
+    moveChain(dt);
+    const c = st.chain;
+    if (c.length) st.prog = Math.max(st.prog, Math.max(0, (c[0].s - sEnter) / (L - sEnter)));
+    if (c.length && c[0].s >= L - 30) {
+      st.mode = "lost"; st.shots = []; beep(200, .8, "sawtooth", .18, -150); status("The skull got the chain! Click to retry."); return;
+    }
+    if (st.spawned >= st.total && !c.length) {
+      st.mode = "won"; st.stars = st.prog < .55 ? 3 : st.prog < .72 ? 2 : 1;
+      saved.stars[st.level] = Math.max(saved.stars[st.level] || 0, st.stars);
+      saved.best[st.level] = Math.max(saved.best[st.level] || 0, st.score);
+      saved.unlocked = Math.max(saved.unlocked, Math.min(LEVELS, st.level + 1));
+      store(); hud();
+      [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .25, "triangle", .12), i * 120));
+      status(st.level < LEVELS ? "Level cleared! Click for the next level." : "All 20 levels cleared! Click to pick a level.");
+      return;
+    }
+    if (!c.some(b => b.c === st.cur) && c.length) st.cur = pickColor();
+    if (!c.some(b => b.c === st.nxt) && c.length) st.nxt = pickColor();
+    $("score").textContent = st.score;
+  }
+
+  function shoot() {
+    if (st.mode !== "playing" || st.cool > 0) return;
+    st.cool = .15;
+    const a = st.aim;
+    st.shots.push({ x: CX + Math.cos(a) * 40, y: CY + Math.sin(a) * 40, vx: Math.cos(a) * 1100, vy: Math.sin(a) * 1100, c: st.cur });
+    st.cur = st.nxt; st.nxt = pickColor(); beep(700, .07, "triangle", .1, -300);
+  }
+  function swap() { if (st.mode === "playing") { [st.cur, st.nxt] = [st.nxt, st.cur]; beep(500, .05, "sine", .08); } }
+  function aimAt(x, y) { st.aim = Math.atan2(y - CY, x - CX); }
+
+  function marble(x, y, ci, r, p) {
+    const g = ctx.createRadialGradient(x - r * .35, y - r * .35, r * .1, x, y, r);
+    g.addColorStop(0, "#fff"); g.addColorStop(.25, COLORS[ci]); g.addColorStop(1, SHADE[ci]);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    if (p) {
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r - 1, 0, 7); ctx.stroke();
+      ctx.font = "15px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff"; ctx.fillText(ICON[p], x, y + 1);
+    }
+  }
+  function text(t, x, y, size, col = "#fef08a", align = "center") { ctx.font = `bold ${size}px Arial`; ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.fillStyle = col; ctx.fillText(t, x, y); }
+  function stars(n, x, y, size) { for (let i = 0; i < 3; i++) text("★", x + (i - 1) * size * 1.1, y, size, i < n ? "#fde047" : "#365314"); }
+  function button(label, x, y, w, h) { ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); text(label, x + w / 2, y + h / 2, 24, "#14532d"); }
+
+  function background() {
+    const g = ctx.createRadialGradient(CX, CY, 40, CX, CY, 460);
+    g.addColorStop(0, "#166534"); g.addColorStop(1, "#052e16");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(134,239,172,.07)";
+    for (let i = 0; i < 40; i++) { ctx.beginPath(); ctx.arc((i * 137) % W, (i * 251) % H, 14 + (i % 5) * 6, 0, 7); ctx.fill(); }
+  }
+  function frog() {
+    ctx.save(); ctx.translate(CX, CY); ctx.rotate(st.aim);
+    ctx.fillStyle = "#15803d";
+    [[-14, -28], [-14, 28]].forEach(([x, y]) => { ctx.beginPath(); ctx.ellipse(x, y, 16, 9, 0, 0, 7); ctx.fill(); });
+    ctx.fillStyle = "#4ade80"; ctx.strokeStyle = "#166534"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(0, 0, 34, 30, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#22c55e"; [[-12, -8], [-6, 10], [-20, 4]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); });
+    [-1, 1].forEach(k => {
+      ctx.fillStyle = "#4ade80"; ctx.beginPath(); ctx.arc(14, k * 15, 9, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(16, k * 15, 5, 0, 7); ctx.fill();
+      ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(18, k * 15, 2.5, 0, 7); ctx.fill();
+    });
+    ctx.fillStyle = "#14532d"; ctx.beginPath(); ctx.ellipse(28, 0, 10, 14, 0, 0, 7); ctx.fill();
+    if (st.mode === "playing") { marble(31, 0, st.cur, 12); marble(-16, 0, st.nxt, 8); }
+    ctx.restore();
+  }
+  function drawChain() {
+    st.chain.forEach(b => { const [x, y] = pos(b.s); if (x > -D && x < W + D && y > -D && y < H + D) marble(x, y, b.c, R * b.sc, b.p); });
+  }
+  function draw() {
+    background();
+    if (st.mode === "title" || st.mode === "levels") {
+      if (!pathCv) { st.def = levelDef(3); buildPath(st.def); }
+      ctx.drawImage(pathCv, 0, 0);
+      const base = (performance.now() / 1000 * 50) % (L - 100);
+      for (let i = 0; i < 40; i++) { const [x, y] = pos(base - i * D + 900); if (x > 0 && x < W && y > 0 && y < H) marble(x, y, (i * 7 + (i >> 2)) % 5, R); }
+      ctx.fillStyle = "rgba(5,46,22,.72)"; ctx.fillRect(0, 0, W, H);
+    }
+    if (st.mode === "title") {
+      text("Marble Shooter", CX, 190, 58); text("Pop the chain before it reaches the skull", CX, 250, 22, "#bbf7d0");
+      [0, 1, 2, 3, 4, 5].forEach(i => marble(CX + (i - 2.5) * 44, 310, i, 17));
+      button("▶ Play", 220, 380, 200, 60);
+      text("Aim with the mouse · click or tap to shoot", CX, 490, 18, "#bbf7d0");
+      text("Power-ups: ❄ slow · ⏪ reverse · 💣 bomb · ⚡ lightning", CX, 520, 17, "#bbf7d0");
+      return;
+    }
+    if (st.mode === "levels") {
+      text("Choose a level", CX, 60, 40);
+      for (let n = 1; n <= LEVELS; n++) {
+        const x = 40 + ((n - 1) % 5) * 118, y = 110 + Math.floor((n - 1) / 5) * 120, open = n <= saved.unlocked;
+        ctx.fillStyle = open ? "#166534" : "#052e16"; ctx.strokeStyle = open ? "#86efac" : "#14532d"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(x, y, 106, 106, 12); ctx.fill(); ctx.stroke();
+        text(open ? String(n) : "🔒", x + 53, y + 40, open ? 36 : 30, open ? "#fef08a" : "#4b5563");
+        if (open) stars(saved.stars[n] || 0, x + 53, y + 82, 20);
+      }
+      return;
+    }
+    ctx.drawImage(pathCv, 0, 0);
+    drawChain();
+    if (st.mode === "playing") {
+      ctx.strokeStyle = "rgba(254,240,138,.35)"; ctx.setLineDash([4, 10]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(CX + Math.cos(st.aim) * 60, CY + Math.sin(st.aim) * 60); ctx.lineTo(CX + Math.cos(st.aim) * 260, CY + Math.sin(st.aim) * 260); ctx.stroke(); ctx.setLineDash([]);
+    }
+    frog();
+    st.shots.forEach(s => marble(s.x, s.y, s.c, R));
+    st.bolts.forEach(b => { ctx.strokeStyle = `rgba(253,224,71,${b.life * 3})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(b.x1, b.y1); const mx = (b.x1 + b.x2) / 2 + (Math.random() - .5) * 40, my = (b.y1 + b.y2) / 2 + (Math.random() - .5) * 40; ctx.lineTo(mx, my); ctx.lineTo(b.x2, b.y2); ctx.stroke(); });
+    st.parts.forEach(p => { ctx.globalAlpha = Math.max(0, p.life * 2); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1;
+    st.texts.forEach(t => { ctx.globalAlpha = Math.min(1, t.life * 2); text(t.t, t.x, t.y, 20, "#fff"); }); ctx.globalAlpha = 1;
+    if (st.mode === "playing") {
+      text(`Level ${st.level}   Balls left: ${st.total - st.spawned + st.chain.length}`, 12, 20, 16, "#fef08a", "left");
+      const fx = []; if (st.slow > 0) fx.push(`❄ Slow ${st.slow.toFixed(0)}s`); if (st.rev > 0) fx.push("⏪ Reverse");
+      if (fx.length) text(fx.join("  "), 12, 44, 16, "#bae6fd", "left");
+      if (st.combo > 1) text(`Combo x${st.combo}`, W - 12, 20, 18, "#fb923c", "right");
+    } else {
+      ctx.fillStyle = "rgba(5,46,22,.8)"; ctx.fillRect(0, 200, W, 240);
+      if (st.mode === "won") {
+        text("Level cleared!", CX, 250, 48); stars(st.stars, CX, 310, 46); text(`Score ${st.score}`, CX, 365, 24, "#bbf7d0"); text(st.level < LEVELS ? "Click for next level" : "Click for level select", CX, 405, 20, "#fff");
+      } else {
+        text("The skull got you!", CX, 270, 46, "#fca5a5"); text(`Score ${st.score}`, CX, 330, 24, "#bbf7d0"); text("Click to retry", CX, 385, 22, "#fff");
+      }
+    }
+  }
+
+  function pt(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+  canvas.addEventListener("pointermove", e => { const [x, y] = pt(e); aimAt(x, y); });
+  canvas.addEventListener("contextmenu", e => { e.preventDefault(); swap(); });
+  canvas.addEventListener("pointerdown", e => {
+    if (e.button === 2) return;
+    const [x, y] = pt(e);
+    if (st.mode === "title") { st.mode = "levels"; beep(600, .08); status("Pick a level."); }
+    else if (st.mode === "levels") {
+      for (let n = 1; n <= LEVELS; n++) {
+        const bx = 40 + ((n - 1) % 5) * 118, by = 110 + Math.floor((n - 1) / 5) * 120;
+        if (n <= saved.unlocked && x >= bx && x <= bx + 106 && y >= by && y <= by + 106) { startLevel(n); break; }
+      }
+    }
+    else if (st.mode === "won") { if (st.level < LEVELS) startLevel(st.level + 1); else { st.mode = "levels"; status("Pick a level."); } }
+    else if (st.mode === "lost") startLevel(st.level);
+    else { aimAt(x, y); shoot(); }
+  });
+  document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); swap(); } });
+  $("levels").addEventListener("click", () => { st.mode = "levels"; st.chain = []; st.shots = []; status("Pick a level."); });
+  $("swap").addEventListener("click", swap);
+  const soundBtn = $("sound"); const syncSound = () => { soundBtn.textContent = "Sound: " + (sound ? "on" : "off"); };
+  soundBtn.addEventListener("click", () => { sound = !sound; localStorage.setItem("marble-shooter-sound", sound ? "on" : "off"); syncSound(); });
+  syncSound();
+
+  let last = 0;
+  function loop(t) { const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; step(dt); draw(); requestAnimationFrame(loop); }
+  requestAnimationFrame(loop);
+  window.MarbleShooter = { step, st, pos, startLevel, aimAt, shoot, swap, saved, D, W, H, CX, CY, get L() { return L; } };
+})();
+</script><script src="../ads.js"></script></body></html>

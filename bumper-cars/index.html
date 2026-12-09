@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bumper Cars | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde047; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f172a; touch-action: none; }
+    button, select { padding: .5rem .8rem; border: 0; border-radius: .5rem; background: #fde047; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; }
+    select { background: #e0e7ff; }
+    #menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .5rem; align-items: end; text-align: left; }
+    #menu label { display: grid; gap: .2rem; font-size: .85rem; color: #c7d2fe; } #menu .wide { grid-column: 1 / -1; text-align: center; }
+    #touch { display: none; justify-content: center; gap: .5rem; margin: .5rem 0; } #touch button { width: 4.2rem; height: 3.4rem; font-size: 1.4rem; touch-action: none; user-select: none; }
+    @media (pointer: coarse) { #touch { display: flex; } }
+    #status { min-height: 1.4rem; color: #fde047; font-weight: bold; } small { color: #c7d2fe; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🚗 Bumper Cars</h1>
+  <canvas id="game" width="800" height="600" aria-label="Bumper Cars game"></canvas>
+  <div id="touch"><button data-k="left" type="button">◀</button><button data-k="right" type="button">▶</button><button data-k="gas" type="button">⛽</button><button data-k="boost" type="button">💥</button></div>
+  <div id="menu">
+    <label>Players<select id="players"><option value="1">1 player</option><option value="2">2 players</option></select></label>
+    <label>Robot cars<select id="robots"><option>2</option><option selected>3</option><option>4</option></select></label>
+    <label>Robot level<select id="level"><option value="0">Easy</option><option value="1" selected>Normal</option><option value="2">Hard</option></select></label>
+    <label>Arena<select id="arena"><option value="flat">Flat</option><option value="ice">Ice</option><option value="pits">Hazard pits</option></select></label>
+    <label>P1 colour<select id="c1"></select></label>
+    <label>P2 colour<select id="c2"></select></label>
+    <div class="wide"><button id="start" type="button">Start match (best of 5)</button> <button id="sound" type="button">🔊 Sound on</button></div>
+  </div>
+  <p id="status" aria-live="polite">P1: WASD + Shift (or Space) · P2: arrows + Enter · Esc = menu</p>
+  <small>Steer and drift, bump rivals off the shrinking platform. Grab 🔱 spikes, 🏋️ heavy, 🧲 magnet and 🛡️ shield.</small>
+</main><script>
+(() => {
+  const W = 800, H = 600, CX = 400, CY = 300, R0 = 270, RMIN = 75, CAR_R = 18;
+  const canvas = document.getElementById("game"), ctx = canvas.getContext("2d"), $ = id => document.getElementById(id), statusEl = $("status");
+  const COLORS = [["Red", "#ef4444"], ["Blue", "#3b82f6"], ["Green", "#22c55e"], ["Yellow", "#facc15"], ["Purple", "#a855f7"], ["Orange", "#f97316"], ["Pink", "#ec4899"], ["Teal", "#14b8a6"]];
+  COLORS.forEach((c, i) => { for (const id of ["c1", "c2"]) { const o = document.createElement("option"); o.value = i; o.textContent = c[0]; $(id).appendChild(o); } });
+  $("c1").value = 1; $("c2").value = 0;
+  const PITS = [{ x: CX - 120, y: CY - 70, r: 34 }, { x: CX + 120, y: CY - 70, r: 34 }, { x: CX - 120, y: CY + 70, r: 34 }, { x: CX + 120, y: CY + 70, r: 34 }];
+  const ARENAS = { flat: { grip: 3.2, drag: 0.7, bg: "#475569", edge: "#94a3b8" }, ice: { grip: 0.55, drag: 0.12, bg: "#7dd3fc", edge: "#e0f2fe" }, pits: { grip: 3.2, drag: 0.7, bg: "#57534e", edge: "#a8a29e" } };
+  const LEVELS = [{ noise: 0.8, acc: 0.7, edge: 35, boost: 0.15, lead: 0 }, { noise: 0.3, acc: 0.9, edge: 65, boost: 0.5, lead: 0.2 }, { noise: 0.06, acc: 1.05, edge: 85, boost: 1, lead: 0.45 }];
+  const POWERS = { spikes: "🔱", heavy: "🏋️", magnet: "🧲", shield: "🛡️" }, PKEYS = Object.keys(POWERS);
+
+  let sound = true, actx = null;
+  function beep(f, d, type = "square", v = 0.05) {
+    if (!sound) return;
+    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f; g.gain.value = v; g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d); o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + d); } catch (e) { sound = false; }
+  }
+  $("sound").onclick = () => { sound = !sound; $("sound").textContent = sound ? "🔊 Sound on" : "🔇 Sound off"; };
+
+  const keys = new Set(), touch = { left: false, right: false, gas: false, boost: false };
+  const G = { mode: "menu", cars: [], pits: [], items: [], R: R0, t: 0, timer: 0, round: 0, msg: "", opts: { players: 1, robots: 3, level: 1, arena: "flat", c1: 1, c2: 0 }, wins: [], shake: 0, itemTimer: 4, last: null };
+  window.__bc = G;
+  const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  function startMatch(o) {
+    G.opts = Object.assign({ players: 1, robots: 3, level: 1, arena: "flat", c1: 1, c2: 0 }, o);
+    const op = G.opts, cars = [], used = new Set();
+    for (let i = 0; i < op.players; i++) { const c = i ? +op.c2 : +op.c1; used.add(c); cars.push({ human: i + 1, name: "P" + (i + 1), ci: c }); }
+    const free = COLORS.map((_, i) => i).filter(i => !used.has(i));
+    for (let i = 0; i < op.robots; i++) cars.push({ human: 0, name: "Bot " + (i + 1), ci: free[i % free.length], think: 0, noise: 0 });
+    G.cars = cars; G.wins = cars.map(() => 0); G.round = 0; G.pits = op.arena === "pits" ? PITS : [];
+    cars.forEach((c, i) => { c.id = i; c.color = COLORS[c.ci][1]; });
+    newRound();
+  }
+  function newRound() {
+    G.round++; G.R = R0; G.t = 0; G.items = []; G.itemTimer = 4; G.mode = "countdown"; G.timer = 3; G.msg = "";
+    const n = G.cars.length;
+    G.cars.forEach((c, i) => {
+      let a = i / n * Math.PI * 2 + Math.PI / n, d = 170, x, y;
+      x = CX + Math.cos(a) * d; y = CY + Math.sin(a) * d * 0.8;
+      if (G.pits.some(p => Math.hypot(x - p.x, y - p.y) < p.r + 30)) { x = CX + Math.cos(a) * 215; y = CY + Math.sin(a) * 215 * 0.8; }
+      Object.assign(c, { x, y, vx: 0, vy: 0, a: a + Math.PI, alive: true, fall: 0, gone: false, boostCd: 0, boostT: 0, pw: null, pwT: 0, mass: 1, in: { steer: 0, thr: 0, boost: false } });
+    });
+    $("menu").style.display = "none";
+  }
+  function inputsFor(c) {
+    if (!c.human) return robotInput(c);
+    const two = G.opts.players === 2, k = x => keys.has(x);
+    let l, r, u, d, b;
+    if (c.human === 1) { l = k("a") || touch.left; r = k("d") || touch.right; u = k("w") || touch.gas; d = k("s"); b = k("shift") || k(" ") || touch.boost; if (!two) { l = l || k("arrowleft"); r = r || k("arrowright"); u = u || k("arrowup"); d = d || k("arrowdown"); b = b || k("enter"); } }
+    else { l = k("arrowleft"); r = k("arrowright"); u = k("arrowup"); d = k("arrowdown"); b = k("enter"); }
+    return { steer: (r ? 1 : 0) - (l ? 1 : 0), thr: (u ? 1 : 0) - (d ? 0.6 : 0), boost: !!b };
+  }
+  function robotInput(c) {
+    const L = LEVELS[G.opts.level], inp = { steer: 0, thr: 1 * L.acc, boost: false };
+    c.think -= 1 / 60;
+    if (c.think <= 0) { c.think = 0.5; c.noise = rnd(-L.noise, L.noise); }
+    let best = null, bd = 1e9;
+    for (const o of G.cars) { if (o === c || !o.alive || o.fall) continue; const d = Math.hypot(o.x - c.x, o.y - c.y); if (d < bd) { bd = d; best = o; } }
+    let tx = CX, ty = CY;
+    if (best) { tx = best.x + best.vx * L.lead * (bd / 200); ty = best.y + best.vy * L.lead * (bd / 200); }
+    const dc = Math.hypot(c.x - CX, c.y - CY), safe = G.R - L.edge;
+    let des = Math.atan2(ty - c.y, tx - c.x) + c.noise;
+    const ahead = Math.hypot(c.x + c.vx * 0.5 - CX, c.y + c.vy * 0.5 - CY);
+    let edgey = false;
+    if (dc > safe || ahead > G.R - 25) { des = Math.atan2(CY - c.y, CX - c.x); edgey = true; }
+    for (const p of G.pits) { const d = Math.hypot(c.x + c.vx * 0.4 - p.x, c.y + c.vy * 0.4 - p.y); if (d < p.r + 45) { des = Math.atan2(c.y - p.y, c.x - p.x); edgey = true; } }
+    const diff = wrap(des - c.a);
+    inp.steer = Math.max(-1, Math.min(1, diff * 3));
+    if (Math.abs(diff) > 2) inp.thr = 0.4 * L.acc;
+    if (!edgey && best && bd < 110 && Math.abs(diff) < 0.35 && Math.random() < L.boost * 0.08) inp.boost = true;
+    return inp;
+  }
+
+  function update(dt) {
+    dt = Math.min(dt, 0.05);
+    if (G.mode === "menu" || G.mode === "matchEnd") return;
+    const A = ARENAS[G.opts.arena];
+    if (G.mode === "countdown") { const p = Math.ceil(G.timer); G.timer -= dt; if (Math.ceil(G.timer) !== p && G.timer > 0) beep(440, 0.1); if (G.timer <= 0) { G.mode = "play"; beep(880, 0.25); } return; }
+    if (G.mode === "roundEnd") { G.timer -= dt; if (G.timer <= 0) { const m = Math.max(...G.wins); if (m >= 3) { G.mode = "matchEnd"; const w = G.cars[G.wins.indexOf(m)]; G.msg = w.name + " wins the match!"; statusEl.textContent = G.msg + " Press Enter or Esc for menu."; $("menu").style.display = "grid"; beep(660, 0.5, "triangle", 0.08); return; } else { newRound(); return; } } }
+    else {
+      G.t += dt;
+      if (G.t > 5 && G.R > RMIN) G.R = Math.max(RMIN, G.R - 7 * dt);
+      G.itemTimer -= dt;
+      if (G.itemTimer <= 0 && G.items.length < 3) {
+        G.itemTimer = 5;
+        for (let tries = 0; tries < 20; tries++) { const a = rnd(0, 6.283), d = rnd(0, G.R - 45), x = CX + Math.cos(a) * d, y = CY + Math.sin(a) * d; if (G.pits.every(p => Math.hypot(x - p.x, y - p.y) > p.r + 22)) { G.items.push({ x, y, type: PKEYS[Math.floor(Math.random() * 4)] }); break; } }
+      }
+    }
+    const cars = G.cars;
+    for (const c of cars) {
+      if (c.fall) { c.fall += dt; c.x += c.vx * dt * 0.3; c.y += c.vy * dt * 0.3; if (c.fall > 0.9) { c.alive = false; c.fall = 0; c.gone = true; } continue; }
+      if (!c.alive) continue;
+      const inp = G.mode === "play" ? inputsFor(c) : { steer: 0, thr: 0, boost: false };
+      c.in = inp;
+      if (c.pwT > 0) { c.pwT -= dt; if (c.pwT <= 0) c.pw = null; }
+      c.mass = c.pw === "heavy" ? 2.4 : 1;
+      c.boostCd -= dt; c.boostT -= dt;
+      const sp = Math.hypot(c.vx, c.vy);
+      c.a += inp.steer * 3.2 * Math.min(1, 0.25 + sp / 110) * dt / (c.pw === "heavy" ? 1.25 : 1);
+      const nfx = Math.cos(c.a), nfy = Math.sin(c.a);
+      if (inp.boost && c.boostCd <= 0) { c.boostCd = 1.6; c.boostT = 0.3; c.vx += nfx * 380 / Math.sqrt(c.mass); c.vy += nfy * 380 / Math.sqrt(c.mass); beep(200, 0.15, "sawtooth", 0.04); }
+      const acc = (c.pw === "heavy" ? 300 : 380) * inp.thr;
+      c.vx += nfx * acc * dt; c.vy += nfy * acc * dt;
+      // drift: sideways velocity bleeds off slowly, forward velocity by drag
+      const fwd = c.vx * nfx + c.vy * nfy, lat = -c.vx * nfy + c.vy * nfx;
+      const nf = fwd * Math.exp(-A.drag * dt), nl = lat * Math.exp(-A.grip * dt);
+      c.vx = nfx * nf - nfy * nl; c.vy = nfy * nf + nfx * nl;
+      if (c.pw === "magnet") for (const o of cars) { if (o === c || !o.alive || o.fall) continue; const dx = c.x - o.x, dy = c.y - o.y, d = Math.hypot(dx, dy); if (d < 220 && d > 1) { o.vx += dx / d * 260 * dt; o.vy += dy / d * 260 * dt; } }
+      c.x += c.vx * dt; c.y += c.vy * dt;
+    }
+    for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+      const a = cars[i], b = cars[j]; if (!a.alive || !b.alive || a.fall || b.fall) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = CAR_R * 2;
+      if (d >= min || d < 0.001) continue;
+      const nx = dx / d, ny = dy / d, ov = (min - d), tm = a.mass + b.mass;
+      a.x -= nx * ov * b.mass / tm; a.y -= ny * ov * b.mass / tm; b.x += nx * ov * a.mass / tm; b.y += ny * ov * a.mass / tm;
+      const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (vn < 0) {
+        const j0 = -(1 + 0.95) * vn / (1 / a.mass + 1 / b.mass);
+        const pa = (a.boostT > 0 ? 1.7 : 1) * (a.pw === "spikes" ? 1.5 : 1), pb = (b.boostT > 0 ? 1.7 : 1) * (b.pw === "spikes" ? 1.5 : 1);
+        const sa = a.pw === "shield" ? 0.25 : 1, sb = b.pw === "shield" ? 0.25 : 1;
+        const toB = j0 * pa * sb / b.mass, toA = j0 * pb * sa / a.mass;
+        b.vx += nx * toB; b.vy += ny * toB; a.vx -= nx * toA; a.vy -= ny * toA;
+        G.shake = Math.min(8, G.shake + Math.min(8, -vn / 50)); if (-vn > 60) beep(120 + Math.random() * 60, 0.08, "square", 0.06);
+      }
+    }
+    for (const c of cars) {
+      if (!c.alive || c.fall) continue;
+      for (let k = G.items.length - 1; k >= 0; k--) { const it = G.items[k]; if (Math.hypot(it.x - c.x, it.y - c.y) < 28) { c.pw = it.type; c.pwT = 7; G.items.splice(k, 1); beep(780, 0.12, "triangle", 0.06); } }
+      const out = Math.hypot(c.x - CX, c.y - CY) > G.R + 4 || G.pits.some(p => Math.hypot(c.x - p.x, c.y - p.y) < p.r - 4);
+      if (out) { c.fall = 0.001; c.pw = null; beep(300, 0.4, "sine", 0.06); }
+    }
+    if (G.mode === "play") {
+      const alive = cars.filter(c => c.alive && !c.fall);
+      if (alive.length <= 1) {
+        G.mode = "roundEnd"; G.timer = 2.5;
+        if (alive.length === 1) { G.wins[alive[0].id]++; G.msg = alive[0].name + " takes round " + G.round + "!"; } else G.msg = "Draw!";
+        beep(560, 0.3, "triangle", 0.07);
+      }
+    }
+    G.shake *= Math.pow(0.02, dt);
+  }
+  window.step = dt => update(dt);
+  window.startMatch = startMatch;
+
+  function draw() {
+    ctx.save(); ctx.clearRect(0, 0, W, H);
+    const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#1e1b4b"); bg.addColorStop(1, "#0f172a"); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    if (G.mode === "menu") { drawTitle(); ctx.restore(); return; }
+    if (G.shake > 0.3) ctx.translate(rnd(-G.shake, G.shake), rnd(-G.shake, G.shake));
+    const A = ARENAS[G.opts.arena];
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.arc(CX + 6, CY + 12, G.R + 6, 0, 7); ctx.fill();
+    ctx.fillStyle = A.bg; ctx.strokeStyle = A.edge; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(CX, CY, G.R, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.lineWidth = 2; for (let r = 40; r < G.R; r += 40) { ctx.beginPath(); ctx.arc(CX, CY, r, 0, 7); ctx.stroke(); }
+    for (const p of G.pits) { if (Math.hypot(p.x - CX, p.y - CY) - p.r > G.R) continue; ctx.fillStyle = "#020617"; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); ctx.strokeStyle = "#facc15"; ctx.setLineDash([8, 6]); ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]); }
+    ctx.font = "26px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (const it of G.items) { ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.beginPath(); ctx.arc(it.x, it.y, 18, 0, 7); ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(POWERS[it.type], it.x, it.y + 1); }
+    for (const c of G.cars) { if (c.gone && !c.fall) continue; drawCar(c); }
+    ctx.restore();
+    drawHud();
+  }
+  function drawCar(c) {
+    const s = c.fall ? Math.max(0, 1 - c.fall / 0.9) : 1;
+    ctx.save(); ctx.translate(c.x, c.y); ctx.scale(s, s); ctx.rotate(c.a + (c.fall ? c.fall * 6 : 0));
+    if (c.pw === "magnet") { ctx.strokeStyle = "rgba(239,68,68,.5)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 60 + Math.sin(performance.now() / 150) * 6, 0, 7); ctx.stroke(); }
+    const big = c.pw === "heavy" ? 1.25 : 1;
+    ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.fillRect(-18 * big + 3, -12 * big + 4, 36 * big, 24 * big);
+    ctx.fillStyle = c.color; ctx.strokeStyle = c.pw === "heavy" ? "#e5e7eb" : "#111827"; ctx.lineWidth = c.pw === "heavy" ? 4 : 2;
+    ctx.beginPath(); ctx.roundRect(-18 * big, -12 * big, 36 * big, 24 * big, 8); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#bae6fd"; ctx.fillRect(2 * big, -8 * big, 7 * big, 16 * big);
+    ctx.fillStyle = "#fef9c3"; ctx.fillRect(15 * big, -10 * big, 3, 5); ctx.fillRect(15 * big, 5 * big, 3, 5);
+    if (c.pw === "spikes") { ctx.fillStyle = "#d1d5db"; for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(18 * big, k * 5 * big - 3); ctx.lineTo(27 * big, k * 5 * big); ctx.lineTo(18 * big, k * 5 * big + 3); ctx.fill(); } }
+    if (c.boostT > 0) { ctx.fillStyle = "#fb923c"; ctx.beginPath(); ctx.moveTo(-18 * big, -6); ctx.lineTo(-34 * big, 0); ctx.lineTo(-18 * big, 6); ctx.fill(); }
+    ctx.restore();
+    if (c.pw === "shield" && !c.fall) { ctx.strokeStyle = "rgba(125,211,252,.9)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(c.x, c.y, 28 * s, 0, 7); ctx.stroke(); }
+    if (c.alive && !c.fall && c.human) { ctx.fillStyle = "#fff"; ctx.font = "bold 12px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(c.name, c.x, c.y - 28); }
+  }
+  function drawHud() {
+    ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.font = "bold 15px Arial";
+    G.cars.forEach((c, i) => { const y = 24 + i * 24; ctx.fillStyle = c.color; ctx.fillRect(12, y - 8, 16, 16); ctx.fillStyle = c.alive ? "#fff" : "#94a3b8"; ctx.fillText(c.name + "  " + "★".repeat(G.wins[i]) + "☆".repeat(Math.max(0, 3 - G.wins[i])), 36, y); if (c.pw) ctx.fillText(POWERS[c.pw], 150, y); });
+    ctx.textAlign = "right"; ctx.fillStyle = "#fde047"; ctx.fillText("Round " + G.round + " of 5 · first to 3", W - 12, 24);
+    ctx.textAlign = "center";
+    if (G.mode === "countdown") { ctx.font = "bold 90px Arial"; ctx.fillStyle = "#fde047"; ctx.strokeStyle = "#1e1b4b"; ctx.lineWidth = 8; const t = String(Math.ceil(G.timer)); ctx.strokeText(t, W / 2, H / 2); ctx.fillText(t, W / 2, H / 2); }
+    if (G.mode === "roundEnd" || G.mode === "matchEnd") { ctx.font = "bold 42px Arial"; ctx.fillStyle = "#fde047"; ctx.strokeStyle = "#1e1b4b"; ctx.lineWidth = 7; ctx.strokeText(G.msg, W / 2, H / 2); ctx.fillText(G.msg, W / 2, H / 2); }
+    if (G.mode === "play" && G.t < 4) { ctx.font = "16px Arial"; ctx.fillStyle = "#e0e7ff"; ctx.fillText("Bump rivals off! The platform shrinks soon.", W / 2, H - 20); }
+  }
+  function drawTitle() {
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const t = performance.now() / 1000;
+    for (let i = 0; i < 4; i++) { const a = t * 0.7 + i * 1.57; drawCar({ x: CX + Math.cos(a) * 200, y: CY + 20 + Math.sin(a) * 120, a: a + Math.PI / 2 + 0.2, color: COLORS[(i * 2 + 1) % 8][1], pw: i === 1 ? "spikes" : i === 3 ? "shield" : null, boostT: 0, fall: 0, alive: true, human: 0 }); }
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = "bold 72px Arial"; ctx.fillStyle = "#fde047"; ctx.strokeStyle = "#1e1b4b"; ctx.lineWidth = 10; ctx.strokeText("BUMPER CARS", CX, 90); ctx.fillText("BUMPER CARS", CX, 90);
+    ctx.font = "20px Arial"; ctx.fillStyle = "#e0e7ff"; ctx.fillText("Bump everyone off the shrinking platform. Last car standing wins!", CX, 150);
+    ctx.fillText("P1: WASD + Shift/Space · P2: arrows + Enter", CX, H - 50);
+    ctx.fillText("Pick your settings below, then press Start (or Enter)", CX, H - 24);
+  }
+
+  function startFromMenu() {
+    startMatch({ players: +$("players").value, robots: +$("robots").value, level: +$("level").value, arena: $("arena").value, c1: +$("c1").value, c2: +$("c2").value });
+    statusEl.textContent = "Best of 5 — first to 3 round wins. Esc = menu.";
+    if (document.activeElement) document.activeElement.blur();
+  }
+  function toMenu() { G.mode = "menu"; $("menu").style.display = "grid"; statusEl.textContent = "P1: WASD + Shift (or Space) · P2: arrows + Enter · Esc = menu"; }
+  $("start").onclick = startFromMenu;
+  addEventListener("keydown", e => {
+    const k = e.key.toLowerCase();
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k) && !(e.target && e.target.tagName === "SELECT" && G.mode === "menu")) e.preventDefault();
+    keys.add(k);
+    if (k === "escape" && G.mode !== "menu") toMenu();
+    else if (k === "enter" && (G.mode === "menu" || G.mode === "matchEnd") && !(e.target && e.target.tagName === "BUTTON")) startFromMenu();
+  });
+  addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+  addEventListener("blur", () => keys.clear());
+  document.querySelectorAll("#touch button").forEach(b => {
+    const k = b.dataset.k, on = e => { e.preventDefault(); touch[k] = true; }, off = e => { e.preventDefault(); touch[k] = false; };
+    b.addEventListener("pointerdown", on); ["pointerup", "pointercancel", "pointerleave"].forEach(n => b.addEventListener(n, off));
+  });
+
+  function loop(ts) {
+    if (G.last == null) G.last = ts; const dt = (ts - G.last) / 1000; G.last = ts;
+    if (!window.__manual) update(dt);
+    draw(); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  if (location.hash === "#auto") { window.__manual = true; startMatch({ players: 0, robots: 4, level: 2, arena: "pits" }); }
+})();
+</script><script src="../ads.js"></script></body></html>

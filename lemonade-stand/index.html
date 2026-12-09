@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lemonade Stand | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: light; font-family: Arial, sans-serif; background: #fde047; color: #713f12; } * { box-sizing: border-box; }
+    body { display: grid; place-items: start center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #fde047, #fb923c); }
+    main { width: min(100%, 46rem); padding: 1.25rem; border: .2rem solid #facc15; border-radius: 1.25rem; background: rgb(255 251 235 / 95%); text-align: center; } a { color: #b45309; } h1 { margin: .4rem 0; color: #ca8a04; }
+    canvas { display: block; width: 100%; height: auto; margin: .6rem auto; border: .2rem solid #facc15; border-radius: .6rem; background: #bae6fd; touch-action: manipulation; cursor: pointer; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #facc15; color: #713f12; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: not-allowed; } button:not(:disabled):hover { background: #fde047; }
+    #stats { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem 1.2rem; font-weight: bold; } #status { min-height: 1.4rem; color: #c2410c; font-weight: bold; }
+    #squeeze { width: 100%; padding: .9rem; font-size: 1.3rem; background: #84cc16; color: #14532d; margin: .3rem 0; } #squeeze:hover { background: #a3e635 !important; }
+    .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .6rem; text-align: left; } .cols h2 { margin: .3rem 0; font-size: 1.05rem; color: #b45309; text-align: center; }
+    .item { display: block; width: 100%; margin: .3rem 0; text-align: left; background: #fef3c7; border: .15rem solid #facc15; font-weight: normal; } .item b { display: block; } .item small { display: block; color: #92400e; }
+    .tools { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; margin-top: .6rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🍋 Lemonade Stand</h1>
+  <div id="stats"><span>💰 <span id="cash">0</span></span><span>per click: <span id="pc">0</span></span><span>per sec: <span id="ps">0</span></span><span>🌟 Golden lemons: <span id="gold">0</span></span></div>
+  <canvas id="game" width="640" height="280" aria-label="Lemonade stand"></canvas>
+  <p id="status" aria-live="polite"></p>
+  <button id="squeeze" type="button">🍋 Squeeze &amp; sell a cup!</button>
+  <div class="cols"><div><h2>Helpers</h2><div id="helpers"></div></div><div><h2>Upgrades</h2><div id="ups"></div></div><div><h2>Locations</h2><div id="locs"></div></div></div>
+  <div class="tools"><button id="prestige" type="button"></button><button id="sound" type="button">🔊 Sound on</button><button id="save" type="button">💾 Save</button><button id="reset" type="button">🗑️ Wipe save</button></div>
+  <p><small>Click the stand or the button (or press Space). Rush hours and weather change your sales. Your stand also earns while you are away (up to 8 hours).</small></p>
+</main><script>
+(() => {
+  const KEY = "lemonade-stand-save";
+  const HELPERS = [
+    { n: "Lemon Kid", e: "🧒", cost: 15, cps: 0.1 }, { n: "Pitcher Pal", e: "🥤", cost: 100, cps: 1 }, { n: "Squeezer Machine", e: "⚙️", cost: 1100, cps: 8 },
+    { n: "Lemon Farm", e: "🌳", cost: 12000, cps: 47 }, { n: "Juice Factory", e: "🏭", cost: 130000, cps: 260 }, { n: "Lemon Rocket", e: "🚀", cost: 1.4e6, cps: 1400 }
+  ];
+  const UPS = [
+    { n: "Bigger Stand", e: "🏪", base: 50, g: 3.5, d: "+1 cup per click" }, { n: "Ice", e: "🧊", base: 100, g: 4.5, d: "+10% price" },
+    { n: "Signs", e: "🪧", base: 200, g: 4.5, d: "+15% helper output" }, { n: "Better Recipe", e: "📜", base: 500, g: 5.5, d: "+25% everything" }
+  ];
+  const UPMAX = 12;
+  const LOCS = [
+    { n: "Home Street", cost: 0, m: 1, sky: "#bae6fd", gr: "#86efac" }, { n: "Park", cost: 5000, m: 2, sky: "#a5f3fc", gr: "#4ade80" },
+    { n: "Beach", cost: 100000, m: 5, sky: "#7dd3fc", gr: "#fde68a" }, { n: "Stadium", cost: 3e6, m: 15, sky: "#c7d2fe", gr: "#a8a29e" },
+    { n: "Big City", cost: 1e8, m: 50, sky: "#cbd5e1", gr: "#94a3b8" }
+  ];
+  const WEATHER = {
+    sunny: { l: "☀️ Sunny", m: 1.5 }, cloudy: { l: "☁️ Cloudy", m: 1 }, hot: { l: "🔥 Heat wave", m: 2.5 }, rain: { l: "🌧️ Rainy", m: 0.5 }
+  };
+  const SUF = ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"];
+  function fmt(v) {
+    if (!isFinite(v)) return "∞";
+    if (v < 1000) return String(Math.round(v * 10) / 10);
+    const i = Math.min(Math.floor(Math.log10(v) / 3), SUF.length - 1);
+    return (v / Math.pow(1000, i)).toFixed(2) + SUF[i];
+  }
+  const fresh = () => ({ cash: 0, total: 0, run: 0, gold: 0, helpers: HELPERS.map(() => 0), ups: UPS.map(() => 0), loc: 0, unlocked: 0, sound: true, saved: Date.now(), resets: 0 });
+  let S = fresh();
+  let weather = "sunny", weatherLeft = 45, rushLeft = 0, rushIn = 70, last = Date.now(), customers = [], pops = [], t = 0, spawnAcc = 0, bounce = 0, lastOffline = 0, msg = "", msgT = 0;
+
+  const $ = id => document.getElementById(id);
+  const cv = $("game"), cx = cv.getContext("2d");
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY); if (!raw) return;
+      const d = JSON.parse(raw), f = fresh();
+      for (const k in f) if (d[k] !== undefined && typeof d[k] === typeof f[k]) f[k] = d[k];
+      f.helpers = HELPERS.map((_, i) => Math.max(0, +(d.helpers || [])[i] || 0)); f.ups = UPS.map((_, i) => Math.max(0, +(d.ups || [])[i] || 0));
+      f.loc = Math.min(f.loc, LOCS.length - 1); f.unlocked = Math.min(Math.max(f.unlocked, f.loc), LOCS.length - 1);
+      S = f;
+      const away = Math.min((Date.now() - S.saved) / 1000, 8 * 3600);
+      if (away > 30) { const gain = cps() * away * 0.5; if (gain > 0) { earn(gain); lastOffline = gain; say(`Welcome back! You earned ${fmt(gain)} while away.`, 8); } }
+    } catch (e) { S = fresh(); }
+  }
+  function save() { S.saved = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function say(m, s) { msg = m; msgT = s || 4; }
+
+  const hCost = i => Math.ceil(HELPERS[i].cost * Math.pow(1.15, S.helpers[i]));
+  const uCost = i => Math.ceil(UPS[i].base * Math.pow(UPS[i].g, S.ups[i]));
+  function mult() { return (1 + 0.1 * S.gold) * LOCS[S.loc].m * WEATHER[weather].m * (rushLeft > 0 ? 3 : 1) * (1 + 0.25 * S.ups[3]); }
+  const price = () => (1 + 0.1 * S.ups[1]);
+  function perClick() { return (1 + S.ups[0]) * price() * mult(); }
+  function cps() { let b = 0; HELPERS.forEach((h, i) => b += h.cps * S.helpers[i]); return b * (1 + 0.15 * S.ups[2]) * price() * mult(); }
+  const prestigeGain = () => Math.floor(Math.sqrt(S.run / 1e5));
+  function earn(v) { S.cash += v; S.total += v; S.run += v; }
+
+  function beep(f, d, type) {
+    if (!S.sound) return;
+    try {
+      const A = window.AudioContext || window.webkitAudioContext; if (!A) return; beep.c = beep.c || new A();
+      const c = beep.c, o = c.createOscillator(), g = c.createGain(); o.type = type || "sine"; o.frequency.value = f; g.gain.value = 0.05;
+      o.connect(g); g.connect(c.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + d); o.stop(c.currentTime + d);
+    } catch (e) {}
+  }
+  function click() {
+    const v = perClick(); earn(v); bounce = 1; pops.push({ x: 320 + (Math.random() - .5) * 60, y: 120, v, a: 1 });
+    if (pops.length > 30) pops.shift();
+    if (customers.length < 40) customers.push(newCustomer()); beep(520 + Math.random() * 200, 0.08, "triangle");
+  }
+  function buyHelper(i) { const c = hCost(i); if (S.cash < c) return false; S.cash -= c; S.helpers[i]++; beep(660, 0.12, "square"); return true; }
+  function buyUp(i) { const c = uCost(i); if (S.ups[i] >= UPMAX || S.cash < c) return false; S.cash -= c; S.ups[i]++; beep(780, 0.15, "square"); return true; }
+  function goLoc(i) {
+    if (i <= S.unlocked) { S.loc = i; return true; }
+    if (i === S.unlocked + 1 && S.cash >= LOCS[i].cost) { S.cash -= LOCS[i].cost; S.unlocked = i; S.loc = i; say(`Opened a stand at the ${LOCS[i].n}! x${LOCS[i].m} sales`, 5); beep(880, 0.3, "sawtooth"); return true; }
+    return false;
+  }
+  function doPrestige() {
+    const g = prestigeGain(); if (g < 1) return false;
+    const gold = S.gold + g, snd = S.sound, resets = S.resets + 1, total = S.total;
+    S = fresh(); S.gold = gold; S.sound = snd; S.resets = resets; S.total = total;
+    say(`Sold the stand for ${g} golden lemons! +${g * 10}% sales forever.`, 6); beep(990, 0.4, "sawtooth"); save(); return true;
+  }
+
+  function newCustomer() {
+    const dir = Math.random() < .5 ? 1 : -1;
+    return { x: dir > 0 ? -30 : 670, dir, speed: 70 + Math.random() * 50, hue: Math.floor(Math.random() * 360), st: 0, wait: 0.5 + Math.random() * 0.5, hat: Math.random() < .4, cup: false, tx: 320 + (Math.random() - .5) * 90 };
+  }
+  function tick(dt) {
+    dt = Math.min(dt, 3600); t += dt;
+    earn(cps() * dt);
+    weatherLeft -= dt; if (weatherLeft <= 0) {
+      const keys = Object.keys(WEATHER); weather = keys[Math.floor(Math.random() * keys.length)]; weatherLeft = 40 + Math.random() * 30; say(`Weather: ${WEATHER[weather].l} (x${WEATHER[weather].m} sales)`, 4);
+    }
+    if (rushLeft > 0) { rushLeft -= dt; if (rushLeft <= 0) { rushLeft = 0; say("Rush hour is over.", 3); } }
+    else { rushIn -= dt; if (rushIn <= 0) startRush(); }
+    if (msgT > 0) msgT -= dt;
+    bounce = Math.max(0, bounce - dt * 4);
+    const rate = Math.min(6, 0.4 + Math.log10(1 + cps()) * 0.6) * (rushLeft > 0 ? 3 : 1);
+    spawnAcc += dt * rate; while (spawnAcc >= 1 && customers.length < 40) { spawnAcc -= 1; customers.push(newCustomer()); } if (spawnAcc > 5) spawnAcc = 0;
+    for (const c of customers) {
+      if (c.st === 0) { c.x += c.dir * c.speed * dt; if ((c.dir > 0 && c.x >= c.tx) || (c.dir < 0 && c.x <= c.tx)) { c.x = c.tx; c.st = 1; } }
+      else if (c.st === 1) { c.wait -= dt; if (c.wait <= 0) { c.st = 2; c.cup = true; } }
+      else c.x += c.dir * c.speed * 1.2 * dt;
+    }
+    customers = customers.filter(c => c.x > -60 && c.x < 700);
+    for (const p of pops) { p.y -= 40 * dt; p.a -= dt * 1.1; } pops = pops.filter(p => p.a > 0);
+  }
+  function startRush() { rushLeft = 15; rushIn = 60 + Math.random() * 60; say("🎉 RUSH HOUR! Customers everywhere, x3 sales for 15s!", 5); beep(700, 0.25, "sawtooth"); }
+
+  function draw() {
+    const L = LOCS[S.loc], w = 640, h = 280, gy = 200;
+    const dark = weather === "rain" ? 0.25 : weather === "cloudy" ? 0.1 : 0;
+    cx.fillStyle = L.sky; cx.fillRect(0, 0, w, h);
+    if (dark) { cx.fillStyle = `rgba(30,41,59,${dark})`; cx.fillRect(0, 0, w, h); }
+    if (weather === "sunny" || weather === "hot") {
+      cx.fillStyle = weather === "hot" ? "#f97316" : "#fde047"; cx.beginPath(); cx.arc(560, 50, 28 + Math.sin(t * 3) * 2, 0, 7); cx.fill();
+      cx.strokeStyle = cx.fillStyle; cx.lineWidth = 3; for (let i = 0; i < 10; i++) { const a = i * .628 + t * .5; cx.beginPath(); cx.moveTo(560 + Math.cos(a) * 36, 50 + Math.sin(a) * 36); cx.lineTo(560 + Math.cos(a) * 46, 50 + Math.sin(a) * 46); cx.stroke(); }
+    } else { cx.fillStyle = weather === "rain" ? "#94a3b8" : "#fff"; for (let i = 0; i < 3; i++) { const x = ((t * 8 + i * 230) % 760) - 60; cx.beginPath(); cx.arc(x, 50 + i * 20, 22, 0, 7); cx.arc(x + 25, 45 + i * 20, 28, 0, 7); cx.arc(x + 52, 52 + i * 20, 20, 0, 7); cx.fill(); } }
+    if (S.loc === 1) { for (const x of [60, 150, 500]) { cx.fillStyle = "#92400e"; cx.fillRect(x, 130, 12, 70); cx.fillStyle = "#16a34a"; cx.beginPath(); cx.arc(x + 6, 120, 34, 0, 7); cx.fill(); } }
+    else if (S.loc === 2) { cx.fillStyle = "#38bdf8"; cx.fillRect(0, 150, w, 50); cx.strokeStyle = "#fff"; cx.lineWidth = 3; cx.beginPath(); for (let x = 0; x <= w; x += 8) cx.lineTo(x, 152 + Math.sin(x / 20 + t * 2) * 4); cx.stroke(); }
+    else if (S.loc === 3) { cx.fillStyle = "#64748b"; cx.beginPath(); cx.ellipse(320, 200, 330, 100, 0, Math.PI, 0); cx.fill(); cx.fillStyle = "#e2e8f0"; for (let i = 0; i < 24; i++) cx.fillRect(20 + i * 26, 130 + (i % 3) * 8, 14, 10); }
+    else if (S.loc === 4) { for (let i = 0; i < 10; i++) { const bh = 70 + (i * 37 % 60); cx.fillStyle = i % 2 ? "#64748b" : "#475569"; cx.fillRect(i * 66, gy - bh, 56, bh); cx.fillStyle = "#fde68a"; for (let r = 0; r < bh / 18 - 1; r++) { cx.fillRect(i * 66 + 8, gy - bh + 8 + r * 18, 10, 8); cx.fillRect(i * 66 + 34, gy - bh + 8 + r * 18, 10, 8); } } }
+    cx.fillStyle = L.gr; cx.fillRect(0, gy, w, h - gy);
+    cx.fillStyle = "rgba(0,0,0,.08)"; cx.fillRect(0, gy + 40, w, 4);
+    const drawC = c => {
+      const y = gy + 55, bob = Math.sin(t * 10 + c.hue) * 2 * (c.st === 1 ? 0 : 1);
+      cx.fillStyle = `hsl(${c.hue},70%,55%)`; cx.fillRect(c.x - 9, y - 40 + bob, 18, 26);
+      cx.fillStyle = "#fcd34d"; cx.beginPath(); cx.arc(c.x, y - 48 + bob, 10, 0, 7); cx.fill();
+      cx.fillStyle = "#000"; cx.fillRect(c.x - 4 + c.dir * 2, y - 50 + bob, 2, 3); cx.fillRect(c.x + 2 + c.dir * 2, y - 50 + bob, 2, 3);
+      if (c.hat) { cx.fillStyle = "#dc2626"; cx.fillRect(c.x - 12, y - 58 + bob, 24, 4); cx.fillRect(c.x - 7, y - 66 + bob, 14, 9); }
+      cx.fillStyle = "#334155"; const s = Math.sin(t * 12 + c.hue) * (c.st === 1 ? 0 : 5); cx.fillRect(c.x - 7 + s, y - 14, 5, 14); cx.fillRect(c.x + 2 - s, y - 14, 5, 14);
+      if (c.cup) { cx.fillStyle = "#fde047"; cx.fillRect(c.x + c.dir * 12 - 4, y - 36 + bob, 8, 11); }
+      if (c.st === 1) { cx.fillStyle = "#fff"; cx.fillRect(c.x - 14, y - 82, 28, 16); cx.fillStyle = "#000"; cx.font = "12px Arial"; cx.textAlign = "center"; cx.fillText("🍋?", c.x, y - 70); }
+    };
+    customers.forEach(drawC);
+    const sc = 1 + bounce * 0.04 + S.ups[0] * 0.02;
+    cx.save(); cx.translate(320, gy + 30); cx.scale(sc, sc);
+    cx.fillStyle = "#b45309"; cx.fillRect(-80, -50, 160, 80);
+    cx.fillStyle = "#fde68a"; cx.fillRect(-80, -50, 160, 12);
+    for (let i = 0; i < 8; i++) { cx.fillStyle = i % 2 ? "#fff" : "#facc15"; cx.beginPath(); cx.moveTo(-90 + i * 23, -110); cx.lineTo(-67 + i * 23, -110); cx.lineTo(-63 + i * 23, -66); cx.lineTo(-86 + i * 23, -66); cx.fill(); }
+    cx.fillStyle = "#78350f"; cx.fillRect(-88, -112, 4, 112); cx.fillRect(84, -112, 4, 112);
+    cx.fillStyle = "#fff"; cx.fillRect(-45, -36, 90, 30); cx.fillStyle = "#b45309"; cx.font = "bold 16px Arial"; cx.textAlign = "center"; cx.fillText("LEMONADE", 0, -16);
+    cx.font = "18px Arial"; cx.fillText("🍋", 70, -55 - bounce * 6);
+    if (S.ups[1]) cx.fillText("🧊", 100, 20);
+    cx.restore();
+    cx.font = "28px Arial"; cx.textAlign = "center";
+    if (S.ups[2]) { cx.fillText("🪧", 190, gy + 40); if (S.ups[2] > 3) cx.fillText("🪧", 450, gy + 40); }
+    cx.font = "26px Arial"; let hx = 40;
+    HELPERS.forEach((hp, i) => { if (S.helpers[i]) { cx.fillText(hp.e, hx, gy + 75 + Math.sin(t * 4 + i) * 4); hx += 34; } });
+    cx.font = "bold 18px Arial";
+    for (const p of pops) { cx.globalAlpha = Math.max(0, p.a); cx.fillStyle = "#15803d"; cx.fillText("+" + fmt(p.v), p.x, p.y); } cx.globalAlpha = 1;
+    cx.textAlign = "left"; cx.font = "bold 14px Arial"; cx.fillStyle = "#1e293b";
+    cx.fillText(`${L.n}  ·  ${WEATHER[weather].l}${rushLeft > 0 ? "  ·  🎉 RUSH " + Math.ceil(rushLeft) + "s" : ""}`, 10, 22);
+    if (weather === "rain") { cx.strokeStyle = "rgba(37,99,235,.7)"; cx.lineWidth = 1.5; for (let i = 0; i < 60; i++) { const x = (i * 53 + t * 120) % w, y = (i * 97 + t * 400) % h; cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x - 3, y + 10); cx.stroke(); } }
+    if (rushLeft > 0) { cx.fillStyle = `rgba(250,204,21,${0.1 + 0.08 * Math.sin(t * 8)})`; cx.fillRect(0, 0, w, h); }
+  }
+
+  const hEls = HELPERS.map(() => null), uEls = UPS.map(() => null), lEls = LOCS.map(() => null);
+  function mk(parent, arr, fn) { arr.forEach((_, i) => { const b = document.createElement("button"); b.type = "button"; b.className = "item"; b.addEventListener("click", () => { fn(i); ui(); }); parent.appendChild(b); arr[i] = b; }); }
+  function setBtn(b, a, bb, c, dis) { const h = `<b>${a}</b><small>${bb}</small><small>${c}</small>`; if (b._h !== h) { b.innerHTML = h; b._h = h; } b.disabled = dis; }
+  function ui() {
+    $("cash").textContent = fmt(S.cash); $("pc").textContent = fmt(perClick()); $("ps").textContent = fmt(cps()); $("gold").textContent = S.gold;
+    HELPERS.forEach((h, i) => setBtn(hEls[i], `${h.e} ${h.n} (${S.helpers[i]})`, `+${fmt(h.cps)} base cups/sec`, `Cost: ${fmt(hCost(i))}`, S.cash < hCost(i)));
+    UPS.forEach((u, i) => setBtn(uEls[i], `${u.e} ${u.n} (${S.ups[i]}/${UPMAX})`, u.d, S.ups[i] >= UPMAX ? "MAX" : `Cost: ${fmt(uCost(i))}`, S.ups[i] >= UPMAX || S.cash < uCost(i)));
+    LOCS.forEach((l, i) => {
+      const open = i <= S.unlocked;
+      setBtn(lEls[i], `${i === S.loc ? "📍 " : ""}${l.n}`, `x${l.m} sales`, open ? (i === S.loc ? "You are here" : "Click to travel") : `Unlock: ${fmt(l.cost)}`, i === S.loc || (!open && (i !== S.unlocked + 1 || S.cash < l.cost)));
+    });
+    const g = prestigeGain(); $("prestige").disabled = g < 1; $("prestige").textContent = g < 1 ? "🌟 Sell stand (earn 100K this run)" : `🌟 Sell stand for ${g} golden lemons`;
+    $("sound").textContent = S.sound ? "🔊 Sound on" : "🔇 Sound off";
+    $("status").textContent = msgT > 0 ? msg : `${WEATHER[weather].l} · x${mult().toFixed(2)} sales${rushLeft > 0 ? " · 🎉 RUSH!" : ""}`;
+  }
+  mk($("helpers"), hEls, buyHelper); mk($("ups"), uEls, buyUp); mk($("locs"), lEls, goLoc);
+  $("squeeze").addEventListener("click", () => { click(); ui(); });
+  cv.addEventListener("pointerdown", () => { click(); ui(); });
+  document.addEventListener("keydown", e => { if (e.code === "Space" && e.target === document.body) { e.preventDefault(); click(); ui(); } });
+  $("prestige").addEventListener("click", () => { if (confirm("Sell your stand and start over for golden lemons?")) { doPrestige(); ui(); } });
+  $("sound").addEventListener("click", () => { S.sound = !S.sound; save(); ui(); });
+  $("save").addEventListener("click", () => { save(); say("Game saved.", 2); ui(); });
+  $("reset").addEventListener("click", () => { if (confirm("Wipe ALL progress?")) { window.removeEventListener("beforeunload", save); localStorage.removeItem(KEY); S = fresh(); say("Save wiped.", 3); ui(); } });
+
+  load();
+  setInterval(() => { const n = Date.now(); tick((n - last) / 1000); last = n; ui(); }, 100);
+  setInterval(save, 10000);
+  window.addEventListener("beforeunload", save); document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+  (function frame() { draw(); requestAnimationFrame(frame); })();
+  ui();
+  window.__lemon = { get state() { return S; }, tick, click, buyHelper, buyUp, goLoc, doPrestige, save, load, cps, perClick, fmt, startRush, setWeather: w => { weather = w; }, get lastOffline() { return lastOffline; }, KEY, ui };
+})();
+</script><script src="../ads.js"></script></body></html>

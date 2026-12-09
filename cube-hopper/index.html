@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cube Hopper | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #14532d; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #14532d, #166534); }
+    main { width: min(100%, 37rem); padding: 1.5rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(20 83 45 / 90%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .6rem 0; color: #fef08a; }
+    canvas { display: block; width: min(100%, 30rem); height: auto; margin: 1rem auto; border: .2rem solid #86efac; border-radius: .6rem; background: #052e16; touch-action: none; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; }
+    .controls { display: grid; grid-template-columns: repeat(2, 1fr); gap: .35rem; width: 9rem; margin: .75rem auto; } .controls button { font-size: 1.3rem; }
+    .row { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; } #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; } p { margin: .4rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🧊 Cube Hopper</h1><p>Hop on every cube to change it to the target colour. Dodge the balls and the snake!</p>
+  <p>Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong> · Level: <strong id="level">1</strong> · Lives: <strong id="lives">3</strong></p>
+  <canvas id="game" width="480" height="460" aria-label="Cube Hopper game"></canvas>
+  <div class="row"><button id="start" type="button">Start game</button><button id="sound" type="button">🔊 Sound on</button></div>
+  <div class="controls"><button data-move="ul" type="button" aria-label="Up left">↖</button><button data-move="ur" type="button" aria-label="Up right">↗</button><button data-move="dl" type="button" aria-label="Down left">↙</button><button data-move="dr" type="button" aria-label="Down right">↘</button></div>
+  <p id="status" aria-live="polite">Q/E/A/D or arrow keys hop diagonally. Swipe on touch.</p>
+  <p>Ride a flying disc to escape. Hopping off the edge is a pit!</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
+  const $ = id => document.getElementById(id);
+  const saved = GameProfiles.getGame("cube-hopper", { bestScore: 0, sound: true });
+  const ROWS = 7, CW = 56, ROWH = 42, OX = 240, OY = 92, MAXLEVEL = 12;
+  const MOVES = { ul: [-1, -1], ur: [-1, 0], dl: [1, 0], dr: [1, 1] };
+  const PALETTES = [
+    ["#1d4ed8", "#facc15", "#ef4444"], ["#7c3aed", "#34d399", "#fde047"], ["#0f766e", "#fb923c", "#f472b6"], ["#b91c1c", "#38bdf8", "#fef08a"],
+    ["#4338ca", "#f9a8d4", "#4ade80"], ["#854d0e", "#a3e635", "#22d3ee"], ["#be185d", "#fde047", "#2563eb"], ["#166534", "#e879f9", "#fb923c"],
+    ["#1e3a8a", "#f87171", "#bef264"], ["#6d28d9", "#fbbf24", "#2dd4bf"], ["#9f1239", "#67e8f9", "#fef9c3"], ["#0c4a6e", "#fda4af", "#a3e635"]
+  ];
+  const RULES = ["Hop once to colour a cube", "Hop twice on each cube", "Hops toggle: hop again and it flips back", "Two hops, and finished cubes slip back"];
+  let mode = "title", level = 1, score = 0, lives = 3, cfg, cubes, discs, p, enemies = [], popups = [], banner = null;
+  let timer = 0, spawnT = 0, freeze = 0, grace = 0, time = 0, clearBonus = 0, nextLife = 10000;
+  let soundOn = saved.sound !== false, audio = null;
+
+  function pos(r, c) { return { x: OX + (c - r / 2) * CW, y: OY + r * ROWH }; }
+  function valid(r, c) { return r >= 0 && r < ROWS && c >= 0 && c <= r; }
+  function levelCfg(n) {
+    const g = Math.floor((n - 1) / 3);
+    return { steps: g === 1 || g === 3 ? 2 : 1, toggle: g === 2, revert: g === 3, pal: PALETTES[n - 1], rule: RULES[g] };
+  }
+
+  function tone(freq, dur, type = "square", vol = 0.05, slide = 0) {
+    if (!soundOn) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur);
+    } catch (e) { /* audio unavailable */ }
+  }
+  const sfx = {
+    hop: () => tone(440, 0.08, "square", 0.04, 180), land: () => tone(660, 0.07, "triangle", 0.05), fall: () => tone(500, 0.7, "sawtooth", 0.05, -450),
+    hit: () => tone(200, 0.5, "sawtooth", 0.07, -150), good: () => { tone(700, 0.1, "triangle"); setTimeout(() => tone(1000, 0.15, "triangle"), 90); },
+    disc: () => tone(300, 1.1, "sine", 0.06, 700), clear: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, "triangle", 0.06), i * 120))
+  };
+
+  function addScore(n) {
+    score += n;
+    if (score >= nextLife) { nextLife += 10000; lives++; popup("EXTRA LIFE!", OX, 60); sfx.good(); }
+    if (score > saved.bestScore) { saved.bestScore = score; GameProfiles.saveGame("cube-hopper", saved); }
+    hud();
+  }
+  function popup(text, x, y) { popups.push({ text, x, y, t: 0 }); }
+  function hud() {
+    $("score").textContent = score; $("best").textContent = saved.bestScore; $("level").textContent = level; $("lives").textContent = lives;
+    $("sound").textContent = soundOn ? "🔊 Sound on" : "🔇 Sound off";
+  }
+
+  function newGame() { score = 0; lives = 3; level = 1; nextLife = 10000; beginLevel(); }
+  function beginLevel() {
+    cfg = levelCfg(level);
+    cubes = []; for (let r = 0; r < ROWS; r++) cubes.push(new Array(r + 1).fill(0));
+    const a = 2 + (level % 3), b = 2 + ((level + 1) % 3);
+    discs = [{ r: a, c: -1, used: false }, { r: b, c: b + 1, used: false }];
+    enemies = []; popups = []; freeze = 0; spawnT = 2.5; mode = "play";
+    resetPlayer(); banner = { text: "Level " + level, sub: cfg.rule, t: 2 };
+    $("status").textContent = cfg.rule + "."; hud();
+  }
+  function resetPlayer() { p = { r: 0, c: 0, hop: null, ride: null, queue: null, fall: false, fallT: 0 }; grace = 1.5; }
+
+  function startHop(a, dr, dc, dur) {
+    const f = pos(a.r, a.c), t = pos(a.r + dr, a.c + dc);
+    a.hop = { fx: f.x, fy: f.y, tx: t.x, ty: t.y, t: 0, dur, r1: a.r + dr, c1: a.c + dc };
+  }
+  function move(name) {
+    if (mode !== "play" || !MOVES[name] || p.fall || p.ride) return;
+    if (p.hop) { p.queue = name; return; }
+    startHop(p, MOVES[name][0], MOVES[name][1], 0.2); sfx.hop();
+  }
+  function land() {
+    const r = p.r, c = p.c, s = cubes[r][c], N = cfg.steps; let n;
+    if (cfg.toggle) n = 1 - s; else if (cfg.revert && s === N) n = N - 1; else n = Math.min(N, s + 1);
+    cubes[r][c] = n; sfx.land();
+    if (n > s) addScore(25);
+    if (cubes.every(row => row.every(v => v === N))) {
+      mode = "clear"; timer = 2.2; enemies.forEach(e => { e.dead = true; });
+      const left = discs.filter(d => !d.used).length;
+      clearBonus = 1000 + level * 250 + left * 100; addScore(clearBonus); sfx.clear();
+      banner = { text: "Level clear!", sub: "Bonus " + clearBonus, t: 2.2 };
+    }
+  }
+
+  function updatePlayer(dt) {
+    if (p.fall) { p.fallT += dt; if (mode === "play" && p.fallT > 0.8) die(); return; }
+    if (p.ride) {
+      const rd = p.ride; rd.t += dt / 1.2;
+      if (rd.t >= 1) {
+        p.ride = null; p.r = 0; p.c = 0; grace = 1;
+        enemies.forEach(e => { if (e.kind === "snake" || e.kind === "egg") { e.dead = true; const q = xy(e); popup("+500", q.x, q.y); addScore(500); sfx.good(); } });
+      }
+      return;
+    }
+    if (p.hop) {
+      p.hop.t += dt / p.hop.dur;
+      if (p.hop.t >= 1) {
+        p.r = p.hop.r1; p.c = p.hop.c1; p.hop = null;
+        const d = discs.find(d => !d.used && d.r === p.r && d.c === p.c);
+        if (d) { d.used = true; const f = pos(p.r, p.c), t = pos(0, 0); p.ride = { fx: f.x, fy: f.y, tx: t.x, ty: t.y, t: 0, disc: d }; p.queue = null; sfx.disc(); }
+        else if (valid(p.r, p.c)) land();
+        else { p.fall = true; p.fallT = 0; p.queue = null; sfx.fall(); }
+      }
+    }
+    if (!p.hop && !p.ride && !p.fall && p.queue && mode === "play") { const q = p.queue; p.queue = null; move(q); }
+  }
+
+  function xy(a) {
+    if (a.ride) { const r = a.ride, k = Math.min(1, r.t), t = k * k * (3 - 2 * k); return { x: r.fx + (r.tx - r.fx) * t, y: r.fy + (r.ty - r.fy) * t - Math.sin(Math.PI * k) * 40 }; }
+    if (a.hop) { const h = a.hop, k = Math.min(1, h.t); return { x: h.fx + (h.tx - h.fx) * k, y: h.fy + (h.ty - h.fy) * k - Math.sin(Math.PI * k) * 16 }; }
+    const q = pos(a.r, a.c); if (a.fall) q.y += a.fallT * a.fallT * 500; return q;
+  }
+
+  function spawn() {
+    const snakeAlive = enemies.some(e => e.kind === "snake" || e.kind === "egg"), reds = enemies.filter(e => e.kind === "red").length;
+    let kind = "red";
+    if (level >= 2 && !snakeAlive && Math.random() < 0.4) kind = "egg";
+    else if (level >= 3 && Math.random() < 0.25 && !enemies.some(e => e.kind === "green")) kind = "green";
+    else if (reds >= 3) return;
+    const e = { kind, r: 0, c: 0, hop: null, timer: 0.5, fall: false, fallT: 0 };
+    startHop(e, 1, Math.random() < 0.5 ? 0 : 1, 0.35); enemies.push(e);
+  }
+  function interval(e) { return e.kind === "snake" ? Math.max(0.3, 0.52 - level * 0.018) : Math.max(0.42, 0.75 - level * 0.02); }
+  function updateEnemies(dt) {
+    if (freeze > 0) freeze -= dt;
+    for (const e of enemies) {
+      if (e.fall) { e.fallT += dt; if (e.fallT > 1) e.dead = true; continue; }
+      if (e.hop) {
+        e.hop.t += dt / e.hop.dur;
+        if (e.hop.t >= 1) {
+          e.r = e.hop.r1; e.c = e.hop.c1; e.hop = null; e.timer = interval(e);
+          if (!valid(e.r, e.c)) { e.fall = true; e.fallT = 0; } else if (e.kind === "egg" && e.r === ROWS - 1) e.kind = "snake";
+        }
+        continue;
+      }
+      if (freeze > 0) continue;
+      e.timer -= dt; if (e.timer > 0) continue;
+      let m;
+      if (e.kind === "snake") {
+        const tr = p.hop ? p.hop.r1 : p.r, tc = p.hop ? p.hop.c1 : p.c, tp = pos(tr, tc), chase = !p.ride && !p.fall && valid(tr, tc);
+        const opts = Object.values(MOVES).filter(d => valid(e.r + d[0], e.c + d[1]));
+        if (chase) { let best = 1e9; for (const d of opts) { const q = pos(e.r + d[0], e.c + d[1]), dist = Math.hypot(q.x - tp.x, q.y - tp.y); if (dist < best) { best = dist; m = d; } } }
+        else m = opts[Math.floor(Math.random() * opts.length)];
+      } else m = Math.random() < 0.5 ? MOVES.dl : MOVES.dr;
+      startHop(e, m[0], m[1], 0.3);
+    }
+    enemies = enemies.filter(e => !e.dead);
+  }
+  function collide() {
+    if (grace > 0 || p.fall || p.ride) return;
+    const a = xy(p);
+    for (const e of enemies) {
+      if (e.fall || e.dead) continue;
+      const b = xy(e);
+      if (Math.hypot(a.x - b.x, (a.y - b.y) * 1.4) < 22) {
+        if (e.kind === "green") { e.dead = true; freeze = 4; popup("+100", b.x, b.y); addScore(100); sfx.good(); }
+        else if (freeze <= 0) { die(); return; }
+      }
+    }
+  }
+  function die() {
+    if (mode !== "play") return;
+    lives--; mode = "dead"; timer = 1.5; hud(); if (!p.fall) sfx.hit();
+    $("status").textContent = lives > 0 ? "Ouch! Try again." : "Game over.";
+  }
+
+  function step(dt) {
+    time += dt;
+    popups.forEach(q => { q.t += dt; q.y -= 30 * dt; }); popups = popups.filter(q => q.t < 1.2);
+    if (banner) { banner.t -= dt; if (banner.t <= 0) banner = null; }
+    if (mode === "dead") {
+      if (p.fall) p.fallT += dt;
+      timer -= dt;
+      if (timer <= 0) {
+        if (lives <= 0) { mode = "over"; $("status").textContent = "Game over! Score: " + score + ". Press Enter to play again."; }
+        else { mode = "play"; enemies = []; freeze = 0; spawnT = 2; resetPlayer(); }
+      }
+      return;
+    }
+    if (mode === "clear") { timer -= dt; if (timer <= 0) { if (level >= MAXLEVEL) { mode = "win"; $("status").textContent = "You hopped all 12 levels! Press Enter to play again."; } else { level++; beginLevel(); } } return; }
+    if (mode !== "play") return;
+    if (grace > 0) grace -= dt;
+    updatePlayer(dt);
+    if (mode !== "play") return;
+    updateEnemies(dt);
+    spawnT -= dt; if (spawnT <= 0) { spawn(); spawnT = Math.max(1.6, 3.4 - level * 0.12); }
+    collide();
+  }
+
+  function shade(hex, f) {
+    const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255, k = v => Math.max(0, Math.min(255, Math.round(v * f)));
+    return `rgb(${k(r)},${k(g)},${k(b)})`;
+  }
+  function poly(pts, fill) { ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 1; ctx.stroke(); }
+  function drawCube(x, y, top) {
+    poly([[x - 28, y], [x, y + 14], [x, y + 42], [x - 28, y + 28]], shade(top, 0.55));
+    poly([[x + 28, y], [x, y + 14], [x, y + 42], [x + 28, y + 28]], shade(top, 0.35));
+    poly([[x, y - 14], [x + 28, y], [x, y + 14], [x - 28, y]], top);
+  }
+  function shadow(x, y) { ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.beginPath(); ctx.ellipse(x, y + 2, 12, 5, 0, 0, 7); ctx.fill(); }
+  function drawEyes(x, y, dx) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x - 5, y - 3, 4, 0, 7); ctx.arc(x + 5, y - 3, 4, 0, 7); ctx.fill(); ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(x - 5 + dx, y - 3, 1.8, 0, 7); ctx.arc(x + 5 + dx, y - 3, 1.8, 0, 7); ctx.fill(); }
+  function drawActor(kind, a) {
+    const q = xy(a), x = q.x, y = q.y - 11;
+    if (!a.fall && !a.ride) shadow(a.hop ? a.hop.fx + (a.hop.tx - a.hop.fx) * Math.min(1, a.hop.t) : q.x, a.hop ? a.hop.fy + (a.hop.ty - a.hop.fy) * Math.min(1, a.hop.t) : q.y);
+    if (kind === "player") {
+      if (grace > 0 && Math.floor(time * 12) % 2 === 0) ctx.globalAlpha = 0.45;
+      ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.fill(); ctx.strokeStyle = "#a16207"; ctx.lineWidth = 2; ctx.stroke();
+      drawEyes(x, y, 1); ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.ellipse(x + 2, y + 5, 8, 4, 0, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1; return;
+    }
+    const frozen = freeze > 0 && kind !== "green";
+    if (kind === "snake") {
+      ctx.strokeStyle = frozen ? "#94a3b8" : "#a855f7"; ctx.lineWidth = 9; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(x, y + 8); ctx.quadraticCurveTo(x + 10 * Math.sin(time * 8), y + 2, x, y - 8); ctx.stroke();
+      ctx.fillStyle = frozen ? "#cbd5e1" : "#c084fc"; ctx.beginPath(); ctx.arc(x, y - 12, 9, 0, 7); ctx.fill(); drawEyes(x, y - 12, 0);
+      ctx.fillStyle = "#ef4444"; ctx.fillRect(x - 1, y - 5, 2, 5); return;
+    }
+    ctx.fillStyle = frozen ? "#94a3b8" : kind === "green" ? "#22c55e" : kind === "egg" ? "#a855f7" : "#ef4444";
+    ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.beginPath(); ctx.arc(x - 4, y - 4, 3, 0, 7); ctx.fill();
+  }
+  function drawDisc(d, q) {
+    const x = q.x, y = q.y + 6, hue = (time * 120) % 360;
+    ctx.fillStyle = `hsl(${hue},90%,60%)`; ctx.beginPath(); ctx.ellipse(x, y, 17, 8, 0, 0, 7); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = `hsl(${hue + 120},90%,70%)`; ctx.beginPath(); ctx.ellipse(x, y, 9, 4, 0, 0, 7); ctx.fill();
+  }
+  function text(s, x, y, size, color) { ctx.font = `bold ${size}px Arial`; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = "#052e16"; ctx.strokeText(s, x, y); ctx.fillStyle = color; ctx.fillText(s, x, y); }
+
+  function draw() {
+    ctx.fillStyle = "#052e16"; ctx.fillRect(0, 0, W, H);
+    const pal = (cfg || levelCfg(1)).pal, N = cfg ? cfg.steps : 1;
+    const colours = N === 1 ? [pal[0], pal[2]] : pal;
+    for (const d of discs || []) if (!d.used) drawDisc(d, pos(d.r, d.c));
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c <= r; c++) {
+      const q = pos(r, c), s = cubes ? cubes[r][c] : 0, flash = mode === "clear" && Math.floor(time * 10) % 2 === 0;
+      drawCube(q.x, q.y, flash ? colours[(s + 1) % colours.length] : colours[s]);
+    }
+    if (mode !== "title") {
+      if (p.ride) drawDisc(p.ride.disc, xy(p));
+      const list = enemies.map(e => ({ y: xy(e).y, e })); list.push({ y: xy(p).y, p: true });
+      list.sort((a, b) => a.y - b.y);
+      for (const it of list) { if (it.p) drawActor("player", p); else drawActor(it.e.kind, it.e); }
+    }
+    ctx.textAlign = "left"; ctx.font = "bold 13px Arial"; ctx.fillStyle = "#bbf7d0"; ctx.fillText("Target", 10, 20);
+    colours.forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect(10 + i * 24, 28, 20, 14); ctx.strokeStyle = "#fff"; ctx.lineWidth = i === colours.length - 1 ? 2 : 1; ctx.strokeRect(10 + i * 24, 28, 20, 14); });
+    if (cfg && cfg.toggle) { ctx.fillStyle = "#fef08a"; ctx.fillText("flips", 10 + colours.length * 24 + 4, 40); }
+    if (freeze > 0) { ctx.textAlign = "right"; ctx.fillStyle = "#86efac"; ctx.fillText("Frozen " + freeze.toFixed(1), W - 10, 20); }
+    popups.forEach(q => text(q.text, q.x, q.y, 18, "#fef08a"));
+    if (banner && mode !== "title") { text(banner.text, W / 2, 70, 34, "#fef08a"); text(banner.sub, W / 2, 98, 16, "#f0fdf4"); }
+    if (mode === "title") {
+      ctx.fillStyle = "rgba(5,46,22,.72)"; ctx.fillRect(0, 150, W, 200);
+      text("CUBE HOPPER", W / 2, 215, 44, "#fef08a");
+      text("Colour every cube. Dodge balls and the snake.", W / 2, 250, 16, "#f0fdf4");
+      text("Press Enter, Space or tap to start", W / 2, 295, 20, "#bbf7d0");
+      text("Q/E/A/D or arrows hop diagonally", W / 2, 325, 14, "#f0fdf4");
+    }
+    if (mode === "over" || mode === "win") {
+      ctx.fillStyle = "rgba(5,46,22,.75)"; ctx.fillRect(0, 150, W, 170);
+      text(mode === "win" ? "ALL 12 LEVELS CLEARED!" : "GAME OVER", W / 2, 205, 34, "#fef08a");
+      text("Score " + score + " · Best " + saved.bestScore, W / 2, 245, 20, "#f0fdf4");
+      text("Press Enter or tap to play again", W / 2, 290, 18, "#bbf7d0");
+    }
+  }
+
+  function begin() { if (mode === "title" || mode === "over" || mode === "win") newGame(); }
+  function setSound() { soundOn = !soundOn; saved.sound = soundOn; GameProfiles.saveGame("cube-hopper", saved); hud(); if (soundOn) tone(600, 0.1); }
+  const KEYS = { q: "ul", e: "ur", a: "dl", d: "dr", w: "ur", s: "dl", ArrowUp: "ur", ArrowDown: "dl", ArrowLeft: "ul", ArrowRight: "dr" };
+  document.addEventListener("keydown", ev => {
+    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    if (k === "Enter" || k === " ") { if (mode !== "play") { ev.preventDefault(); begin(); } return; }
+    if (k === "m") { setSound(); return; }
+    if (KEYS[k]) { ev.preventDefault(); if (mode === "title") begin(); else move(KEYS[k]); }
+  });
+  document.querySelectorAll("[data-move]").forEach(b => b.addEventListener("click", () => { if (mode === "play") move(b.dataset.move); else begin(); }));
+  $("start").addEventListener("click", newGame);
+  $("sound").addEventListener("click", setSound);
+  let swipe = null;
+  canvas.addEventListener("pointerdown", ev => { swipe = { x: ev.clientX, y: ev.clientY }; if (mode !== "play") begin(); });
+  canvas.addEventListener("pointermove", ev => {
+    if (!swipe || mode !== "play") return;
+    const dx = ev.clientX - swipe.x, dy = ev.clientY - swipe.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    move((dy < 0 ? "u" : "d") + (dx < 0 ? "l" : "r")); swipe = { x: ev.clientX, y: ev.clientY };
+  });
+  ["pointerup", "pointercancel"].forEach(n => canvas.addEventListener(n, () => { swipe = null; }));
+
+  let last = 0;
+  function frame(ts) { const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts; step(dt); draw(); requestAnimationFrame(frame); }
+  window.CubeHopper = {
+    step, draw, move, start: newGame, setLevel(n) { level = n; beginLevel(); },
+    state() {
+      return {
+        mode, level, score, lives, steps: cfg && cfg.steps, toggle: cfg && cfg.toggle, revert: cfg && cfg.revert, grace, cubes, discs, p: { r: p && p.r, c: p && p.c, busy: !!(p && (p.hop || p.ride || p.fall)) },
+        enemies: enemies.map(e => ({ kind: e.kind, r: e.hop ? e.hop.r1 : e.r, c: e.hop ? e.hop.c1 : e.c, fall: e.fall }))
+      };
+    }
+  };
+  hud(); draw(); requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>
+

@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dig Deep | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #3b2412; color: #fff7ed; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #2a1709, #5b3716); }
+    main { width: min(100%, 42rem); padding: 1.25rem; border: .2rem solid #fdba74; border-radius: 1.25rem; background: rgb(60 36 18 / 92%); text-align: center; } a { color: #fed7aa; } h1 { margin: .4rem 0; color: #fde047; }
+    p { margin: .4rem 0; }
+    .wrap { position: relative; width: 100%; margin: .75rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #fdba74; border-radius: .6rem; background: #1c1008; image-rendering: pixelated; touch-action: none; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde047; color: #3b2412; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: not-allowed; }
+    .overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: .6rem; padding: 1rem; border-radius: .6rem; background: rgb(20 10 4 / 88%); }
+    .overlay[hidden], button[hidden] { display: none; } .overlay h2 { margin: 0; color: #fde047; font-size: 2rem; } .overlay .row { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; }
+    #shop { align-content: start; overflow: auto; text-align: left; } #shop .item { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .3rem .5rem; border-radius: .5rem; background: rgb(255 255 255 / 8%); font-size: .9rem; }
+    #shop .head { display: flex; justify-content: space-between; font-weight: bold; color: #fde047; }
+    .pad { display: grid; grid-template-columns: repeat(3, 3.2rem); gap: .3rem; justify-content: center; margin: .5rem auto; user-select: none; touch-action: none; } .pad button { height: 3.2rem; padding: 0; font-size: 1.3rem; } .pad button:nth-child(1) { grid-column: 2; } .pad button:nth-child(2) { grid-column: 1; } .pad button:nth-child(3) { grid-column: 2; } .pad button:nth-child(4) { grid-column: 3; }
+    #msg { min-height: 1.4rem; color: #fde047; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>⛏️ Dig Deep</h1>
+  <div class="wrap">
+    <canvas id="game" width="640" height="480" aria-label="Dig Deep game"></canvas>
+    <div class="overlay" id="title"><h2>⛏️ Dig Deep</h2><p>Drill down, haul up ore, upgrade your rig.<br>Beware of lava and gas!</p><p id="rec"></p>
+      <div class="row"><button id="cont" type="button">Continue</button><button id="new" type="button">New game</button></div></div>
+    <div class="overlay" id="shop" hidden></div>
+  </div>
+  <p id="msg" aria-live="polite">Arrows / WASD: hold to dig. Reach the shop on the surface (left).</p>
+  <div class="pad"><button data-k="up" type="button">↑</button><button data-k="left" type="button">←</button><button data-k="down" type="button">↓</button><button data-k="right" type="button">→</button></div>
+  <button id="snd" type="button">🔊 Sound on</button> <button id="pause" type="button">Shop menu</button>
+</main><script>
+(() => {
+  const W = 40, H = 200, T = 32, VW = 20, VH = 15, SURF = 2;
+  const AIR = 0, DIRT = 1, ROCK = 2, COAL = 3, COPPER = 4, SILVER = 5, GOLD = 6, DIAMOND = 7, LAVA = 8, GAS = 9, BED = 10;
+  const INFO = { 1: { hard: .5 }, 2: { hard: 1.5 }, 3: { hard: .6, v: 5, c: "#1f1f24", n: "coal" }, 4: { hard: .7, v: 15, c: "#e08a4a", n: "copper" }, 5: { hard: .9, v: 40, c: "#dbe4ee", n: "silver" }, 6: { hard: 1.1, v: 100, c: "#fde047", n: "gold" }, 7: { hard: 1.6, v: 300, c: "#67e8f9", n: "diamond" }, 8: { hard: .6 }, 9: { hard: .4 }, 10: { hard: 9e9 } };
+  const ORE = { coal: 3, copper: 4, silver: 5, gold: 6, diamond: 7 };
+  const UPG = { drill: { n: "Drill", base: 100, d: "digs faster" }, tank: { n: "Fuel tank", base: 80, d: "+20 fuel" }, hull: { n: "Hull", base: 120, d: "+30 HP" }, cargo: { n: "Cargo bay", base: 60, d: "+6 slots" }, radar: { n: "Radar", base: 150, d: "see ore further" } };
+  const MAXL = 6, SAVE = "digDeepSave1";
+  const cv = document.getElementById("game"), cx = cv.getContext("2d");
+  const $ = id => document.getElementById(id);
+  let grid, seen, S, held = [], dir = [0, 0], mode = "title", shopOpen = false, shopLock = false, parts = [], shake = 0, msgT = 0, saveT = 0, t = 0;
+  let sound = localStorage.getItem("digDeepSound") !== "off";
+
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let x = a; x = Math.imul(x ^ x >>> 15, x | 1); x ^= x + Math.imul(x ^ x >>> 7, x | 61); return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
+  function genWorld(seed) {
+    const r = rng(seed), g = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, d = y - SURF;
+      if (d < 0) { g[i] = AIR; continue; }
+      if (y === H - 1 || x === 0 || x === W - 1) { g[i] = BED; continue; }
+      let v = DIRT;
+      if (d >= 1 && r() < .05 + Math.min(d, 100) * .0006) v = ROCK;
+      const o = r();
+      if (d >= 15 && o < .004 + d * .00012) v = LAVA;
+      else if (d >= 8 && o > .985 - d * .00004) v = GAS;
+      else if (d >= 80 && o > .965 && o < .978) v = DIAMOND;
+      else if (d >= 40 && o > .95 && o < .965) v = GOLD;
+      else if (d >= 18 && o > .93 && o < .95) v = SILVER;
+      else if (d >= 4 && o > .9 && o < .93) v = COPPER;
+      else if (d >= 1 && o > .86 && o < .9) v = COAL;
+      g[i] = v;
+    }
+    for (let y = SURF; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const v = g[y * W + x]; if (v >= COAL && v <= DIAMOND && r() < .5) { const nx = x + (r() < .5 ? 1 : 0), ny = y + (r() < .5 ? 1 : 0), j = ny * W + nx; if (nx < W - 1 && ny < H - 1 && g[j] === DIRT) g[j] = v; } }
+    return g;
+  }
+  const emptyCargo = () => ({ coal: 0, copper: 0, silver: 0, gold: 0, diamond: 0 });
+  function fresh() {
+    return { seed: Math.floor(Math.random() * 1e9), money: 0, best: 0, up: { drill: 0, tank: 0, hull: 0, cargo: 0, radar: 0 }, fuel: 30, hull: 100, cargo: emptyCargo(), x: 20, y: 1, px: 20, py: 1, mv: null, dig: null, fall: 0, face: 1, depth: 0, wrecks: 0, sold: 0 };
+  }
+  const maxFuel = () => 30 + 20 * S.up.tank, maxHull = () => 100 + 30 * S.up.hull, capCargo = () => 8 + 6 * S.up.cargo, speed = () => 1 + .4 * S.up.drill, radius = () => 1.5 + 1.5 * S.up.radar;
+  const used = () => Object.values(S.cargo).reduce((a, b) => a + b, 0);
+  const cost = k => Math.round(UPG[k].base * Math.pow(2.2, S.up[k]));
+  const cargoValue = () => Object.keys(S.cargo).reduce((a, k) => a + S.cargo[k] * INFO[ORE[k]].v, 0);
+  const fuelPrice = () => Math.ceil((maxFuel() - S.fuel) * .5);
+
+  function newGame() { S = fresh(); grid = genWorld(S.seed); seen = new Uint8Array(W * H); reveal(); }
+  function save() {
+    try { let w = "", s = ""; for (let i = 0; i < grid.length; i++) { w += String.fromCharCode(48 + grid[i]); s += seen[i]; } localStorage.setItem(SAVE, JSON.stringify(Object.assign({}, S, { mv: null, dig: null, px: S.x, py: S.y, world: w, seen: s }))); } catch (e) { }
+  }
+  function load() {
+    try {
+      const o = JSON.parse(localStorage.getItem(SAVE)); if (!o || !o.world || o.world.length !== W * H) return false;
+      grid = new Uint8Array(W * H); seen = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) { grid[i] = o.world.charCodeAt(i) - 48; seen[i] = o.seen && o.seen[i] === "1" ? 1 : 0; }
+      delete o.world; delete o.seen; S = Object.assign(fresh(), o); S.mv = null; S.dig = null; S.px = S.x; S.py = S.y; S.fall = 0; return true;
+    } catch (e) { return false; }
+  }
+  function say(m, tm) { $("msg").textContent = m; msgT = tm || 4; }
+
+  let ac = null;
+  function beep(f, d, type, vol, slide) {
+    if (!sound) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type || "square"; o.frequency.value = f; if (slide) o.frequency.linearRampToValueAtTime(Math.max(20, f + slide), ac.currentTime + d);
+      g.gain.value = vol || .04; g.gain.linearRampToValueAtTime(0, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    } catch (e) { }
+  }
+
+  function reveal() {
+    const R = radius(), r = Math.ceil(R);
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (dx * dx + dy * dy > R * R + .5) continue; const x = S.x + dx, y = S.y + dy; if (x >= 0 && x < W && y >= 0 && y < H) seen[y * W + x] = 1; }
+  }
+  function puff(x, y, col, n, sp) { for (let i = 0; i < n; i++) parts.push({ x: x * T + T / 2, y: y * T + T / 2, vx: (Math.random() - .5) * (sp || 120), vy: (Math.random() - .8) * (sp || 120), l: .5 + Math.random() * .4, c: col }); }
+
+  function wreck(why) {
+    S.wrecks++; S.cargo = emptyCargo(); S.x = 20; S.y = 1; S.px = 20; S.py = 1; S.mv = null; S.dig = null; S.fall = 0;
+    S.fuel = Math.max(S.fuel, maxFuel() * .5); S.hull = maxHull(); S.money = Math.floor(S.money * .9);
+    say(why + " Rescue crew hauled you up; cargo lost and 10% fee.", 6); beep(120, .5, "sawtooth", .06, -80); save();
+  }
+  function hurt(n, why) { S.hull -= n; shake = .35; beep(90, .25, "sawtooth", .06, -40); if (S.hull <= 0) { wreck(why); return true; } return false; }
+
+  function collect(v, x, y) {
+    if (v >= COAL && v <= DIAMOND) {
+      const n = INFO[v].n;
+      if (used() >= capCargo()) { say("Cargo full! Return to the surface to sell.", 2); beep(180, .1, "square", .03); }
+      else { S.cargo[n]++; puff(x, y, INFO[v].c, 8); beep(500 + v * 120, .12, "triangle", .05, 200); say("+1 " + n + " (" + used() + "/" + capCargo() + ")", 1.5); return; }
+    }
+    puff(x, y, "#8b5a2b", 6);
+  }
+
+  function inShop() { return S.y <= 1 && S.x >= 2 && S.x <= 5; }
+
+  function step(dt) {
+    t += dt; if (msgT > 0) msgT -= dt;
+    shake = Math.max(0, shake - dt);
+    for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.l -= dt; } parts = parts.filter(p => p.l > 0);
+    if (mode !== "play" || shopOpen) return;
+    saveT += dt; if (saveT > 5) { saveT = 0; save(); }
+    if (!inShop()) shopLock = false;
+    if (S.mv) {
+      S.mv.p += dt / S.mv.d; const k = Math.min(1, S.mv.p);
+      S.px = S.mv.fx + (S.x - S.mv.fx) * k; S.py = S.mv.fy + (S.y - S.mv.fy) * k;
+      if (S.mv.p >= 1) { S.px = S.x; S.py = S.y; S.mv = null; land(); }
+      return;
+    }
+    const dx = dir[0], dy = dir[1];
+    if (dx || dy) {
+      if (dx) S.face = dx;
+      const nx = S.x + dx, ny = S.y + dy;
+      if (nx < 0 || nx >= W || ny < 0 || ny >= H) return;
+      const v = grid[ny * W + nx];
+      if (v === AIR) { S.dig = null; move(nx, ny, .12, false); return; }
+      if (v === BED || S.fuel <= 0) return;
+      if (!S.dig || S.dig.x !== nx || S.dig.y !== ny) S.dig = { x: nx, y: ny, p: 0 };
+      S.dig.p += dt * speed() / INFO[v].hard; S.fuel -= dt * .25;
+      if (Math.random() < dt * 14) puff(nx, ny, "#a16207", 1, 80);
+      if (S.dig.p >= 1) {
+        grid[ny * W + nx] = AIR; S.dig = null; collect(v, nx, ny);
+        let dead = false;
+        if (v === LAVA) { puff(nx, ny, "#fb923c", 18, 220); dead = hurt(35, "Burned by lava!"); }
+        else if (v === GAS) { puff(nx, ny, "#a3e635", 18, 220); dead = hurt(20, "Gas explosion!"); }
+        if (!dead) move(nx, ny, .12, false);
+      }
+      checkFuel(); return;
+    }
+    S.dig = null;
+    if (S.y + 1 < H && grid[(S.y + 1) * W + S.x] === AIR) move(S.x, S.y + 1, .07, true);
+  }
+  function move(nx, ny, d, falling) {
+    S.mv = { fx: S.x, fy: S.y, p: 0, d }; S.x = nx; S.y = ny;
+    if (falling) S.fall++; else { S.fall = 0; S.fuel -= d * .25; }
+    reveal(); S.depth = Math.max(0, S.y - SURF + 1); if (S.depth > S.best) S.best = S.depth;
+  }
+  function land() {
+    const below = S.y + 1 < H && grid[(S.y + 1) * W + S.x] === AIR;
+    if (!below) { const f = S.fall; S.fall = 0; if (f > 4) { puff(S.x, S.y, "#a16207", 10); if (hurt((f - 4) * 8, "Crashed into the ground!")) return; } }
+    if (S.hull > 0 && inShop() && !shopLock) openShop();
+    checkFuel();
+  }
+  function checkFuel() { if (S.fuel <= 0 && mode === "play" && S.y > 1) { S.fuel = 0; wreck("Out of fuel!"); } }
+
+  const shop = {
+    sell() { const v = cargoValue(); if (!v) return 0; S.money += v; S.sold += v; S.cargo = emptyCargo(); beep(700, .2, "triangle", .06, 400); save(); renderShop(); return v; },
+    refuel() { const c = fuelPrice(); if (c <= 0 || S.money < c) return false; S.money -= c; S.fuel = maxFuel(); beep(300, .15, "triangle", .05, 100); save(); renderShop(); return true; },
+    repair() { const c = Math.ceil(maxHull() - S.hull); if (c <= 0 || S.money < c) return false; S.money -= c; S.hull = maxHull(); beep(350, .15, "triangle", .05, 100); save(); renderShop(); return true; },
+    buy(k) { const c = cost(k); if (S.up[k] >= MAXL || S.money < c) return false; S.money -= c; S.up[k]++; if (k === "tank") S.fuel = Math.min(S.fuel + 20, maxFuel()); if (k === "hull") S.hull += 30; reveal(); beep(600, .25, "square", .05, 500); save(); renderShop(); return true; }
+  };
+  function openShop() { shopOpen = true; $("shop").hidden = false; renderShop(); }
+  function closeShop() { shopOpen = false; shopLock = true; $("shop").hidden = true; }
+  function renderShop() {
+    if (!shopOpen) return;
+    let h = `<div class="head"><span>🏪 Surface Shop</span><span>💰 $${S.money}</span></div>`;
+    h += `<div class="item"><span>⛏️ Sell ore (${used()} items)</span><button data-a="sell" ${cargoValue() ? "" : "disabled"}>Sell +$${cargoValue()}</button></div>`;
+    h += `<div class="item"><span>⛽ Fuel ${Math.floor(S.fuel)}/${maxFuel()}</span><button data-a="refuel" ${fuelPrice() > 0 && S.money >= fuelPrice() ? "" : "disabled"}>Refuel $${fuelPrice()}</button></div>`;
+    const rp = Math.ceil(maxHull() - S.hull);
+    h += `<div class="item"><span>🛠️ Hull ${Math.ceil(S.hull)}/${maxHull()}</span><button data-a="repair" ${rp > 0 && S.money >= rp ? "" : "disabled"}>Repair $${rp}</button></div>`;
+    for (const k in UPG) { const mx = S.up[k] >= MAXL; h += `<div class="item"><span>${UPG[k].n} Lv ${S.up[k]}/${MAXL} <small>(${UPG[k].d})</small></span><button data-u="${k}" ${!mx && S.money >= cost(k) ? "" : "disabled"}>${mx ? "MAX" : "$" + cost(k)}</button></div>`; }
+    h += `<div class="row"><button data-a="leave">Back to digging</button></div>`;
+    $("shop").innerHTML = h;
+  }
+  $("shop").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.u) shop.buy(b.dataset.u); else if (b.dataset.a === "leave") closeShop(); else shop[b.dataset.a](); });
+
+  const KEYS = { ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down", ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right", d: "right", D: "right" };
+  function recompute() { const k = held[held.length - 1]; dir = k === "up" ? [0, -1] : k === "down" ? [0, 1] : k === "left" ? [-1, 0] : k === "right" ? [1, 0] : [0, 0]; }
+  function press(k) { held = held.filter(x => x !== k); held.push(k); recompute(); }
+  function release(k) { held = held.filter(x => x !== k); recompute(); }
+  addEventListener("keydown", e => { const k = KEYS[e.key]; if (k) { e.preventDefault(); if (!e.repeat) press(k); } else if (e.key === "Escape" && shopOpen) closeShop(); else if ((e.key === "e" || e.key === "E") && mode === "play" && inShop()) shopOpen ? closeShop() : openShop(); });
+  addEventListener("keyup", e => { const k = KEYS[e.key]; if (k) release(k); });
+  addEventListener("blur", () => { held = []; recompute(); });
+  document.querySelectorAll(".pad button").forEach(b => { b.addEventListener("pointerdown", e => { e.preventDefault(); press(b.dataset.k); }); ["pointerup", "pointerleave", "pointercancel"].forEach(n => b.addEventListener(n, () => release(b.dataset.k))); });
+  $("snd").addEventListener("click", () => { sound = !sound; localStorage.setItem("digDeepSound", sound ? "on" : "off"); $("snd").textContent = sound ? "🔊 Sound on" : "🔇 Sound off"; });
+  $("snd").textContent = sound ? "🔊 Sound on" : "🔇 Sound off";
+  $("pause").addEventListener("click", () => { if (mode !== "play") return; if (inShop()) shopOpen ? closeShop() : openShop(); else say("Get to the shop on the surface (left side) first.", 3); });
+  function startPlay() { mode = "play"; $("title").hidden = true; shopOpen = false; $("shop").hidden = true; shopLock = true; held = []; recompute(); beep(440, .15, "square", .05, 300); }
+  $("new").addEventListener("click", () => { newGame(); save(); startPlay(); });
+  $("cont").addEventListener("click", () => { if (!load()) newGame(); startPlay(); });
+  addEventListener("beforeunload", () => { if (mode === "play") save(); });
+
+  function hash(x, y, n) { let h = (x * 374761393 + y * 668265263 + n * 982451653) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; }
+  function draw() {
+    const camX = Math.max(0, Math.min(W * T - VW * T, S.px * T + T / 2 - VW * T / 2)), camY = Math.max(0, Math.min(H * T - VH * T, S.py * T + T / 2 - VH * T / 2));
+    const sx = shake ? (Math.random() - .5) * 8 : 0, sy = shake ? (Math.random() - .5) * 8 : 0;
+    cx.save(); cx.translate(Math.round(-camX + sx), Math.round(-camY + sy));
+    const g = cx.createLinearGradient(0, 0, 0, SURF * T); g.addColorStop(0, "#38bdf8"); g.addColorStop(1, "#bae6fd"); cx.fillStyle = g; cx.fillRect(camX, 0, VW * T, SURF * T);
+    cx.fillStyle = "#fef9c3"; cx.beginPath(); cx.arc(30 * T, 28, 18, 0, 7); cx.fill();
+    const x0 = Math.floor(camX / T), y0 = Math.floor(camY / T);
+    for (let y = y0; y <= y0 + VH && y < H; y++) for (let x = x0; x <= x0 + VW && x < W; x++) {
+      const v = grid[y * W + x], px = x * T, py = y * T, sn = seen[y * W + x], d = y - SURF, dk = Math.min(.6, d / 250);
+      if (v === AIR) { if (d >= 0) { cx.fillStyle = "#1a0f08"; cx.fillRect(px, py, T, T); cx.fillStyle = "rgba(255,255,255,.03)"; cx.fillRect(px + 4, py + 4, 8, 8); } continue; }
+      let show = v;
+      if ((v >= COAL && v <= DIAMOND || v === LAVA || v === GAS) && !sn) show = DIRT;
+      cx.fillStyle = show === ROCK ? "#6b7280" : show === BED ? "#0f0f12" : "#9a6a3a"; cx.fillRect(px, py, T, T);
+      cx.fillStyle = "rgba(0,0,0," + (dk + (show === ROCK ? 0 : .02)) + ")"; cx.fillRect(px, py, T, T);
+      for (let i = 0; i < 4; i++) { cx.fillStyle = hash(x, y, i) < .5 ? "rgba(0,0,0,.18)" : "rgba(255,255,255,.1)"; cx.fillRect(px + hash(x, y, i + 9) * 26, py + hash(x, y, i + 5) * 26, 4, 3); }
+      if (d === 0) { cx.fillStyle = "#4ade80"; cx.fillRect(px, py, T, 6); }
+      if (show === ROCK) { cx.fillStyle = "rgba(255,255,255,.18)"; cx.fillRect(px + 3, py + 3, 12, 5); cx.fillStyle = "rgba(0,0,0,.25)"; cx.fillRect(px + 14, py + 20, 14, 6); }
+      if (show >= COAL && show <= DIAMOND) {
+        cx.fillStyle = INFO[show].c; for (let i = 0; i < 4; i++) { cx.beginPath(); cx.arc(px + 5 + hash(x, y, i + 20) * 18, py + 5 + hash(x, y, i + 30) * 18, show === DIAMOND ? 4 : 3.4, 0, 7); cx.fill(); }
+        if (show >= SILVER) { cx.fillStyle = "rgba(255,255,255,.8)"; cx.fillRect(px + 11 + Math.sin(t * 3 + x) * 3, py + 8, 2, 2); }
+      }
+      if (show === LAVA) { cx.fillStyle = "#f97316"; cx.fillRect(px + 2, py + 2, T - 4, T - 4); cx.fillStyle = "#fde047"; cx.fillRect(px + 8 + Math.sin(t * 4 + x) * 3, py + 10, 8, 6); }
+      if (show === GAS) { cx.fillStyle = "rgba(163,230,53,.55)"; for (let i = 0; i < 3; i++) { cx.beginPath(); cx.arc(px + 8 + i * 8, py + 16 + Math.sin(t * 3 + i + x) * 4, 6, 0, 7); cx.fill(); } }
+    }
+    cx.fillStyle = "#b91c1c"; cx.fillRect(2 * T, 6, 4 * T, 2 * T - 6); cx.fillStyle = "#fde047"; cx.fillRect(2 * T, 0, 4 * T, 12);
+    cx.fillStyle = "#1c1008"; cx.fillRect(3.5 * T, T - 4, T, T + 4); cx.fillStyle = "#fff"; cx.font = "bold 14px Arial"; cx.textAlign = "center"; cx.fillText("SHOP", 4 * T, 40);
+    cx.fillStyle = "#7c2d12"; cx.fillRect(34 * T, T, 3, T); cx.fillStyle = "#ef4444"; cx.fillRect(34 * T + 3, T, 18, 12);
+    cx.fillStyle = "rgba(255,255,255,.35)"; cx.font = "10px Arial"; cx.textAlign = "left";
+    for (let y = Math.max(SURF + 10, Math.ceil(y0 / 10) * 10); y <= y0 + VH && y < H; y += 10) cx.fillText((y - SURF) + "m", 2, y * T + 10);
+    if (S.dig) { cx.fillStyle = "rgba(0,0,0,.5)"; cx.fillRect(S.dig.x * T + 2, S.dig.y * T + T - 7, T - 4, 5); cx.fillStyle = "#fde047"; cx.fillRect(S.dig.x * T + 2, S.dig.y * T + T - 7, (T - 4) * Math.min(1, S.dig.p), 5); }
+    cx.save(); cx.translate(S.px * T + T / 2, S.py * T + T / 2); cx.scale(S.face, 1);
+    cx.fillStyle = "#f59e0b"; cx.fillRect(-12, -10, 20, 18); cx.fillStyle = "#7dd3fc"; cx.fillRect(-6, -8, 10, 8);
+    cx.fillStyle = "#374151"; cx.fillRect(-14, 8, 26, 6); cx.fillStyle = "#9ca3af"; cx.beginPath(); cx.moveTo(8, -4); cx.lineTo(18, 3 + Math.sin(t * 40) * (S.dig ? 2 : 0)); cx.lineTo(8, 10); cx.fill();
+    cx.restore();
+    for (const p of parts) { cx.globalAlpha = Math.max(0, p.l * 2); cx.fillStyle = p.c; cx.fillRect(p.x, p.y, 4, 4); } cx.globalAlpha = 1;
+    cx.restore();
+    const dark = Math.min(.55, Math.max(0, (S.py - SURF) / 220));
+    if (dark > 0) { cx.fillStyle = `rgba(0,0,0,${dark})`; cx.fillRect(0, 0, 640, 480); }
+    cx.fillStyle = "rgba(0,0,0,.6)"; cx.fillRect(0, 0, 640, 30); cx.font = "bold 13px Arial"; cx.textAlign = "left";
+    bar(8, 8, 100, S.fuel / maxFuel(), "#fb923c", "⛽"); bar(134, 8, 100, S.hull / maxHull(), "#f87171", "❤");
+    cx.fillStyle = "#fff"; cx.fillText("📦 " + used() + "/" + capCargo(), 270, 20); cx.fillStyle = "#fde047"; cx.fillText("$" + S.money, 360, 20);
+    cx.fillStyle = "#fff"; cx.fillText("Depth " + Math.max(0, S.y - SURF + 1) + "m", 440, 20); cx.fillText("Best " + S.best + "m", 550, 20);
+    cx.textAlign = "center";
+    if (S.y <= 1 && !inShop()) { cx.fillStyle = "#fff"; cx.fillText("← Go to the SHOP to sell and upgrade", 320, 60); }
+    if (S.fuel < maxFuel() * .25 && S.y > 1 && Math.floor(t * 3) % 2) { cx.fillStyle = "#f87171"; cx.fillText("LOW FUEL – head up!", 320, 56); }
+  }
+  function bar(x, y, w, f, c, ic) { cx.fillStyle = "#222"; cx.fillRect(x + 18, y, w, 14); cx.fillStyle = c; cx.fillRect(x + 18, y, w * Math.max(0, Math.min(1, f)), 14); cx.fillStyle = "#fff"; cx.fillText(ic, x, y + 12); }
+
+  let last = 0;
+  function frame(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; step(dt); draw(); requestAnimationFrame(frame); }
+  S = fresh(); grid = genWorld(S.seed); seen = new Uint8Array(W * H); reveal();
+  const has = !!localStorage.getItem(SAVE); $("cont").hidden = !has;
+  if (has) { try { const o = JSON.parse(localStorage.getItem(SAVE)); $("rec").textContent = "Depth record: " + (o.best || 0) + "m · $" + (o.money || 0); } catch (e) { } }
+  window.DD = { step, shop, get S() { return S; }, get grid() { return grid; }, setDir(dx, dy) { dir = [dx, dy]; }, newGame() { newGame(); startPlay(); }, closeShop, W, H, SURF, maxFuel, capCargo, cost, used, get shopOpen() { return shopOpen; }, get mode() { return mode; }, draw };
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

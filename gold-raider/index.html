@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gold Raider | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #422006; color: #fffbeb; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #422006, #713f12); }
+    main { width: min(100%, 40rem); padding: 1.5rem; border: .2rem solid #fcd34d; border-radius: 1.25rem; background: rgb(66 32 6 / 90%); text-align: center; } a { color: #fde68a; } h1 { margin: .6rem 0; color: #fde047; }
+    canvas { display: block; width: 100%; height: auto; margin: 1rem auto; border: .2rem solid #fcd34d; border-radius: .6rem; background: #0c0a09; image-rendering: pixelated; touch-action: none; }
+    button { padding: .6rem .9rem; border: 0; border-radius: .5rem; background: #fde047; color: #422006; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .35; cursor: not-allowed; }
+    .row { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin: .5rem 0; }
+    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; width: 11rem; margin: .5rem auto; user-select: none; -webkit-user-select: none; touch-action: none; } .controls button:nth-child(1) { grid-column: 2; grid-row: 1; } .controls button:nth-child(2) { grid-row: 2; grid-column: 1; } .controls button:nth-child(3) { grid-row: 2; grid-column: 2; } .controls button:nth-child(4) { grid-row: 2; grid-column: 3; }
+    #levels { display: none; grid-template-columns: repeat(6, 1fr); gap: .35rem; margin: .75rem 0; } #levels.show { display: grid; }
+    #status { min-height: 1.5rem; color: #fde047; font-weight: bold; } .hud { margin: .2rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>⛏️ Gold Raider</h1><p>Grab every gold bar, then climb to the top exit. Dig holes to trap the guards!</p>
+  <p class="hud">Level: <strong id="level">1</strong> · Gold left: <strong id="gold">0</strong> · Lives: <strong id="lives">5</strong> · Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong></p>
+  <canvas id="game" width="576" height="384" aria-label="Gold Raider game"></canvas>
+  <div class="row"><button id="play" type="button">Start</button><button id="levelsBtn" type="button">Level select</button><button id="restart" type="button">Restart level</button><button id="sound" type="button">Sound: on</button></div>
+  <div id="levels"></div>
+  <div class="controls"><button data-key="up" type="button">↑</button><button data-key="left" type="button">←</button><button data-key="down" type="button">↓</button><button data-key="right" type="button">→</button></div>
+  <div class="row"><button data-dig="-1" type="button">⛏ Dig left (Z)</button><button data-dig="1" type="button">Dig right (X) ⛏</button></div>
+  <p id="status" aria-live="polite">Arrows/WASD move · Z/X dig · R restart · P pause</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 24, H = 16, T = 24, HOLE_TIME = 7, LEVELS = 30, STAND = [13, 9, 5, 1], FLOORS = [[14, 15], [10, 11], [6, 7], [2, 3]];
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), $ = id => document.querySelector(id);
+  const saved = GameProfiles.getGame("gold-raider", { unlocked: 1, best: 0, sound: true });
+  if (!saved.unlocked) saved.unlocked = 1;
+  const save = () => GameProfiles.saveGame("gold-raider", saved);
+  const solid = c => c === "B" || c === "S";
+  const key = (x, y) => y * W + x;
+  const trapSet = new Set();
+  const at = (g, x, y) => (x < 0 || x >= W || y >= H || y < 0) ? "S" : g[y][x];
+  const supp = (g, x, y) => { const t = at(g, x, y); if (t === "L" || t === "R") return true; const b = at(g, x, y + 1); return b === "B" || b === "S" || b === "L" || trapSet.has(key(x, y + 1)); };
+  function moves(g, x, y, inHole) {
+    if (!supp(g, x, y)) return [[0, 1]];
+    const m = [];
+    for (const dx of [-1, 1]) if (!solid(at(g, x + dx, y))) m.push([dx, 0]);
+    if (y > 0 && at(g, x, y) === "L" && at(g, x, y - 1) === "L") m.push([0, -1]);
+    else if (inHole && y > 0 && !solid(at(g, x, y - 1))) m.push([0, -1]);
+    if (!solid(at(g, x, y + 1))) m.push([0, 1]);
+    return m;
+  }
+  function findPath(g, sx, sy, goal, holeFn) {
+    const prev = new Int16Array(W * H).fill(-2), q = [key(sx, sy)]; prev[q[0]] = -1;
+    for (let i = 0; i < q.length; i++) {
+      const k = q[i], x = k % W, y = (k / W) | 0;
+      if (i && goal(x, y)) { let c = k; while (prev[c] !== q[0]) c = prev[c]; return [(c % W) - sx, ((c / W) | 0) - sy]; }
+      for (const [dx, dy] of moves(g, x, y, holeFn && holeFn(x, y))) { const nk = key(x + dx, y + dy); if (prev[nk] === -2) { prev[nk] = k; q.push(nk); } }
+    }
+    return null;
+  }
+  function rng(seed) { return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  function build(L, attempt) {
+    const r = rng(L * 7919 + attempt * 104729 + 17), ri = (a, b) => a + Math.floor(r() * (b - a + 1)), d = (L - 1) / 29;
+    const g = Array.from({ length: H }, () => Array(W).fill(" "));
+    FLOORS.forEach(f => f.forEach(y => { for (let x = 0; x < W; x++) g[y][x] = "B"; }));
+    for (let x = 0; x < W; x++) g[15][x] = "S";
+    const gaps = [[], [], [], []], inGap = (k, c) => gaps[k].some(([a, b]) => c >= a && c <= b);
+    for (let k = 1; k <= 3; k++) {
+      const n = L < 3 ? 0 : Math.min(3, Math.floor(d * 2.2) + (r() < .5 ? 1 : 0));
+      for (let i = 0; i < n; i++) {
+        const w = ri(2, 4), x0 = ri(2, W - 2 - w), x1 = x0 + w - 1;
+        if (gaps[k].some(([a, b]) => x0 <= b + 2 && x1 >= a - 2)) continue;
+        gaps[k].push([x0, x1]); FLOORS[k].forEach(y => { for (let x = x0; x <= x1; x++) g[y][x] = " "; });
+        if (r() < .75) for (let x = x0; x <= x1; x++) g[STAND[k]][x] = "R";
+      }
+    }
+    const segs = k => { const s = []; let a = -1; for (let x = 0; x <= W; x++) { const open = x < W && !inGap(k, x); if (open && a < 0) a = x; if (!open && a >= 0) { s.push([a, x - 1]); a = -1; } } return s; };
+    const nl = L <= 10 ? 3 : 2;
+    for (let k = 0; k < 3; k++) {
+      const cand = []; for (let c = 1; c < W - 1; c++) if (!inGap(k, c) && !inGap(k + 1, c)) cand.push(c);
+      if (!cand.length) return null;
+      const set = new Set();
+      [...segs(k), ...segs(k + 1)].forEach(([a, b]) => { const cs = cand.filter(c => c >= a && c <= b); if (cs.length) set.add(cs[ri(0, cs.length - 1)]); });
+      for (let t = 0; t < 30 && set.size < nl; t++) { const c = cand[ri(0, cand.length - 1)]; if (![...set].some(o => Math.abs(o - c) < 4)) set.add(c); }
+      set.forEach(c => { for (let y = STAND[k + 1]; y <= STAND[k]; y++) g[y][c] = "L"; });
+    }
+    for (let i = 0, n = Math.floor(d * 6); i < n; i++) { const k = ri(1, 3), x = ri(1, W - 3); if (g[FLOORS[k][0]][x] === "B" && g[FLOORS[k][0]][x + 1] === "B") FLOORS[k].forEach(y => { g[y][x] = "S"; g[y][x + 1] = "S"; }); }
+    const ex = ri(2, W - 3); if (g[2][ex] !== "B") return null;
+    const standTiles = [];
+    for (let k = 0; k < 4; k++) for (let x = 1; x < W - 1; x++) { const y = STAND[k], t = g[y][x]; if ((t === " " && solid(g[y + 1][x])) || t === "R") standTiles.push([x, y, t]); }
+    const start = [ri(1, W - 2), 13]; while (g[13][start[0]] !== " ") start[0] = ri(1, W - 2);
+    const golds = [], used = new Set([key(start[0], start[1]), key(ex, 1)]);
+    const gn = 5 + Math.floor(L / 3), addGold = t => { if (!used.has(key(t[0], t[1]))) { used.add(key(t[0], t[1])); golds.push([t[0], t[1]]); } };
+    const bars = standTiles.filter(t => t[2] === "R"); for (let i = 0; i < Math.min(3, bars.length); i++) addGold(bars[ri(0, bars.length - 1)]);
+    for (let t = 0; t < 400 && golds.length < gn; t++) { const k = t % 4, c = standTiles.filter(s => s[1] === STAND[k] && s[2] === " "); if (c.length) addGold(c[ri(0, c.length - 1)]); }
+    const far = standTiles.filter(s => s[2] === " " && (s[1] !== 13 || Math.abs(s[0] - start[0]) >= 9) && !used.has(key(s[0], s[1])));
+    const guards = [];
+    for (let i = 0, n = Math.min(5, 1 + Math.floor(L / 6)); i < n && far.length; i++) { const s = far.splice(ri(0, far.length - 1), 1)[0]; guards.push([s[0], s[1]]); }
+    const lv = { grid: g, golds, start, guards, exitX: ex, spawns: standTiles.filter(s => s[2] === " ").map(s => [s[0], s[1]]) };
+    return verify(lv) ? lv : null;
+  }
+  function verify(lv) {
+    const g = lv.grid.map(row => row.slice()); g[0][lv.exitX] = "L"; g[1][lv.exitX] = "L";
+    const fwd = new Set([key(...lv.start)]), q = [lv.start], rev = new Map();
+    for (let i = 0; i < q.length; i++) { const [x, y] = q[i]; for (const [dx, dy] of moves(g, x, y, false)) { const n = [x + dx, y + dy], nk = key(...n); if (!rev.has(nk)) rev.set(nk, []); rev.get(nk).push(key(x, y)); if (!fwd.has(nk)) { fwd.add(nk); q.push(n); } } }
+    if (!lv.golds.every(([x, y]) => fwd.has(key(x, y))) || !fwd.has(key(lv.exitX, 0))) return false;
+    const back = new Set([key(...lv.start)]), bq = [key(...lv.start)];
+    for (let i = 0; i < bq.length; i++) for (const p of rev.get(bq[i]) || []) if (!back.has(p)) { back.add(p); bq.push(p); }
+    return [...fwd].every(k => back.has(k));
+  }
+  const cache = {};
+  function getLevel(L) { if (cache[L]) return cache[L]; for (let a = 0; a < 300; a++) { const lv = build(L, a); if (lv) { lv.attempt = a; return cache[L] = lv; } } throw new Error("no solvable level " + L); }
+
+  const S = { mode: "title", L: 1, lives: 5, score: 0, time: 0, timer: 0, grid: null, golds: [], goldLeft: 0, holes: new Map(), p: null, guards: [], exit: false, lv: null, paused: false, noGuards: false, bot: false, fx: [] };
+  let order = [], digReq = 0, digReqT = 0, curDt = 0, ac = null;
+  const holeAt = (x, y) => S.holes.has(key(x, y));
+  const DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
+  function beep(f, d, type = "square", v = .04, slide = 0) {
+    if (!saved.sound) return;
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.type = type; o.frequency.setValueAtTime(f, n); if (slide) o.frequency.linearRampToValueAtTime(f + slide, n + d); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(n + d); } catch (e) { }
+  }
+  const sfx = { gold: () => { beep(880, .08); setTimeout(() => beep(1320, .1), 70); }, dig: () => beep(180, .2, "sawtooth", .05, -100), die: () => beep(400, .6, "sawtooth", .06, -350), clear: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .15), i * 110)), trap: () => beep(260, .15, "square", .05, -120), exit: () => beep(660, .3, "triangle", .06, 400) };
+
+  function mkEnt(x, y, speed) { return { x, y, fx: x, fy: y, t: 1, speed, base: speed, dir: 1 }; }
+  function startLevel(L, fresh) {
+    S.L = L; S.lv = getLevel(L); const lv = S.lv;
+    if (fresh) { S.lives = 5; S.score = 0; }
+    S.grid = lv.grid.map(r => r.slice()); S.golds = lv.golds.map(([x, y]) => ({ x, y, got: false })); S.goldLeft = S.golds.length; S.holes.clear(); trapSet.clear(); S.exit = false; S.fx = [];
+    S.p = mkEnt(lv.start[0], lv.start[1], 5.2); S.p.digT = 0; S.p.dead = false;
+    const gs = 2.6 + (L - 1) / 29 * 1.7;
+    S.guards = S.noGuards ? [] : lv.guards.map(([x, y]) => Object.assign(mkEnt(x, y, gs), { trapped: false, trapT: 0, wait: 0 }));
+    S.mode = "play"; S.paused = false; S.time = 0; order = []; digReq = 0;
+    $("#status").textContent = "Collect all the gold, then climb to the top!";
+    syncUi();
+  }
+  function revealExit() { S.exit = true; S.grid[0][S.lv.exitX] = "L"; S.grid[1][S.lv.exitX] = "L"; $("#status").textContent = "Exit ladder appeared – climb to the top!"; sfx.exit(); }
+  function die() { if (S.mode !== "play") return; S.p.dead = true; S.mode = "dead"; S.timer = 1.2; S.lives--; sfx.die(); $("#status").textContent = "Caught!"; syncUi(); }
+  function finishLevel() {
+    S.mode = "clear"; S.timer = 1.6; S.score += 200 + S.lives * 50; sfx.clear();
+    if (S.L < LEVELS) saved.unlocked = Math.max(saved.unlocked, S.L + 1);
+    saved.cleared = Math.max(saved.cleared || 0, S.L);
+    if (S.score > saved.best) saved.best = S.score;
+    save(); $("#status").textContent = "Level clear!"; syncUi();
+  }
+  function respawn(g) {
+    const sp = S.lv.spawns.filter(([x, y]) => Math.abs(x - S.p.x) + Math.abs(y - S.p.y) >= 8 && !holeAt(x, y));
+    const [x, y] = sp.length ? sp[Math.floor(Math.random() * sp.length)] : S.lv.spawns[0];
+    Object.assign(g, { x, y, fx: x, fy: y, t: 1, trapped: false, wait: 1.2 });
+  }
+
+  function advance(e, dt, decide, arrive) {
+    let left = dt;
+    for (let i = 0; i < 4; i++) {
+      if (e.t < 1) { const need = (1 - e.t) / e.speed; if (need > left) { e.t += left * e.speed; return; } left -= need; e.t = 1; arrive(e); if (S.mode !== "play") return; }
+      const mv = decide(e); if (!mv) return;
+      e.speed = supp(S.grid, e.x, e.y) ? e.base : 9; e.fx = e.x; e.fy = e.y; e.x += mv[0]; e.y += mv[1]; e.t = 0; if (mv[0]) e.dir = mv[0];
+    }
+  }
+  function tryDig(dir) {
+    const p = S.p, g = S.grid, x = p.x + dir;
+    if (!solid(at(g, p.x, p.y + 1)) || at(g, x, p.y) !== " " || at(g, x, p.y + 1) !== "B" || !solid(at(g, x, p.y + 2))) return false;
+    if (S.golds.some(o => !o.got && o.x === x && o.y === p.y) || S.guards.some(o => o.x === x && o.y === p.y)) return false;
+    p.digT = .3; p.digDir = dir; p.dir = dir; sfx.dig(); return true;
+  }
+  function playerDecide(p) {
+    if (!supp(S.grid, p.x, p.y)) return [0, 1];
+    if (S.bot) botThink();
+    if (digReq && S.time - digReqT < .35) { if (tryDig(digReq)) { digReq = 0; return null; } } else digReq = 0;
+    const mv = moves(S.grid, p.x, p.y, holeAt(p.x, p.y));
+    for (let i = order.length - 1; i >= 0; i--) { const d = DIRS[order[i]]; if (mv.some(m => m[0] === d[0] && m[1] === d[1])) return d; }
+    return null;
+  }
+  function playerArrive(p) {
+    for (const o of S.golds) if (!o.got && o.x === p.x && o.y === p.y) { o.got = true; S.goldLeft--; S.score += 100; sfx.gold(); if (!S.goldLeft) revealExit(); syncUi(); }
+    if (p.y === 0 && S.goldLeft === 0) finishLevel();
+  }
+  function guardDecide(g) {
+    if (g.wait > 0) { g.wait -= curDt; return null; }
+    if (g.trapped) { g.trapT -= curDt; if (g.trapT > 0 || solid(at(S.grid, g.x, g.y - 1))) return null; g.trapped = false; return [0, -1]; }
+    const mv = moves(S.grid, g.x, g.y, false); if (!mv.length) return null;
+    if (!supp(S.grid, g.x, g.y)) return mv[0];
+    let pg = S.grid;
+    if (S.holes.size) { pg = S.grid.map(r => r.slice()); for (const o of S.holes.values()) pg[o.y][o.x] = "B"; }
+    const p = S.p, step = findPath(pg, g.x, g.y, (x, y) => x === p.x && y === p.y);
+    if (step) return step;
+    const sx = Math.sign(p.x - g.x);
+    return mv.find(m => sx && m[0] === sx) || mv[Math.floor(Math.random() * mv.length)];
+  }
+  function guardArrive(g) { if (!g.trapped && holeAt(g.x, g.y)) { g.trapped = true; g.trapT = 3.5 + Math.random() * 1.5; S.score += 75; sfx.trap(); syncUi(); } }
+  function botThink() {
+    const p = S.p, golds = new Set(S.golds.filter(o => !o.got).map(o => key(o.x, o.y)));
+    const goal = S.goldLeft ? (x, y) => golds.has(key(x, y)) : (x, y) => x === S.lv.exitX && y === 0;
+    const st = findPath(S.grid, p.x, p.y, goal, holeAt);
+    order = st ? [Object.keys(DIRS).find(k => DIRS[k][0] === st[0] && DIRS[k][1] === st[1])] : [];
+  }
+
+  function playStep(h) {
+    curDt = h; S.time += h; const p = S.p;
+    for (const [k, o] of [...S.holes]) {
+      o.t += h; if (o.t < HOLE_TIME) continue;
+      S.holes.delete(k); S.grid[o.y][o.x] = "B";
+      if (p.x === o.x && p.y === o.y) { die(); return; }
+      for (const g of S.guards) if (g.x === o.x && g.y === o.y) respawn(g);
+    }
+    trapSet.clear(); for (const g of S.guards) if (g.trapped) trapSet.add(key(g.x, g.y));
+    if (p.digT > 0) { p.digT -= h; if (p.digT <= 0) { const x = p.x + p.digDir, y = p.y + 1; S.grid[y][x] = " "; S.holes.set(key(x, y), { x, y, t: 0 }); S.fx.push({ x, y, t: 0 }); } }
+    else advance(p, h, playerDecide, playerArrive);
+    if (S.mode !== "play") return;
+    for (const g of S.guards) advance(g, h, guardDecide, guardArrive);
+    for (const g of S.guards) if (!g.trapped && g.wait <= 0) {
+      const gx = g.fx + (g.x - g.fx) * g.t, gy = g.fy + (g.y - g.fy) * g.t, px = p.fx + (p.x - p.fx) * p.t, py = p.fy + (p.y - p.fy) * p.t;
+      if (Math.abs(gx - px) < .6 && Math.abs(gy - py) < .6) { die(); return; }
+    }
+  }
+  function sub(h) {
+    if (S.paused) return;
+    if (S.mode !== "play") S.time += h;
+    for (const f of S.fx) f.t += h; S.fx = S.fx.filter(f => f.t < .5);
+    if (S.mode === "play") playStep(h);
+    else if (S.mode === "dead") { S.timer -= h; if (S.timer <= 0) { if (S.lives <= 0) { S.mode = "over"; $("#status").textContent = "Game over. Press Start to try again."; syncUi(); } else startLevel(S.L, false); } }
+    else if (S.mode === "clear") { S.timer -= h; if (S.timer <= 0) { if (S.L >= LEVELS) { S.mode = "win"; $("#status").textContent = "You cleared all 30 levels!"; syncUi(); } else startLevel(S.L + 1, false); } }
+  }
+  function step(dt) { while (dt > 1e-9) { const h = Math.min(dt, 1 / 60); sub(h); dt -= h; } }
+
+  function brick(px, py, y, s) {
+    ctx.fillStyle = s ? "#57534e" : "#b45309"; ctx.fillRect(px, py, T, T);
+    if (s) { ctx.fillStyle = "#78716c"; ctx.fillRect(px, py, T, 2); ctx.fillRect(px, py, 2, T); ctx.fillStyle = "#292524"; ctx.fillRect(px, py + T - 2, T, 2); ctx.fillRect(px + T - 2, py, 2, T); return; }
+    ctx.fillStyle = "#78350f"; ctx.fillRect(px, py + 11, T, 2); ctx.fillRect(px, py + T - 2, T, 2); ctx.fillRect(px + ((y & 1) ? 6 : 18), py, 2, 11); ctx.fillRect(px + ((y & 1) ? 18 : 6), py + 13, 2, 9);
+    ctx.fillStyle = "#d97706"; ctx.fillRect(px, py, T, 1); ctx.fillRect(px, py + 13, T, 1);
+  }
+  function ladder(px, py, a) { ctx.globalAlpha = a; ctx.fillStyle = "#fde68a"; ctx.fillRect(px + 4, py, 3, T); ctx.fillRect(px + 17, py, 3, T); ctx.fillStyle = "#d6a13a"; for (let i = 3; i < T; i += 6) ctx.fillRect(px + 7, py + i, 10, 2); ctx.globalAlpha = 1; }
+  function man(px, py, body, hat, anim, pose, dir) {
+    const a = anim ? 1 : 0;
+    ctx.fillStyle = hat; ctx.fillRect(px + 7, py + 2, 10, 3); ctx.fillStyle = "#fcd34d"; ctx.fillRect(px + 8, py + 5, 8, 6);
+    ctx.fillStyle = "#111"; ctx.fillRect(px + (dir > 0 ? 12 : 9), py + 7, 2, 2);
+    ctx.fillStyle = body; ctx.fillRect(px + 7, py + 11, 10, 7);
+    ctx.fillStyle = "#1c1917"; if (pose === "walk") { ctx.fillRect(px + 7 + a, py + 18, 4, 6); ctx.fillRect(px + 13 - a, py + 18, 4, 6); } else { ctx.fillRect(px + 7, py + 18, 4, 5 + a); ctx.fillRect(px + 13, py + 18, 4, 6 - a); }
+    ctx.fillStyle = body; if (pose === "walk") { ctx.fillRect(px + 4, py + 12 + a, 3, 6); ctx.fillRect(px + 17, py + 12 - a, 3, 6); } else { ctx.fillRect(px + 4, py + 3 + a * 3, 3, 9); ctx.fillRect(px + 17, py + 6 - a * 3, 3, 9); }
+  }
+  function ent(e, body, hat) {
+    const x = e.fx + (e.x - e.fx) * e.t, y = e.fy + (e.y - e.fy) * e.t, tile = at(S.grid, e.x, e.y);
+    man(x * T, y * T, body, hat, Math.floor((x + y) * 3) & 1, tile === "L" ? "climb" : tile === "R" ? "hang" : "walk", e.dir);
+  }
+  function drawBoard() {
+    ctx.fillStyle = "#0c0a09"; ctx.fillRect(0, 0, W * T, H * T);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = S.grid[y][x], px = x * T, py = y * T;
+      if (c === "B" || c === "S") brick(px, py, y, c === "S"); else if (c === "L") ladder(px, py, 1);
+      else if (c === "R") { ctx.fillStyle = "#d6d3d1"; ctx.fillRect(px, py + 4, T, 3); ctx.fillStyle = "#78716c"; ctx.fillRect(px, py + 7, T, 1); }
+    }
+    if (!S.exit) { const ex = S.lv.exitX; ladder(ex * T, 0, .13); ladder(ex * T, T, .13); }
+    for (const o of S.holes.values()) { const left = HOLE_TIME - o.t; if (left < 1.2) { ctx.globalAlpha = 1 - left / 1.2; ctx.fillStyle = "#b45309"; ctx.fillRect(o.x * T, o.y * T + (left < .5 ? 8 : 14), T, T - (left < .5 ? 8 : 14)); ctx.globalAlpha = 1; } }
+    for (const f of S.fx) { ctx.fillStyle = "#fbbf24"; for (let i = 0; i < 6; i++) ctx.fillRect(f.x * T + 4 + i * 3 + Math.sin(i * 4) * 3, f.y * T - f.t * 30 + (i % 3) * 5, 2, 2); }
+    for (const o of S.golds) if (!o.got) { const px = o.x * T, py = o.y * T; ctx.fillStyle = "#a16207"; ctx.fillRect(px + 4, py + 15, 16, 8); ctx.fillStyle = "#facc15"; ctx.fillRect(px + 5, py + 13, 14, 8); ctx.fillStyle = "#fef08a"; ctx.fillRect(px + 7, py + 14, 8, 2); if (Math.floor(S.time * 4 + o.x) & 1) ctx.fillRect(px + 17, py + 9, 2, 2); }
+    for (const g of S.guards) { if (g.wait > 0 && Math.floor(S.time * 10) & 1) continue; ent(g, g.trapped ? "#fb923c" : "#ef4444", "#7f1d1d"); }
+    if (S.p && !S.p.dead) ent(S.p, "#38bdf8", "#fde047"); else if (S.p) { const px = S.p.x * T, py = S.p.y * T; ctx.fillStyle = "#38bdf8"; ctx.fillRect(px + 4, py + 18, 16, 4); ctx.fillStyle = "#fcd34d"; ctx.fillRect(px + 2, py + 16, 6, 6); }
+  }
+  function text(s, x, y, size, color) { ctx.font = `bold ${size}px monospace`; ctx.textAlign = "center"; ctx.fillStyle = "#000"; ctx.fillText(s, x + 2, y + 2); ctx.fillStyle = color; ctx.fillText(s, x, y); }
+  function banner(lines) { ctx.fillStyle = "rgb(12 10 9 / 78%)"; ctx.fillRect(0, 120, W * T, 140); lines.forEach(([s, size, color], i) => text(s, W * T / 2, 175 + i * 36, size, color)); }
+  function draw() {
+    if (S.mode === "title" || !S.grid) {
+      ctx.fillStyle = "#0c0a09"; ctx.fillRect(0, 0, W * T, H * T);
+      for (let x = 0; x < W; x++) { brick(x * T, 14 * T, 14, false); brick(x * T, 15 * T, 15, true); }
+      for (let i = 0; i < 9; i++) { const px = 40 + i * 62, py = 14 * T - 12 - (i % 3) * 9; ctx.fillStyle = "#a16207"; ctx.fillRect(px, py + 3, 28, 10); ctx.fillStyle = "#facc15"; ctx.fillRect(px + 1, py, 26, 10); ctx.fillStyle = "#fef08a"; ctx.fillRect(px + 4, py + 2, 12, 2); }
+      man(100 + ((S.time * 60) % 380), 14 * T - 24, "#38bdf8", "#fde047", Math.floor(S.time * 6) & 1, "walk", 1);
+      text("GOLD RAIDER", W * T / 2, 130, 56, "#fde047"); text("Grab the gold. Trap the guards.", W * T / 2, 175, 20, "#fef3c7");
+      text("Press Start or Enter", W * T / 2, 230, 22, "#86efac"); text(`Best ${saved.best}  ·  Level ${saved.unlocked} unlocked`, W * T / 2, 270, 16, "#d6d3d1");
+      return;
+    }
+    drawBoard();
+    if (S.paused) banner([["PAUSED", 40, "#fde047"], ["Press P to resume", 18, "#fef3c7"]]);
+    else if (S.mode === "dead") banner([["CAUGHT!", 40, "#f87171"], [S.lives > 0 ? `${S.lives} lives left` : "No lives left", 18, "#fef3c7"]]);
+    else if (S.mode === "clear") banner([["LEVEL CLEAR!", 40, "#86efac"], [`Score ${S.score}`, 18, "#fef3c7"]]);
+    else if (S.mode === "over") banner([["GAME OVER", 40, "#f87171"], [`Score ${S.score}`, 18, "#fef3c7"], ["Press Start to retry", 16, "#d6d3d1"]]);
+    else if (S.mode === "win") banner([["YOU WIN!", 40, "#fde047"], ["All 30 levels cleared", 18, "#fef3c7"], [`Score ${S.score}`, 16, "#d6d3d1"]]);
+    else if (S.mode === "play" && S.time < 1.6) text(`Level ${S.L}`, W * T / 2, 190, 36, "#fde047");
+  }
+
+  function syncUi() {
+    $("#level").textContent = S.L; $("#gold").textContent = S.goldLeft; $("#lives").textContent = S.lives; $("#score").textContent = S.score; $("#best").textContent = saved.best;
+    $("#play").textContent = S.mode === "play" || S.mode === "dead" ? "New game (level " + saved.unlocked + ")" : `Start (level ${saved.unlocked})`;
+    $("#sound").textContent = `Sound: ${saved.sound ? "on" : "off"}`;
+  }
+  function buildLevelGrid() {
+    const box = $("#levels"); box.innerHTML = "";
+    for (let i = 1; i <= LEVELS; i++) { const b = document.createElement("button"); b.type = "button"; b.textContent = i <= (saved.cleared || 0) ? i + "✓" : i; b.disabled = i > saved.unlocked; b.addEventListener("click", () => { box.classList.remove("show"); startLevel(i, true); }); box.appendChild(b); }
+  }
+  function begin() { $("#levels").classList.remove("show"); startLevel(Math.min(saved.unlocked, LEVELS), true); }
+  $("#play").addEventListener("click", begin);
+  $("#levelsBtn").addEventListener("click", () => { buildLevelGrid(); $("#levels").classList.toggle("show"); });
+  $("#restart").addEventListener("click", () => { if (S.grid && S.mode !== "title") startLevel(S.L, S.mode === "over"); });
+  $("#sound").addEventListener("click", () => { saved.sound = !saved.sound; save(); syncUi(); });
+  const keyMap = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", a: "left", d: "right", w: "up", s: "down", A: "left", D: "right", W: "up", S: "down" };
+  const press = k => { order = order.filter(o => o !== k); order.push(k); }, release = k => { order = order.filter(o => o !== k); };
+  const dig = d => { digReq = d; digReqT = S.time; };
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = keyMap[e.key];
+    if (k) { e.preventDefault(); if (!e.repeat) press(k); }
+    else if (e.key === "z" || e.key === "Z") dig(-1); else if (e.key === "x" || e.key === "X") dig(1);
+    else if (e.key === "r" || e.key === "R") $("#restart").click();
+    else if (e.key === "p" || e.key === "P") { if (S.mode === "play") S.paused = !S.paused; }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (S.mode === "title" || S.mode === "over" || S.mode === "win") begin(); }
+  });
+  document.addEventListener("keyup", e => { const k = keyMap[e.key]; if (k) release(k); });
+  document.querySelectorAll("[data-key]").forEach(b => { const k = b.dataset.key; b.addEventListener("pointerdown", e => { e.preventDefault(); press(k); }); ["pointerup", "pointerleave", "pointercancel"].forEach(n => b.addEventListener(n, () => release(k))); });
+  document.querySelectorAll("[data-dig]").forEach(b => b.addEventListener("pointerdown", e => { e.preventDefault(); dig(+b.dataset.dig); }));
+  window.addEventListener("blur", () => { order = []; });
+
+  let last = performance.now();
+  function frame(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; step(dt); draw(); requestAnimationFrame(frame); }
+  syncUi(); draw(); requestAnimationFrame(frame);
+
+  window.goldRaider = { step, state: S, start: n => startLevel(n, true), bot: on => { S.bot = on; }, noGuards: on => { S.noGuards = on; }, level: getLevel, verify, draw, LEVELS };
+})();
+</script><script src="../ads.js"></script></body></html>

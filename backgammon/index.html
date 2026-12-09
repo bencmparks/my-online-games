@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Backgammon | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #451a03; color: #fef3c7; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #451a03, #78350f); }
+    main { width: min(100%, 56rem); padding: 1.25rem; border: .2rem solid #fcd34d; border-radius: 1.25rem; background: rgb(69 26 3 / 90%); text-align: center; } a { color: #fde68a; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #fcd34d; border-radius: .6rem; background: #3b1d08; touch-action: manipulation; }
+    button, select { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde68a; color: #451a03; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: default; }
+    .bar { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin: .4rem 0; } #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; } #record { color: #fcd34d; font-size: .9rem; } p { margin: .3rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🎲 Backgammon</h1>
+  <p>White moves 24 → 1 and bears off from the bottom right. Black moves 1 → 24. Hit blots, then bring all 15 checkers home and off.</p>
+  <div class="bar">
+    <select id="mode" aria-label="Mode"><option value="robot">vs Robot</option><option value="hot">2 Players (hot seat)</option><option value="watch">Watch robots</option></select>
+    <select id="level" aria-label="Robot level"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select>
+    <button id="new" type="button">New game</button><button id="roll" type="button">🎲 Roll</button><button id="undo" type="button">↩ Undo</button><button id="sound" type="button">🔊 Sound</button>
+  </div>
+  <canvas id="c" width="820" height="560" aria-label="Backgammon board"></canvas>
+  <p id="status" aria-live="polite"></p><p id="record"></p>
+  <p>Click a checker, then a highlighted point (or the tray to bear off). Space rolls, U undoes.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 820, H = 560, PW = 58, BARW = 36, LX = 18, TOP = 18, BOT = 542, PH = 220, R = 24;
+  const cv = document.querySelector("#c"), ctx = cv.getContext("2d"), $ = s => document.querySelector(s);
+  const statusEl = $("#status"), recEl = $("#record");
+  const saved = GameProfiles.getGame("backgammon", { rec: {} });
+  if (!saved.rec) saved.rec = {};
+  let soundOn = localStorage.getItem("backgammonSound") !== "off";
+  let SPEED = 1; // delay multiplier (tests use 0)
+  let G = null, token = 0, rolling = null, sel = null, last = null;
+
+  // ---------- engine ----------
+  // pts[i] > 0: white (player 0) checkers on point i+1, < 0: black. White moves toward 0, black toward 23.
+  const newState = () => { const pts = Array(24).fill(0); pts[5] = 5; pts[7] = 3; pts[12] = 5; pts[23] = 2; pts[18] = -5; pts[16] = -3; pts[11] = -5; pts[0] = -2; return { pts, bar: [0, 0], off: [0, 0] }; };
+  const clone = s => ({ pts: s.pts.slice(), bar: s.bar.slice(), off: s.off.slice() });
+  const sgn = p => p === 0 ? 1 : -1;
+  const own = (s, p, i) => s.pts[i] * sgn(p) > 0;
+  const oppCount = (s, p, i) => Math.max(0, -s.pts[i] * sgn(p));
+  const ownCount = (s, p, i) => Math.max(0, s.pts[i] * sgn(p));
+  function allHome(s, p) { if (s.bar[p]) return false; for (let i = 0; i < 24; i++) if (own(s, p, i) && (p === 0 ? i > 5 : i < 18)) return false; return true; }
+  function moves(s, p, die) {
+    const out = [];
+    if (s.bar[p] > 0) { const t = p === 0 ? 24 - die : die - 1; if (oppCount(s, p, t) <= 1) out.push({ from: -1, to: t, die }); return out; }
+    const home = allHome(s, p), d = p === 0 ? -1 : 1;
+    for (let f = 0; f < 24; f++) {
+      if (!own(s, p, f)) continue;
+      const t = f + d * die;
+      if (t >= 0 && t <= 23) { if (oppCount(s, p, t) <= 1) out.push({ from: f, to: t, die }); continue; }
+      if (!home) continue;
+      let ok = p === 0 ? t === -1 : t === 24;
+      if (!ok) { ok = true; for (let g = 0; g < 24; g++) if (own(s, p, g) && (p === 0 ? g > f : g < f)) { ok = false; break; } }
+      if (ok) out.push({ from: f, to: -2, die });
+    }
+    return out;
+  }
+  function apply(s, p, m) {
+    const sg = sgn(p);
+    if (m.from === -1) s.bar[p]--; else s.pts[m.from] -= sg;
+    if (m.to === -2) s.off[p]++;
+    else { if (oppCount(s, p, m.to) === 1) { s.pts[m.to] = 0; s.bar[1 - p]++; } s.pts[m.to] += sg; }
+  }
+  const mkey = m => m.from + "," + m.to + "," + m.die;
+  // All maximal plays (must use as many dice as possible; the larger die if only one can be used).
+  function plays(s, p, dice) {
+    let cur = [{ st: s, rem: dice.slice(), firsts: new Map() }], L = 0;
+    for (;;) {
+      const next = new Map();
+      for (const n of cur) {
+        for (const die of [...new Set(n.rem)]) for (const m of moves(n.st, p, die)) {
+          const st2 = clone(n.st); apply(st2, p, m);
+          const rem2 = n.rem.slice(); rem2.splice(rem2.indexOf(die), 1);
+          const key = st2.pts.join() + "|" + st2.bar + "|" + st2.off + "|" + rem2.slice().sort();
+          const firsts = L === 0 ? new Map([[mkey(m), m]]) : n.firsts;
+          const ex = next.get(key);
+          if (ex) firsts.forEach((v, k) => ex.firsts.set(k, v));
+          else next.set(key, { st: st2, rem: rem2, firsts: new Map(firsts), seq: (n.seq || []).concat(m) });
+        }
+      }
+      if (!next.size) break;
+      cur = [...next.values()]; L++;
+    }
+    if (L === 1 && dice[0] !== dice[1]) {
+      const mx = Math.max(dice[0], dice[1]);
+      if (cur.some(n => n.seq[0].die === mx)) cur = cur.filter(n => n.seq[0].die === mx);
+    }
+    if (L === 0) cur = [];
+    const firsts = new Map();
+    cur.forEach(n => n.firsts.forEach((v, k) => firsts.set(k, v)));
+    return { L, nodes: cur, firsts: [...firsts.values()] };
+  }
+  const pip = (s, p) => { let t = 25 * s.bar[p]; for (let i = 0; i < 24; i++) if (own(s, p, i)) t += ownCount(s, p, i) * (p === 0 ? i + 1 : 24 - i); return t; };
+  function contact(s) {
+    if (s.bar[0] || s.bar[1]) return true;
+    let maxW = -1, minB = 99;
+    for (let i = 0; i < 24; i++) { if (s.pts[i] > 0) maxW = i; if (s.pts[i] < 0 && i < minB) minB = i; }
+    return minB < maxW;
+  }
+  // Number of the 36 rolls with which the opponent can hit a blot of player p on point b.
+  function shots(s, p, b) {
+    const q = 1 - p, dq = q === 0 ? -1 : 1, srcs = [];
+    if (s.bar[q]) srcs.push(q === 0 ? 24 : -1);
+    else for (let i = 0; i < 24; i++) if (own(s, q, i)) srcs.push(i);
+    const open = i => i >= 0 && i <= 23 && ownCount(s, p, i) < 2;
+    let n = 0;
+    for (let x = 1; x <= 6; x++) for (let y = 1; y <= 6; y++) {
+      let hit = false;
+      for (const f of srcs) {
+        const d = (b - f) * dq; if (d <= 0) continue;
+        if (x === d || y === d) { hit = true; break; }
+        if (x !== y && x + y === d && (open(f + dq * x) || open(f + dq * y))) { hit = true; break; }
+        if (x === y && d % x === 0 && d / x <= 4) { let ok = true; for (let k = 1; k < d / x; k++) if (!open(f + dq * x * k)) ok = false; if (ok) { hit = true; break; } }
+      }
+      if (hit) n++;
+    }
+    return n;
+  }
+  function evalState(s, p, hard) {
+    const q = 1 - p, con = contact(s);
+    let sc = (pip(s, q) - pip(s, p)) * (con ? 1 : 1.5) + 18 * (s.off[p] - s.off[q]) - 16 * s.bar[p] + (hard ? 14 : 10) * s.bar[q];
+    let run = 0;
+    for (let k = 0; k < 24; k++) {
+      const i = p === 0 ? k : 23 - k, c = ownCount(s, p, i);
+      if (c >= 2) { sc += 4; run++; if (hard) { sc += run >= 2 ? run : 0; if (p === 0 ? i <= 5 : i >= 18) sc += 3; } } else run = 0;
+      if (c === 1 && con) {
+        if (hard) sc -= shots(s, p, i) / 36 * (25 + (p === 0 ? i + 1 : 24 - i)); else sc -= 5;
+      }
+    }
+    return sc;
+  }
+  function robotPick(s, p, dice, level) {
+    const pl = plays(s, p, dice); if (!pl.nodes.length) return null;
+    if (level === "easy") return pl.nodes[Math.floor(Math.random() * pl.nodes.length)].seq;
+    let best = null, bs = -1e9;
+    for (const n of pl.nodes) { const v = evalState(n.st, p, level === "hard") + (level === "normal" ? Math.random() * 3 : 0); if (v > bs) { bs = v; best = n; } }
+    return best.seq;
+  }
+
+  // ---------- sound ----------
+  let ac = null;
+  function beep(f, d = .08, type = "sine", vol = .08) {
+    if (!soundOn) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.value = vol;
+      g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d); o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    } catch (e) {}
+  }
+  const sClick = () => beep(300, .07, "triangle", .12), sHit = () => { beep(150, .15, "sawtooth", .08); }, sDice = () => beep(500 + Math.random() * 300, .04, "square", .04), sWin = () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .2), i * 120));
+
+  // ---------- game flow ----------
+  const names = ["White", "Black"];
+  const isRobot = p => G.mode === "watch" || (G.mode === "robot" && p === 1);
+  const delay = (fn, ms) => { const t = token; setTimeout(() => { if (t === token) fn(); }, ms * SPEED); };
+  function snapshot() { return { st: clone(G), rem: G.rem.slice(), used: G.used.slice() }; }
+  function newGame(mode, level) {
+    token++; rolling = null; sel = null; last = null;
+    G = Object.assign(newState(), { mode: mode || $("#mode").value, level: level || $("#level").value, turn: Math.random() < .5 ? 0 : 1, phase: "roll", dice: [], rem: [], used: [], hist: [], plan: null, moveCount: 0, turns: 0, winner: -1 });
+    $("#level").style.display = G.mode === "hot" ? "none" : "";
+    startTurn(); updateUI();
+  }
+  function startTurn() {
+    G.phase = "roll"; G.dice = []; G.rem = []; G.used = []; G.hist = []; G.plan = null; sel = null;
+    say(`${names[G.turn]} to roll${isRobot(G.turn) ? " (robot)" : ""}.`);
+    if (isRobot(G.turn)) delay(roll, 600);
+    updateUI();
+  }
+  function roll() {
+    if (!G || G.phase !== "roll" || G.winner >= 0 || rolling) return;
+    const t = token; rolling = { until: performance.now() + 650 * SPEED, a: 1, b: 1 };
+    G.phase = "rolling"; updateUI();
+    const tick = () => {
+      if (t !== token) return;
+      if (performance.now() < rolling.until) { rolling.a = 1 + Math.floor(Math.random() * 6); rolling.b = 1 + Math.floor(Math.random() * 6); sDice(); setTimeout(tick, 70); draw(); return; }
+      rolling = null;
+      const a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6);
+      G.dice = a === b ? [a, a, a, a] : [a, b]; G.rem = G.dice.slice(); G.used = G.dice.map(() => false);
+      G.plan = plays(G, G.turn, G.rem); G.phase = "move"; G.hist = [snapshot()];
+      if (!G.plan.L) { say(`${names[G.turn]} rolled ${a}-${b} and has no legal move.`); updateUI(); delay(endTurn, 1100); return; }
+      say(`${names[G.turn]} rolled ${a}-${b}${a === b ? " (doubles, 4 moves)" : ""}.`);
+      updateUI();
+      if (isRobot(G.turn)) robotPlay();
+    };
+    tick();
+  }
+  function robotPlay() {
+    const seq = robotPick(G, G.turn, G.rem, G.level);
+    const t = token; let i = 0;
+    const step = () => { if (t !== token) return; if (i >= seq.length) { endTurn(); return; } doMove(seq[i++], true); if (G.phase !== "over") delay(step, 450); };
+    delay(step, 500);
+  }
+  function doMove(m, robot) {
+    const p = G.turn, hit = m.to >= 0 && oppCount(G, p, m.to) === 1;
+    apply(G, p, m); G.moveCount++;
+    const k = G.dice.findIndex((v, i) => v === m.die && !G.used[i]); G.used[k] = true; G.rem.splice(G.rem.indexOf(m.die), 1);
+    last = m; sel = null; hit ? sHit() : sClick();
+    if (G.off[p] === 15) { finish(p); return; }
+    G.plan = plays(G, p, G.rem);
+    if (!robot) {
+      G.hist.push(snapshot());
+      if (!G.plan.L) { say(G.rem.length ? "No more legal moves." : "Turn complete."); delay(endTurn, G.rem.length ? 900 : 350); }
+    }
+    updateUI();
+  }
+  function endTurn() {
+    if (!G || G.phase === "over") return;
+    G.turn = 1 - G.turn; G.turns++; startTurn();
+  }
+  function finish(p) {
+    G.phase = "over"; G.winner = p;
+    const q = 1 - p, kind = G.off[q] > 0 ? "" : (G.bar[q] || (p === 0 ? G.pts.some((v, i) => v < 0 && i >= 18) : G.pts.some((v, i) => v > 0 && i <= 5))) ? " Backgammon!" : " Gammon!";
+    say(`${names[p]} wins!${kind}`); sWin();
+    const key = G.mode === "hot" ? "hot" : G.mode === "robot" ? "robot-" + G.level : null;
+    if (key) {
+      const r = saved.rec[key] || (saved.rec[key] = [0, 0]);
+      r[p]++;
+      GameProfiles.saveGame("backgammon", saved);
+    }
+    updateUI();
+  }
+  function undo() {
+    if (!G || G.phase !== "move" || isRobot(G.turn) || G.hist.length < 2) return;
+    G.hist.pop(); const h = G.hist[G.hist.length - 1];
+    G.pts = h.st.pts.slice(); G.bar = h.st.bar.slice(); G.off = h.st.off.slice(); G.rem = h.rem.slice(); G.used = h.used.slice();
+    G.plan = plays(G, G.turn, G.rem); sel = null; last = null; token++; sClick();
+    say(`${names[G.turn]}: move undone.`); updateUI();
+  }
+
+  // ---------- input ----------
+  function hitTest(x, y) {
+    if (x >= 758) return "off";
+    if (x >= LX + 6 * PW && x < LX + 6 * PW + BARW) return "bar";
+    let c = -1;
+    for (let k = 0; k < 12; k++) { const cx = colX(k); if (x >= cx && x < cx + PW) c = k; }
+    if (c < 0) return null;
+    return y < H / 2 ? 12 + c : 11 - c;
+  }
+  function click(target) {
+    if (!G) return;
+    if (G.phase === "roll" && !isRobot(G.turn)) { roll(); return; }
+    if (G.phase !== "move" || isRobot(G.turn) || target == null) return;
+    const src = t => t === "bar" ? -1 : t, firsts = G.plan.firsts;
+    if (sel !== null && target !== sel) {
+      const dest = target === "off" ? -2 : target;
+      const c = firsts.filter(m => m.from === sel && m.to === dest).sort((a, b) => a.die - b.die)[0];
+      if (c) { doMove(c, false); return; }
+    }
+    if (target !== "off" && firsts.some(m => m.from === src(target))) { sel = src(target) === sel ? null : src(target); sClick(); } else sel = null;
+    draw();
+  }
+  cv.addEventListener("pointerdown", e => {
+    const r = cv.getBoundingClientRect(); click(hitTest((e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height)); e.preventDefault();
+  });
+  addEventListener("keydown", e => { if (e.code === "Space" && G && G.phase === "roll" && !isRobot(G.turn)) { e.preventDefault(); roll(); } else if (e.key === "u" || e.key === "U") undo(); });
+  $("#new").onclick = () => newGame(); $("#roll").onclick = () => { if (G && !isRobot(G.turn)) roll(); }; $("#undo").onclick = undo;
+  $("#mode").onchange = () => newGame(); $("#level").onchange = () => newGame();
+  $("#sound").onclick = () => { soundOn = !soundOn; localStorage.setItem("backgammonSound", soundOn ? "on" : "off"); updateUI(); beep(440); };
+
+  function say(t) { statusEl.textContent = t; }
+  function updateUI() {
+    $("#roll").disabled = !G || G.phase !== "roll" || isRobot(G.turn);
+    $("#undo").disabled = !G || G.phase !== "move" || isRobot(G.turn) || G.hist.length < 2;
+    $("#sound").textContent = soundOn ? "🔊 Sound" : "🔇 Muted";
+    const r = saved.rec, f = k => r[k] ? `${r[k][0]}–${r[k][1]}` : "0–0";
+    recEl.textContent = `Record (wins–losses) · Easy ${f("robot-easy")} · Normal ${f("robot-normal")} · Hard ${f("robot-hard")} · 2 Players White–Black ${f("hot")}`;
+    draw();
+  }
+
+  // ---------- drawing ----------
+  const colX = c => LX + c * PW + (c >= 6 ? BARW : 0);
+  const ptCol = i => i >= 12 ? i - 12 : 11 - i;
+  const isTop = i => i >= 12;
+  function stackPos(i, k, n) {
+    const sp = n <= 5 ? 2 * R - 2 : (PH - 2 * R) / (n - 1), x = colX(ptCol(i)) + PW / 2;
+    return [x, isTop(i) ? TOP + R + 2 + k * sp : BOT - R - 2 - k * sp];
+  }
+  const grain = (() => { let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; return Array.from({ length: 160 }, () => [r(), r(), r()]); })();
+  function wood(x, y, w, h, base, dark) {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, base); g.addColorStop(.5, dark); g.addColorStop(1, base);
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.strokeStyle = "rgba(0,0,0,.12)"; ctx.lineWidth = 1;
+    for (const [a, b, d] of grain) { ctx.beginPath(); const yy = y + b * h; ctx.moveTo(x, yy); ctx.bezierCurveTo(x + w * .3, yy + (d - .5) * 14, x + w * .6, yy - (d - .5) * 14, x + w, yy + (a - .5) * 8); ctx.stroke(); }
+    ctx.restore();
+  }
+  function checker(x, y, p, glow) {
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2;
+    const g = ctx.createRadialGradient(x - 7, y - 8, 3, x, y, R);
+    if (p === 0) { g.addColorStop(0, "#fffdf5"); g.addColorStop(1, "#d6c7a1"); } else { g.addColorStop(0, "#5b4638"); g.addColorStop(1, "#140b06"); }
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R - 1, 0, 7); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = p === 0 ? "#a8956a" : "#000"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, R - 1, 0, 7); ctx.stroke();
+    ctx.strokeStyle = p === 0 ? "rgba(150,130,90,.6)" : "rgba(255,255,255,.18)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, R - 8, 0, 7); ctx.stroke();
+    if (glow) { ctx.strokeStyle = glow; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, R + 2, 0, 7); ctx.stroke(); }
+  }
+  function die(x, y, v, size, used, p) {
+    ctx.save(); ctx.globalAlpha = used ? .35 : 1; ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+    ctx.fillStyle = p === 0 ? "#fffdf5" : "#e5e7eb"; ctx.beginPath(); ctx.roundRect(x - size / 2, y - size / 2, size, size, 7); ctx.fill(); ctx.shadowColor = "transparent";
+    ctx.strokeStyle = "#78716c"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.fillStyle = "#1c1917";
+    const o = size * .26, pos = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] }[v];
+    for (const [a, b] of pos) { ctx.beginPath(); ctx.arc(x + a * o, y + b * o, size * .08, 0, 7); ctx.fill(); }
+    ctx.restore();
+  }
+  function draw() {
+    if (!G) return;
+    wood(0, 0, W, H, "#7c3f12", "#5a2a0a");
+    ctx.strokeStyle = "#2b1305"; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+    for (const [x0, w] of [[LX, 6 * PW], [LX + 6 * PW + BARW, 6 * PW]]) { wood(x0, TOP, w, BOT - TOP, "#a9794a", "#8c5e34"); ctx.fillStyle = "rgba(60,30,8,.25)"; ctx.fillRect(x0, TOP, w, BOT - TOP); }
+    wood(LX + 6 * PW, TOP, BARW, BOT - TOP, "#4a210a", "#341606");
+    wood(758, TOP, 44, BOT - TOP, "#5a2a0a", "#3d1c07");
+    ctx.strokeStyle = "rgba(0,0,0,.5)"; ctx.lineWidth = 2; ctx.strokeRect(LX, TOP, 12 * PW + BARW, BOT - TOP); ctx.strokeRect(758, TOP, 44, BOT - TOP);
+    const dests = new Map(), movable = new Set();
+    if (G.phase === "move" && !isRobot(G.turn) && G.plan) G.plan.firsts.forEach(m => { movable.add(m.from); if (sel !== null && m.from === sel) dests.set(m.to, true); });
+    for (let i = 0; i < 24; i++) {
+      const c = ptCol(i), x = colX(c), top = isTop(i), light = (c + (top ? 1 : 0)) % 2 === 0;
+      ctx.fillStyle = light ? "#f0d9a8" : "#7f1d1d"; ctx.beginPath();
+      if (top) { ctx.moveTo(x + 3, TOP); ctx.lineTo(x + PW - 3, TOP); ctx.lineTo(x + PW / 2, TOP + PH); } else { ctx.moveTo(x + 3, BOT); ctx.lineTo(x + PW - 3, BOT); ctx.lineTo(x + PW / 2, BOT - PH); }
+      ctx.closePath(); ctx.fill();
+      if (dests.has(i)) { ctx.fillStyle = "rgba(34,197,94,.55)"; ctx.fill(); }
+      ctx.fillStyle = "rgba(255,243,199,.7)"; ctx.font = "10px Arial"; ctx.textAlign = "center"; ctx.fillText(i + 1, x + PW / 2, top ? TOP - 5 : BOT + 12);
+    }
+    if (last && last.to >= 0) { ctx.strokeStyle = "rgba(250,204,21,.8)"; ctx.lineWidth = 3; ctx.strokeRect(colX(ptCol(last.to)) + 3, isTop(last.to) ? TOP : BOT - PH, PW - 6, PH); }
+    for (let i = 0; i < 24; i++) {
+      const v = G.pts[i]; if (!v) continue; const p = v > 0 ? 0 : 1, n = Math.abs(v);
+      for (let k = 0; k < n; k++) { const [x, y] = stackPos(i, k, n); checker(x, y, p, k === n - 1 && (sel === i ? "#facc15" : movable.has(i) ? "rgba(34,197,94,.9)" : null)); if (k === n - 1 && n > 5) { ctx.fillStyle = p ? "#fff" : "#111"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center"; ctx.fillText(n, x, y + 5); } }
+    }
+    const bx = LX + 6 * PW + BARW / 2;
+    for (let p = 0; p < 2; p++) for (let k = 0; k < G.bar[p]; k++) {
+      const sp = Math.min(2 * R - 2, 100 / Math.max(1, G.bar[p] - 1)); checker(bx, p === 0 ? H / 2 + 44 + k * sp : H / 2 - 44 - k * sp, p, k === G.bar[p] - 1 && movable.has(-1) ? (sel === -1 ? "#facc15" : "rgba(34,197,94,.9)") : null);
+    }
+    if (dests.has(-2)) { ctx.fillStyle = "rgba(34,197,94,.4)"; ctx.fillRect(758, TOP, 44, BOT - TOP); }
+    for (let p = 0; p < 2; p++) for (let k = 0; k < G.off[p]; k++) {
+      const y = p === 0 ? BOT - 6 - k * 13 : TOP + 6 + k * 13; ctx.fillStyle = p === 0 ? "#f5ecd0" : "#1b120b"; ctx.strokeStyle = p === 0 ? "#a8956a" : "#000"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(764, p === 0 ? y - 11 : y - 1, 32, 11, 2); ctx.fill(); ctx.stroke();
+    }
+    const dx = G.turn === 0 ? LX + 6 * PW + BARW + 3 * PW : LX + 3 * PW;
+    if (rolling) { const t = performance.now() * .02; die(dx - 28, H / 2 + Math.sin(t) * 3, rolling.a, 38, false, G.turn); die(dx + 28, H / 2 + Math.cos(t) * 3, rolling.b, 38, false, G.turn); }
+    else if (G.dice.length) {
+      const n = G.dice.length, s = n === 4 ? 32 : 38, gap = s + 8;
+      G.dice.forEach((v, i) => die(dx + (i - (n - 1) / 2) * gap, H / 2, v, s, G.used[i], G.turn));
+    } else if (G.phase === "roll" && !isRobot(G.turn)) { ctx.fillStyle = "rgba(255,243,199,.9)"; ctx.font = "bold 16px Arial"; ctx.textAlign = "center"; ctx.fillText("Tap to roll", dx, H / 2 + 5); }
+    ctx.fillStyle = G.turn === 0 ? "#fffdf5" : "#140b06"; ctx.strokeStyle = "#fcd34d"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, H / 2, 9, 0, 7); ctx.fill(); ctx.stroke();
+    if (G.phase === "over") { ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, H / 2 - 50, W, 100); ctx.fillStyle = "#fde68a"; ctx.font = "bold 40px Arial"; ctx.textAlign = "center"; ctx.fillText(`${names[G.winner]} wins!`, W / 2, H / 2 + 8); ctx.font = "16px Arial"; ctx.fillText("Press New game to play again", W / 2, H / 2 + 34); }
+  }
+
+  // ---------- test hooks ----------
+  window.__bg = {
+    get game() { return G; }, newState, clone, moves, apply, plays, pip, robotPick, evalState, allHome,
+    setSpeed: v => { SPEED = v; },
+    start: (mode, level) => newGame(mode, level), click, hitTest, undo, saved,
+    // Pure logical game between two robot levels; checks invariants on every move.
+    sim(levels, maxTurns = 600) {
+      const s = newState(); let p = Math.random() < .5 ? 0 : 1, t = 0;
+      const chk = () => { let w = s.bar[0] + s.off[0], b = s.bar[1] + s.off[1]; s.pts.forEach(v => v > 0 ? w += v : b -= v); if (w !== 15 || b !== 15) throw new Error("checker count " + w + "/" + b); };
+      while (t++ < maxTurns) {
+        const a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6), dice = a === b ? [a, a, a, a] : [a, b];
+        const pl = plays(s, p, dice), seq = robotPick(s, p, dice, levels[p]);
+        if (!pl.nodes.length) { if (seq) throw new Error("seq without play"); }
+        else {
+          if (seq.length !== pl.L) throw new Error("not maximal");
+          for (const m of seq) {
+            if (!moves(s, p, m.die).some(x => x.from === m.from && x.to === m.to)) throw new Error("illegal move " + JSON.stringify(m));
+            apply(s, p, m); chk();
+          }
+        }
+        if (s.off[p] === 15) return { winner: p, turns: t, off: s.off.slice() };
+        p = 1 - p;
+      }
+      return { winner: -1, turns: t };
+    }
+  };
+  newGame("robot");
+})();
+</script><script src="../ads.js"></script></body>
+</html>

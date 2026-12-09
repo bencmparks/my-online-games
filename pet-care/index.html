@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pet Care | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #831843; color: #fdf2f8; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #581c87, #9d174d); }
+    main { width: min(100%, 37rem); padding: 1.25rem; border: .2rem solid #f9a8d4; border-radius: 1.25rem; background: rgb(76 5 54 / 88%); text-align: center; position: relative; } a { color: #fbcfe8; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: min(100%, 25rem); height: auto; margin: .6rem auto; border: .2rem solid #f9a8d4; border-radius: .6rem; background: #1e1b4b; image-rendering: pixelated; touch-action: none; }
+    button { padding: .6rem .9rem; border: 0; border-radius: .5rem; background: #fde68a; color: #581c87; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .45; cursor: not-allowed; } button.alt { background: #f9a8d4; }
+    .row { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin: .5rem 0; }
+    .meters { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .8rem; text-align: left; font-size: .85rem; }
+    .bar { height: .7rem; border-radius: .4rem; background: #3b0764; overflow: hidden; margin-top: .1rem; } .bar i { display: block; height: 100%; width: 0; transition: width .3s; }
+    #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; }
+    #panel, #memory { margin: .5rem 0; padding: .6rem; border-radius: .6rem; background: rgb(255 255 255 / 8%); }
+    #memory .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; max-width: 20rem; margin: .5rem auto; } #memory button { height: 3.6rem; font-size: 1.8rem; padding: 0; }
+    .hidden { display: none !important; }
+    .adopt button { font-size: 1.6rem; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🐾 Pet Care</h1>
+  <div id="adopt" class="hidden"><p>Adopt a pet! Pick one and give it a name.</p>
+    <div class="row adopt" id="species"></div>
+    <p><input id="petname" maxlength="12" placeholder="Name" style="padding:.5rem;border-radius:.4rem;border:0;font:inherit"> <button id="adoptBtn" type="button">Adopt</button></p></div>
+  <div id="game" class="hidden">
+    <p><strong id="pname"></strong> · <span id="stage"></span> · 🪙 <strong id="coins">0</strong></p>
+    <canvas id="c" width="300" height="300" aria-label="Your pet"></canvas>
+    <div class="meters" id="meters"></div>
+    <p id="status" aria-live="polite"></p>
+    <div class="row"><button id="bFeed" type="button">🍎 Feed</button><button id="bWash" type="button">🫧 Wash</button><button id="bPlay" type="button">🎾 Play</button><button id="bSleep" type="button">😴 Sleep</button></div>
+    <div class="row"><button id="bCatch" type="button" class="alt">🍬 Catch treats</button><button id="bMem" type="button" class="alt">🃏 Memory</button><button id="bShop" type="button" class="alt">🛒 Shop</button><button id="bHat" type="button" class="alt">🎩 Hats</button></div>
+    <div class="row"><button id="bSound" type="button" class="alt">🔊 Sound on</button><button id="bNew" type="button" class="alt">New pet</button></div>
+    <div id="panel" class="hidden"></div>
+    <div id="memory" class="hidden"><div>Moves: <strong id="mmoves">0</strong></div><div class="grid" id="mgrid"></div><button id="mquit" type="button">Close</button></div>
+  </div>
+</main><script>
+(() => {
+  const KEY = "pet-care-save-v1", SPECIES = { cat: ["🐱", "#fb923c"], dog: ["🐶", "#b45309"], bunny: ["🐰", "#e5e7eb"], dragon: ["🐲", "#22c55e"], slime: ["🟢", "#38bdf8"] };
+  const DRAIN = { hunger: 2, fun: 1.5, clean: 1.2, energy: 1 }; // per minute awake
+  const MAX_OFFLINE = 8 * 3600e3, STAGES = [["Baby", 0], ["Child", 10 * 60e3], ["Teen", 60 * 60e3], ["Adult", 6 * 3600e3]];
+  const FOODS = { apple: ["🍎 Apple", 5, 25, 0], fish: ["🐟 Fish", 10, 45, 0], cake: ["🍰 Cake", 20, 80, 10] }, TOYS = { ball: ["🎾 Ball", 15], bone: ["🦴 Chew toy", 25], yarn: ["🧶 Yarn", 40] }, HATS = { none: ["No hat", 0], party: ["🎉 Party hat", 30], cap: ["🧢 Cap", 40], wizard: ["🧙 Wizard hat", 60], crown: ["👑 Crown", 90] };
+  const $ = s => document.querySelector(s), cv = $("#c"), g = cv.getContext("2d");
+  let S = null, mode = "pet", statusText = "", statusUntil = 0, effects = [], catchState = null, mem = null, audio = null, lastFrame = 0;
+  const keys = {};
+  const clamp = v => Math.max(0, Math.min(100, v));
+
+  function load() { try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.type) return d; } catch (e) {} return null; }
+  function save() { if (S) { S.last = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } }
+  function newPet(type, name) { const t = Date.now(); return { type, name: name || type, born: t, last: t, hunger: 80, fun: 80, clean: 80, energy: 80, sleeping: false, coins: 20, food: { apple: 2, fish: 0, cake: 0 }, toys: {}, hats: { none: 1 }, hat: "none", sound: true }; }
+
+  // Advance meters by ms; sleeping restores energy and slows hunger.
+  function advance(ms) {
+    if (ms <= 0) return; ms = Math.min(ms, MAX_OFFLINE); const m = ms / 60e3;
+    if (S.sleeping) {
+      const need = (100 - S.energy) / 6, slept = Math.min(m, need), rest = m - slept;
+      S.energy = clamp(S.energy + 6 * slept); S.hunger = clamp(S.hunger - 0.5 * slept); S.fun = clamp(S.fun - 0.4 * slept); S.clean = clamp(S.clean - 0.3 * slept);
+      if (S.energy >= 100) { S.sleeping = false; say("Good morning!"); }
+      if (rest > 0) { S.sleeping = false; advance(rest * 60e3); }
+      return;
+    }
+    for (const k in DRAIN) S[k] = clamp(S[k] - DRAIN[k] * m);
+  }
+  function stageIdx() { const a = Date.now() - S.born; let i = 0; STAGES.forEach((s, j) => { if (a >= s[1]) i = j; }); return i; }
+  function mood() {
+    if (S.sleeping) return "sleeping";
+    const w = Math.min(S.hunger, S.fun, S.clean, S.energy);
+    if (S.energy < 20) return "sleepy"; if (S.hunger < 25) return "hungry"; if (S.clean < 25) return "dirty"; if (S.fun < 25) return "sad";
+    return w > 60 ? "happy" : "ok";
+  }
+  function say(t) { statusText = t; statusUntil = performance.now() + 3500; }
+
+  function beep(f, d, type) {
+    if (!S || !S.sound) return;
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); const o = audio.createOscillator(), v = audio.createGain(); o.type = type || "square"; o.frequency.value = f; v.gain.value = .05; o.connect(v); v.connect(audio.destination); o.start(); v.gain.exponentialRampToValueAtTime(.001, audio.currentTime + d); o.stop(audio.currentTime + d); } catch (e) {}
+  }
+  function pop(txt, x, y) { effects.push({ txt, x: x == null ? 150 : x, y: y == null ? 120 : y, t: 0 }); }
+
+  const act = {
+    feed(kind) { if (S.sleeping) return say("Shh, sleeping!"); const f = FOODS[kind]; if (!S.food[kind]) return say("None left - buy some!"); if (S.hunger >= 98) return say("Not hungry!"); S.food[kind]--; S.hunger = clamp(S.hunger + f[2]); S.fun = clamp(S.fun + f[3]); pop("😋"); beep(520, .12); say("Yum!"); save(); ui(); },
+    wash() { if (S.sleeping) return say("Shh, sleeping!"); if (S.clean >= 98) return say("Already squeaky clean!"); S.clean = 100; S.fun = clamp(S.fun - 5); for (let i = 0; i < 10; i++) pop("🫧", 80 + Math.random() * 140, 90 + Math.random() * 120); beep(700, .15, "sine"); say("Squeaky clean!"); save(); ui(); },
+    play(toy) { if (S.sleeping) return say("Shh, sleeping!"); if (S.energy < 10) return say("Too tired to play."); const t = toy && S.toys[toy]; S.fun = clamp(S.fun + (t ? 30 : 15)); S.energy = clamp(S.energy - 8); S.hunger = clamp(S.hunger - 3); pop(t ? TOYS[toy][0].split(" ")[0] : "⭐"); beep(660, .1); setTimeout(() => beep(880, .1), 110); say("Fun!"); save(); ui(); },
+    sleep() { if (S.sleeping) { S.sleeping = false; say("Woke up!"); } else { if (S.energy > 95) return say("Not sleepy yet."); S.sleeping = true; say("Zzz..."); } save(); ui(); },
+    buy(kind, id) {
+      const tbl = kind === "food" ? FOODS : kind === "toy" ? TOYS : HATS, price = tbl[id][1];
+      if (kind === "toy" && S.toys[id] || kind === "hat" && S.hats[id]) return;
+      if (S.coins < price) return say("Not enough coins.");
+      S.coins -= price; if (kind === "food") S.food[id]++; else if (kind === "toy") S.toys[id] = 1; else { S.hats[id] = 1; S.hat = id; }
+      beep(900, .1); say("Bought!"); save(); ui(); showPanel(kind === "hat" ? "hat" : "shop", true);
+    },
+    wear(id) { if (S.hats[id]) { S.hat = id; save(); ui(); showPanel("hat", true); } }
+  };
+
+  function showPanel(which, force) {
+    const p = $("#panel");
+    if (which === "none" || (which === p.dataset.k && !p.classList.contains("hidden") && !force)) { p.classList.add("hidden"); p.dataset.k = ""; return; }
+    p.dataset.k = which; p.classList.remove("hidden"); let h = "";
+    const btn = (label, fn, dis) => `<button type="button" ${dis ? "disabled" : ""} data-do="${fn}">${label}</button> `;
+    if (which === "feed") h = "<b>Feed with:</b><div class='row'>" + Object.keys(FOODS).map(k => btn(`${FOODS[k][0]} ×${S.food[k]}`, "feed:" + k, !S.food[k])).join("") + "</div>";
+    else if (which === "play") h = "<b>Play with:</b><div class='row'>" + btn("🤸 Just play", "play:") + Object.keys(S.toys).map(k => btn(TOYS[k][0], "play:" + k)).join("") + "</div>";
+    else if (which === "shop") h = "<b>Shop</b> (🪙 " + S.coins + ")<div class='row'>" + Object.keys(FOODS).map(k => btn(`${FOODS[k][0]} 🪙${FOODS[k][1]}`, "buy:food:" + k)).join("") + Object.keys(TOYS).map(k => btn(S.toys[k] ? TOYS[k][0] + " ✔" : `${TOYS[k][0]} 🪙${TOYS[k][1]}`, "buy:toy:" + k, S.toys[k])).join("") + "</div>";
+    else if (which === "hat") h = "<b>Dress-up</b><div class='row'>" + Object.keys(HATS).map(k => S.hats[k] ? btn((S.hat === k ? "✔ " : "") + HATS[k][0], "wear:" + k) : btn(`${HATS[k][0]} 🪙${HATS[k][1]}`, "buy:hat:" + k)).join("") + "</div>";
+    p.innerHTML = h;
+  }
+  $("#panel").addEventListener("click", e => {
+    const b = e.target.closest("[data-do]"); if (!b) return; const a = b.dataset.do.split(":");
+    if (a[0] === "feed") { act.feed(a[1]); showPanel("feed", true); } else if (a[0] === "play") { act.play(a[1]); showPanel("none"); } else if (a[0] === "buy") act.buy(a[1], a[2]); else if (a[0] === "wear") act.wear(a[1]);
+  });
+
+  function meterHTML() { const defs = [["hunger", "🍖 Hunger", "#f87171"], ["fun", "🎈 Fun", "#fbbf24"], ["clean", "🫧 Clean", "#38bdf8"], ["energy", "⚡ Energy", "#a3e635"]]; return defs.map(d => `<div>${d[1]} <span id="mv-${d[0]}"></span><div class="bar"><i id="mb-${d[0]}" style="background:${d[2]}"></i></div></div>`).join(""); }
+  function ui() { if (!S) return; $("#pname").textContent = S.name; $("#stage").textContent = STAGES[stageIdx()][0]; $("#coins").textContent = S.coins; for (const k in DRAIN) { $("#mb-" + k).style.width = S[k] + "%"; $("#mv-" + k).textContent = Math.round(S[k]); } $("#bSleep").textContent = S.sleeping ? "☀️ Wake" : "😴 Sleep"; $("#bSound").textContent = S.sound ? "🔊 Sound on" : "🔇 Sound off"; }
+  function start() { $("#adopt").classList.add("hidden"); $("#game").classList.remove("hidden"); ui(); }
+
+  function ellipse(x, y, rx, ry, col) { g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); }
+  function drawPet(t, ox, oy, scaleMul) {
+    const si = stageIdx(), sc = (0.6 + si * 0.14) * (scaleMul || 1), m = mood(), col = SPECIES[S.type][1];
+    const bob = Math.sin(t / (m === "sleeping" ? 700 : 300)) * (m === "happy" ? 5 : 2.5), jump = m === "happy" ? -Math.abs(Math.sin(t / 500)) * 6 : 0;
+    g.save(); g.translate(ox, oy + bob + jump); g.scale(sc, sc);
+    ellipse(0, 105, 70, 10, "rgba(0,0,0,.3)");
+    const d = S.type;
+    if (d === "dragon") { g.fillStyle = "#16a34a"; g.beginPath(); g.moveTo(-50, 20); g.lineTo(-100, -20); g.lineTo(-90, 40); g.fill(); g.beginPath(); g.moveTo(50, 20); g.lineTo(100, -20); g.lineTo(90, 40); g.fill(); }
+    if (d === "cat" || d === "dog") { const tw = Math.sin(t / 250) * 15; g.strokeStyle = col; g.lineWidth = 12; g.lineCap = "round"; g.beginPath(); g.moveTo(55, 70); g.quadraticCurveTo(100, 60 + tw, 95, 10 + tw); g.stroke(); }
+    ellipse(0, 55, 55, 50, col);
+    ellipse(0, -10, 62, 55, col);
+    if (d === "cat") [-1, 1].forEach(s => { g.fillStyle = col; g.beginPath(); g.moveTo(s * 20, -55); g.lineTo(s * 55, -100); g.lineTo(s * 58, -35); g.fill(); g.fillStyle = "#fbcfe8"; g.beginPath(); g.moveTo(s * 32, -52); g.lineTo(s * 50, -82); g.lineTo(s * 52, -45); g.fill(); });
+    if (d === "dog") { [-1, 1].forEach(s => { g.save(); g.translate(s * 58, -30); g.rotate(s * .2 + Math.sin(t / 400) * .05); ellipse(0, 18, 18, 38, "#78350f"); g.restore(); }); ellipse(0, 12, 26, 20, "#fde68a"); }
+    if (d === "bunny") [-1, 1].forEach(s => { ellipse(s * 28, -85, 14, 48, col); ellipse(s * 28, -85, 7, 36, "#fbcfe8"); });
+    if (d === "dragon") { [-1, 1].forEach(s => { g.fillStyle = "#facc15"; g.beginPath(); g.moveTo(s * 30, -55); g.lineTo(s * 42, -95); g.lineTo(s * 48, -48); g.fill(); }); ellipse(0, 70, 30, 30, "#bbf7d0"); }
+    if (d === "slime") { ellipse(-22, 0, 10, 16, "rgba(255,255,255,.6)"); }
+    const ey = -15;
+    if (m === "sleeping") { g.strokeStyle = "#111"; g.lineWidth = 4; [-24, 24].forEach(x => { g.beginPath(); g.arc(x, ey, 9, .1 * Math.PI, .9 * Math.PI); g.stroke(); }); g.fillStyle = "#fff"; g.font = "bold 22px Arial"; g.fillText("Z", 60 + Math.sin(t / 400) * 4, -50 - (t / 40 % 20)); }
+    else {
+      const blink = (t % 3000) < 120, sad = m === "sad" || m === "hungry" || m === "dirty";
+      [-24, 24].forEach(x => { if (blink || m === "sleepy") { g.fillStyle = "#111"; g.fillRect(x - 9, ey, 18, m === "sleepy" ? 4 : 3); } else { ellipse(x, ey, 10, 12, "#fff"); ellipse(x, ey + (sad ? 3 : 0), 6, 7, "#111"); } });
+      g.strokeStyle = "#111"; g.lineWidth = 4; g.beginPath();
+      if (m === "happy") g.arc(0, 8, 16, .1 * Math.PI, .9 * Math.PI); else if (sad) g.arc(0, 32, 12, 1.15 * Math.PI, 1.85 * Math.PI); else { g.moveTo(-10, 22); g.lineTo(10, 22); } g.stroke();
+      if (m === "happy") { ellipse(-42, 10, 8, 5, "rgba(244,114,182,.6)"); ellipse(42, 10, 8, 5, "rgba(244,114,182,.6)"); }
+      if (m === "hungry") { g.font = "24px Arial"; g.fillText("🍖", 52, -60); }
+      if (m === "sad") ellipse(-30, 5 + (t / 30 % 20), 3, 5, "#7dd3fc");
+    }
+    if (m === "dirty") { [[-30, 40], [20, 70], [35, 20], [-10, 85]].forEach(([x, y]) => ellipse(x, y, 8, 6, "rgba(68,43,20,.7)")); g.font = "20px Arial"; g.fillText("🪰", 40 + Math.sin(t / 150) * 25, -70 + Math.cos(t / 200) * 12); }
+    const h = S.hat; g.save(); g.translate(0, -62);
+    if (h === "party") { g.fillStyle = "#ec4899"; g.beginPath(); g.moveTo(-26, 8); g.lineTo(0, -52); g.lineTo(26, 8); g.fill(); ellipse(0, -52, 6, 6, "#fde047"); }
+    else if (h === "cap") { g.fillStyle = "#2563eb"; g.beginPath(); g.arc(0, 8, 40, Math.PI, 0); g.fill(); g.fillRect(0, 2, 58, 8); }
+    else if (h === "wizard") { g.fillStyle = "#6d28d9"; g.beginPath(); g.moveTo(-40, 10); g.lineTo(5, -75); g.lineTo(40, 10); g.fill(); g.fillRect(-52, 6, 104, 8); ellipse(0, -20, 5, 5, "#fde047"); }
+    else if (h === "crown") { g.fillStyle = "#facc15"; g.beginPath(); g.moveTo(-32, 10); g.lineTo(-34, -24); g.lineTo(-16, -6); g.lineTo(0, -30); g.lineTo(16, -6); g.lineTo(34, -24); g.lineTo(32, 10); g.fill(); }
+    g.restore(); g.restore();
+  }
+  function drawRoom() {
+    const n = S.sleeping; g.fillStyle = n ? "#0f172a" : "#c4b5fd"; g.fillRect(0, 0, 300, 300); g.fillStyle = n ? "#1e1b4b" : "#a78bfa"; g.fillRect(0, 215, 300, 85);
+    g.fillStyle = n ? "#1e293b" : "#bae6fd"; g.fillRect(30, 30, 60, 60); g.strokeStyle = "#7c3aed"; g.lineWidth = 4; g.strokeRect(30, 30, 60, 60);
+    if (n) ellipse(65, 55, 10, 10, "#fde047");
+    if (n) { g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(0, 0, 300, 300); }
+  }
+  function drawEffects(dt) {
+    g.font = "26px Arial"; g.textAlign = "center"; effects = effects.filter(e => (e.t += dt) < 1200);
+    effects.forEach(e => { g.globalAlpha = 1 - e.t / 1200; g.fillText(e.txt, e.x, e.y - e.t / 14); }); g.globalAlpha = 1; g.textAlign = "left";
+  }
+
+  function startCatch() { if (S.sleeping) return say("Shh, sleeping!"); if (S.energy < 10) return say("Too tired."); closeMem(); showPanel("none"); mode = "catch"; catchState = { x: 150, items: [], score: 0, time: 20, spawn: 0 }; say("Catch treats! Move with mouse, touch or arrows."); }
+  function stepCatch(dt, t) {
+    const c = catchState; if (!c) return; c.time -= dt / 1000; c.spawn -= dt;
+    if (c.spawn <= 0) { c.spawn = 450; const bad = Math.random() < .22; c.items.push({ x: 20 + Math.random() * 260, y: -10, bad, e: bad ? "💣" : ["🍬", "🍪", "🍩", "🍓"][Math.floor(Math.random() * 4)] }); }
+    if (keys.ArrowLeft || keys.a) c.x -= dt * .3; if (keys.ArrowRight || keys.d) c.x += dt * .3; c.x = Math.max(25, Math.min(275, c.x));
+    c.items.forEach(i => { i.y += dt * (.1 + (20 - c.time) * .006); if (i.y > 175 && i.y < 250 && Math.abs(i.x - c.x) < 40 && !i.done) { i.done = 1; if (i.bad) { c.score = Math.max(0, c.score - 2); beep(150, .2, "sawtooth"); pop("💥", i.x, 200); } else { c.score++; beep(800, .06); } } });
+    c.items = c.items.filter(i => i.y < 310 && !i.done);
+    drawRoom(); g.font = "28px Arial"; g.textAlign = "center"; c.items.forEach(i => g.fillText(i.e, i.x, i.y)); g.textAlign = "left";
+    drawPet(t, c.x, 190, .5); drawEffects(dt);
+    g.fillStyle = "#fff"; g.font = "bold 16px Arial"; g.fillText("Treats: " + c.score + "   Time: " + Math.max(0, Math.ceil(c.time)), 8, 290);
+    if (c.time <= 0) { const earn = c.score; mode = "pet"; S.fun = clamp(S.fun + 15 + c.score); S.energy = clamp(S.energy - 10); S.hunger = clamp(S.hunger - 5); S.coins += earn; say("Caught " + earn + " treats! +" + earn + " coins"); save(); ui(); catchState = null; }
+  }
+
+  function startMem() {
+    if (S.sleeping) return say("Shh, sleeping!"); if (S.energy < 5) return say("Too tired."); showPanel("none"); catchState = null;
+    const e = ["🐟", "🦴", "🍎", "⭐", "🎾", "🐝"], deck = e.concat(e).sort(() => Math.random() - .5); mem = { deck, open: [], matched: 0, moves: 0, lock: false }; mode = "mem";
+    $("#memory").classList.remove("hidden"); $("#mmoves").textContent = 0; $("#mgrid").innerHTML = deck.map((_, i) => `<button type="button" data-i="${i}">❓</button>`).join("");
+  }
+  function memFlip(i) {
+    const m = mem, b = m && $("#mgrid").children[i]; if (!m || m.lock || m.open.includes(i) || b.disabled) return; b.textContent = m.deck[i]; m.open.push(i); beep(500, .05);
+    if (m.open.length === 2) {
+      m.moves++; $("#mmoves").textContent = m.moves; const [a, c] = m.open, A = $("#mgrid").children[a], C = $("#mgrid").children[c];
+      if (m.deck[a] === m.deck[c]) { A.disabled = C.disabled = true; m.open = []; m.matched++; beep(900, .1); if (m.matched === 6) memEnd(); }
+      else { m.lock = true; setTimeout(() => { A.textContent = C.textContent = "❓"; m.open = []; m.lock = false; }, 600); }
+    }
+  }
+  function memEnd() { const earn = Math.max(5, Math.round(30 - mem.moves * 1.5)); S.coins += earn; S.fun = clamp(S.fun + 25); S.energy = clamp(S.energy - 5); say("Solved in " + mem.moves + " moves! +" + earn + " coins"); save(); ui(); }
+  function closeMem() { if (mode === "mem") mode = "pet"; mem = null; $("#memory").classList.add("hidden"); }
+
+  addEventListener("keydown", e => { keys[e.key] = 1; if (mode === "catch" && e.key.startsWith("Arrow")) e.preventDefault(); });
+  addEventListener("keyup", e => { delete keys[e.key]; });
+  function pointer(e) { if (mode !== "catch" || !catchState) return; const r = cv.getBoundingClientRect(); catchState.x = (e.clientX - r.left) / r.width * 300; }
+  cv.addEventListener("pointermove", pointer);
+  cv.addEventListener("pointerdown", e => { pointer(e); if (mode === "pet" && S) { pop(mood() === "happy" ? "❤️" : "💬", 150, 100); beep(600, .08, "sine"); } });
+
+  let lastReal = Date.now(), accum = 0;
+  function realDt() { const n = Date.now(), d = n - lastReal; lastReal = n; accum += d; if (accum < 1000) return 0; const r = accum; accum = 0; return r; }
+  function frame(now) {
+    const dt = Math.min(100, now - (lastFrame || now)); lastFrame = now;
+    if (S && !$("#game").classList.contains("hidden")) {
+      advance(realDt());
+      if (mode === "catch") stepCatch(dt, now); else { drawRoom(); drawPet(now, 150, 140); drawEffects(dt); }
+      ui(); if (statusUntil && performance.now() > statusUntil) { statusText = ""; statusUntil = 0; }
+      $("#status").textContent = statusText || ({ happy: "Feeling great!", ok: "Doing okay.", hungry: "Tummy rumbling...", dirty: "Needs a bath.", sad: "Feeling bored.", sleepy: "So sleepy...", sleeping: "Zzz..." })[mood()];
+    }
+    requestAnimationFrame(frame);
+  }
+
+  $("#species").innerHTML = Object.keys(SPECIES).map(k => `<button type="button" data-k="${k}" title="${k}">${SPECIES[k][0]}<br><small>${k}</small></button>`).join("");
+  let pick = "cat"; const sel = () => document.querySelectorAll("#species button").forEach(b => b.style.outline = b.dataset.k === pick ? "3px solid #fff" : "none");
+  $("#species").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { pick = b.dataset.k; sel(); } }); sel();
+  $("#adoptBtn").onclick = () => { S = newPet(pick, $("#petname").value.trim()); save(); start(); say("Welcome home, " + S.name + "!"); };
+  $("#meters").innerHTML = meterHTML();
+  $("#bFeed").onclick = () => showPanel("feed"); $("#bPlay").onclick = () => showPanel("play"); $("#bShop").onclick = () => showPanel("shop"); $("#bHat").onclick = () => showPanel("hat");
+  $("#bWash").onclick = act.wash; $("#bSleep").onclick = act.sleep; $("#bCatch").onclick = startCatch; $("#bMem").onclick = startMem; $("#mquit").onclick = closeMem;
+  $("#mgrid").addEventListener("click", e => { const b = e.target.closest("button"); if (b) memFlip(+b.dataset.i); });
+  $("#bSound").onclick = () => { S.sound = !S.sound; save(); ui(); beep(600, .1); };
+  $("#bNew").onclick = () => { if (confirm("Say goodbye and adopt a new pet? This deletes your current pet.")) { localStorage.removeItem(KEY); S = null; mode = "pet"; closeMem(); showPanel("none"); $("#game").classList.add("hidden"); $("#adopt").classList.remove("hidden"); } };
+  addEventListener("pagehide", save);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) save(); else if (S) { advance(Date.now() - S.last); S.last = Date.now(); lastReal = Date.now(); accum = 0; ui(); } });
+  setInterval(save, 5000);
+
+  S = load();
+  if (S) { advance(Date.now() - S.last); S.last = Date.now(); start(); } else $("#adopt").classList.remove("hidden");
+  window.__pet = { get state() { return S; }, act, advance, save, load, startCatch, startMem, memFlip, stageIdx, mood, get mode() { return mode; }, adopt: (t, n) => { S = newPet(t, n); save(); start(); }, stepCatch: ms => stepCatch(ms, 0), get mem() { return mem; }, get catchState() { return catchState; } };
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

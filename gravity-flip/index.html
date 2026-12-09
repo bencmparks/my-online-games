@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gravity Flip | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #f5f3ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0f0a2e, #2e1065); }
+    main { width: min(100%, 50rem); padding: 1.25rem; border: .2rem solid #67e8f9; border-radius: 1.25rem; background: rgb(15 10 46 / 90%); text-align: center; } a { color: #a5f3fc; } h1 { margin: .4rem 0; color: #f0abfc; text-shadow: 0 0 .6rem #d946ef; }
+    #wrap { position: relative; width: 100%; margin: .75rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #67e8f9; border-radius: .6rem; background: #07031a; touch-action: none; box-shadow: 0 0 1rem #22d3ee66; }
+    #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: .5rem; border-radius: .6rem; background: rgb(7 3 26 / 88%); overflow: auto; }
+    #overlay[hidden] { display: none; } #overlay h2 { margin: 0; font-size: clamp(1.4rem, 5vw, 2.4rem); color: #f0abfc; text-shadow: 0 0 .7rem #d946ef; } #overlay p { margin: 0; color: #cffafe; font-size: clamp(.8rem, 2.4vw, 1rem); }
+    button { padding: .55rem 1rem; border: 0; border-radius: .5rem; background: #67e8f9; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; } button:hover:not(:disabled) { background: #f0abfc; } button:disabled { opacity: .35; cursor: not-allowed; }
+    #levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .35rem; width: min(100%, 26rem); } #levels button { padding: .35rem 0; font-size: .9rem; line-height: 1.1; } #levels small { display: block; font-size: .65rem; font-weight: normal; }
+    .row { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; } #status { min-height: 1.4rem; margin: .25rem 0 0; color: #fef08a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🔄 Gravity Flip</h1>
+  <p id="status" aria-live="polite">Tap, click or press Space to flip gravity.</p>
+  <div id="wrap">
+    <canvas id="game" width="800" height="400" aria-label="Gravity Flip game"></canvas>
+    <div id="overlay"></div>
+  </div>
+  <div class="row"><button id="sound" type="button">🔊 Sound on</button><button id="menu" type="button">Menu</button></div>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 800, H = 400, FLOOR = 380, CEIL = 20, PS = 28, PX = 150, GRAV = 4200, VMAX = 1300, STRIP = 34, LEVELS = 15;
+  const NAMES = ["First Flip", "Spike Alley", "Pit Stop", "Laser Lobby", "Zig Zag", "Neon Rush", "Blink Bridge", "Needle Storm", "Dark Matter", "Plasma Run", "Hyper Tunnel", "Static Shock", "Overdrive", "Event Horizon", "Gravity Master"];
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), overlay = document.querySelector("#overlay"), statusEl = document.querySelector("#status"), soundBtn = document.querySelector("#sound");
+  const defaults = { unlocked: 1, bestPct: {}, orbs: {}, endless: 0, sound: true, totalOrbs: 0 };
+  let save = Object.assign({}, defaults, (window.GameProfiles ? GameProfiles.getGame("gravity-flip", defaults) : null) || {});
+  const persist = () => { if (window.GameProfiles) GameProfiles.saveGame("gravity-flip", save); };
+
+  let audio = null;
+  function beep(freq, dur, type = "square", vol = .06, slide = 0) {
+    if (!save.sound) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur);
+    } catch (e) { }
+  }
+
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const speedFor = d => 270 + 15 * d;
+
+  // Hazards sit on one side (0 floor, 1 ceiling); the player must be on the other side while overlapping them.
+  function newGen(seed) { return { r: rng(seed), cx: 700, lastSide: 0, obs: [], reqs: [], orbs: [] }; }
+  function addOrbRow(G, x0, x1, side) {
+    const y = side === 0 ? FLOOR - 34 : CEIL + 34;
+    for (let x = x0 + 10; x < x1; x += 46) G.orbs.push({ x, y, got: false });
+  }
+  function addPattern(G, kind, hs, d, count, gapBefore) {
+    G.cx += gapBefore; const x0 = G.cx; let w = 0;
+    const r = G.r;
+    if (kind === "spike") { for (let i = 0; i < count; i++) { G.obs.push({ k: "spike", s: hs, x: x0 + w, w: 36 }); w += 36; } }
+    else if (kind === "gap") { w = 100 + r() * 70 + d * 6; G.obs.push({ k: "gap", s: hs, x: x0, w }); }
+    else { w = 90 + r() * 50; G.obs.push({ k: "laser", s: hs, x: x0, w, ph: r() * 6 }); }
+    G.reqs.push({ x0, x1: x0 + w, side: 1 - hs });
+    addOrbRow(G, x0, x0 + w, 1 - hs);
+    G.cx = x0 + w; G.lastSide = hs;
+  }
+  function genUntil(G, endX, d, spd, stopX) {
+    const r = G.r;
+    while (G.cx < endX && G.cx < stopX) {
+      const flipGap = spd * .42 + 75 + r() * Math.max(30, 150 - d * 7);
+      const kinds = ["spike"]; if (d >= 2) kinds.push("gap"); if (d >= 3) kinds.push("laser", "spike");
+      const roll = r(), maxSp = Math.min(4, 1 + Math.floor(d / 4));
+      let hs = r() < .5 ? 0 : 1;
+      if (d >= 5 && roll < .22) {
+        const n = 3 + Math.floor(r() * 2) + (d > 10 ? 1 : 0); hs = r() < .5 ? 0 : 1;
+        for (let i = 0; i < n; i++) addPattern(G, i % 2 ? "spike" : (r() < .5 && d >= 8 ? "laser" : "spike"), (hs + i) % 2, d, 1, i ? spd * .42 + 62 + r() * 40 : flipGap);
+      } else {
+        const kind = kinds[Math.floor(r() * kinds.length)];
+        const gb = hs === G.lastSide ? 90 + r() * 170 : flipGap;
+        addPattern(G, kind, hs, d, 1 + Math.floor(r() * maxSp), gb);
+      }
+      if (r() < .3) { const ax = G.cx + 90, ay = r() < .5 ? FLOOR - 100 : CEIL + 100; for (let i = 0; i < 4; i++) G.orbs.push({ x: ax + i * 40, y: ay + Math.sin(i) * 14, got: false }); G.cx += 120; }
+    }
+  }
+  function buildLevel(n) {
+    const d = n, spd = speedFor(d), len = 3600 + 380 * d, G = newGen(n * 7919 + 13);
+    genUntil(G, len, d, spd, len - 450);
+    G.len = len; G.spd = spd; G.d = d; G.hue = (n * 47 + 190) % 360; return G;
+  }
+
+  const S = { mode: "title", kind: "level", level: 1, G: null, px: 0, py: 0, vy: 0, g: 1, t: 0, orbs: 0, parts: [], trail: [], shake: 0, rot: 0, flips: 0, score: 0, newBest: false, endTimer: 0 };
+  const stars = Array.from({ length: 70 }, (_, i) => ({ x: (i * 97) % W, y: (i * 53) % H, z: .2 + (i % 5) * .15 }));
+
+  function curSpeed() { return S.kind === "level" ? S.G.spd : speedFor(Math.min(15, 1 + S.px / 2200)); }
+  function curD() { return S.kind === "level" ? S.G.d : Math.min(15, 1 + S.px / 2200); }
+  function start(kind, level) {
+    S.kind = kind; S.level = level || 1;
+    if (kind === "level") S.G = buildLevel(S.level);
+    else { S.G = newGen(Date.now() & 0xffffff); S.G.len = Infinity; S.G.hue = 280; S.G.spd = 285; S.G.d = 1; genUntil(S.G, 2400, 1, 300, Infinity); }
+    S.px = 0; S.py = FLOOR - PS; S.vy = 0; S.g = 1; S.t = 0; S.orbs = 0; S.mode = "play"; S.parts = []; S.trail = []; S.shake = 0; S.rot = 0; S.flips = 0; S.newBest = false; S.endTimer = 0;
+    overlay.hidden = true; statusEl.textContent = kind === "level" ? `Level ${S.level}: ${NAMES[S.level - 1]}` : "Endless mode: how far can you go?";
+  }
+  function flip() {
+    if (S.mode === "title") return;
+    if (S.mode !== "play") { if (S.endTimer > .5 && S.mode === "dead") retry(); return; }
+    S.g = -S.g; S.vy = S.g * 120; S.flips++; beep(520, .09, "square", .05, 500);
+  }
+  function retry() { start(S.kind, S.level); }
+  function burst(x, y, col, n, sp) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = sp * (.3 + Math.random()); S.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: .5 + Math.random() * .6, c: col }); } }
+
+  function overGap(cx, side) { for (const o of S.G.obs) if (o.k === "gap" && o.s === side && cx > o.x && cx < o.x + o.w) return true; return false; }
+  function laserOn(o) { return ((S.t + o.ph) % 1.3) < .8; }
+  function die() {
+    if (S.mode !== "play") return;
+    S.mode = "dead"; S.endTimer = 0; S.shake = 14; burst(PX + PS / 2, S.py + PS / 2, "#f0abfc", 40, 420); beep(200, .5, "sawtooth", .08, -150);
+    finish(false);
+  }
+  function pct() { return S.kind === "level" ? Math.min(100, Math.floor(S.px / S.G.len * 100)) : 0; }
+  function finish(won) {
+    if (S.kind === "level") {
+      const p = won ? 100 : pct(), k = S.level;
+      if (p > (save.bestPct[k] || 0)) save.bestPct[k] = p;
+      if (S.orbs > (save.orbs[k] || 0)) { save.totalOrbs += S.orbs - (save.orbs[k] || 0); save.orbs[k] = S.orbs; }
+      if (won && k < LEVELS && save.unlocked < k + 1) save.unlocked = k + 1;
+    } else { S.score = Math.floor(S.px / 10) + S.orbs * 10; if (S.score > save.endless) { save.endless = S.score; S.newBest = true; } }
+    persist(); S.mode = won ? "win" : "dead"; showEnd(won);
+  }
+
+  function update(dt) {
+    S.t += dt;
+    const G = S.G;
+    if (S.mode === "play") {
+      const spd = curSpeed(); S.px += spd * dt;
+      if (S.kind === "endless") { genUntil(G, S.px + 1800, curD(), speedFor(Math.min(15, 1 + (S.px + 1800) / 2200)), Infinity); if (G.obs.length > 80) { G.obs = G.obs.filter(o => o.x + o.w > S.px - 300); G.orbs = G.orbs.filter(o => o.x > S.px - 300); G.reqs = G.reqs.filter(q => q.x1 > S.px - 300); } }
+      S.vy = Math.max(-VMAX, Math.min(VMAX, S.vy + S.g * GRAV * dt)); S.py += S.vy * dt;
+      const cx = S.px + PS / 2;
+      if (S.g > 0 && S.py + PS >= FLOOR) { if (!overGap(cx, 0)) { S.py = FLOOR - PS; S.vy = 0; } else if (S.py + PS > FLOOR + 10) return die(); }
+      if (S.g < 0 && S.py <= CEIL) { if (!overGap(cx, 1)) { S.py = CEIL; S.vy = 0; } else if (S.py < CEIL - 10) return die(); }
+      if (S.py > H || S.py < -PS) return die();
+      const bx0 = S.px + 4, bx1 = S.px + PS - 4, by0 = S.py + 4, by1 = S.py + PS - 4;
+      for (const o of G.obs) {
+        if (o.x > S.px + 200 || o.x + o.w < S.px - 50 || o.k === "gap") continue;
+        if (o.k === "spike") { const sy0 = o.s === 0 ? FLOOR - STRIP + 8 : CEIL, sy1 = o.s === 0 ? FLOOR : CEIL + STRIP - 8; if (bx1 > o.x + 8 && bx0 < o.x + o.w - 8 && by1 > sy0 && by0 < sy1) return die(); }
+        else if (laserOn(o)) { const sy0 = o.s === 0 ? FLOOR - 40 : CEIL, sy1 = o.s === 0 ? FLOOR : CEIL + 40; if (bx1 > o.x && bx0 < o.x + o.w && by1 > sy0 && by0 < sy1) return die(); }
+      }
+      for (const o of G.orbs) if (!o.got && Math.abs(o.x - (S.px + PS / 2)) < 30 && Math.abs(o.y - (S.py + PS / 2)) < 30) { o.got = true; S.orbs++; beep(880 + (S.orbs % 5) * 90, .08, "sine", .06); burst(o.x - S.px + PX, o.y, "#fde047", 8, 160); }
+      S.trail.push({ x: S.px, y: S.py, l: .25 }); if (S.trail.length > 30) S.trail.shift();
+      if (S.kind === "level" && S.px >= G.len) { beep(660, .5, "triangle", .08, 600); finish(true); }
+      updateStatus();
+    } else S.endTimer += dt;
+    for (const p of S.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt; }
+    S.parts = S.parts.filter(p => p.l > 0); S.rot += ((S.g > 0 ? 0 : Math.PI) - S.rot) * Math.min(1, dt * 18); S.shake *= Math.pow(.02, dt);
+    for (const t of S.trail) t.l -= dt;
+  }
+  let lastStatus = "";
+  function updateStatus() {
+    const s = S.kind === "level" ? `Level ${S.level} · ${pct()}% · Orbs ${S.orbs}` : `Endless · Score ${Math.floor(S.px / 10) + S.orbs * 10} · Best ${save.endless} · Orbs ${S.orbs}`;
+    if (s !== lastStatus) { lastStatus = s; statusEl.textContent = s; }
+  }
+
+  function draw() {
+    const G = S.G, hue = G ? G.hue : 280, cam = S.px - PX;
+    ctx.save();
+    if (S.shake > .5) ctx.translate((Math.random() - .5) * S.shake, (Math.random() - .5) * S.shake);
+    const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, `hsl(${hue} 70% 9%)`); bg.addColorStop(1, `hsl(${hue + 40} 70% 5%)`);
+    ctx.fillStyle = bg; ctx.fillRect(-20, -20, W + 40, H + 40);
+    ctx.fillStyle = "#fff";
+    for (const s of stars) { ctx.globalAlpha = .2 + s.z * .6; ctx.fillRect(((s.x - cam * s.z * .3) % W + W) % W, s.y, 2, 2); }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = `hsl(${hue} 90% 60% / 18%)`; ctx.lineWidth = 1;
+    for (let x = -((cam * .6) % 60); x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, CEIL); ctx.lineTo(x, FLOOR); ctx.stroke(); }
+    const neon = `hsl(${hue} 100% 65%)`, neon2 = `hsl(${(hue + 150) % 360} 100% 65%)`;
+    ctx.shadowBlur = 12; ctx.shadowColor = neon;
+    ctx.fillStyle = `hsl(${hue} 60% 14%)`; ctx.fillRect(0, FLOOR, W, H - FLOOR); ctx.fillRect(0, 0, W, CEIL);
+    ctx.fillStyle = "#07031a";
+    if (G) for (const o of G.obs) if (o.k === "gap") { const sx = o.x - cam; ctx.fillRect(sx, o.s === 0 ? FLOOR - 1 : -1, o.w, o.s === 0 ? H - FLOOR + 1 : CEIL + 2); }
+    ctx.strokeStyle = neon; ctx.lineWidth = 3;
+    for (const side of [0, 1]) {
+      const y = side === 0 ? FLOOR : CEIL; let x = 0;
+      const gaps = G ? G.obs.filter(o => o.k === "gap" && o.s === side && o.x - cam < W && o.x + o.w - cam > 0).sort((a, b) => a.x - b.x) : [];
+      ctx.beginPath();
+      for (const g of gaps) { ctx.moveTo(x, y); ctx.lineTo(g.x - cam, y); x = g.x + g.w - cam; }
+      ctx.moveTo(x, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    if (G) {
+      for (const o of G.obs) {
+        const sx = o.x - cam; if (sx > W + 20 || sx + o.w < -20) continue;
+        if (o.k === "spike") {
+          ctx.fillStyle = "#fb7185"; ctx.shadowColor = "#fb7185"; ctx.beginPath();
+          if (o.s === 0) { ctx.moveTo(sx, FLOOR); ctx.lineTo(sx + o.w / 2, FLOOR - STRIP); ctx.lineTo(sx + o.w, FLOOR); }
+          else { ctx.moveTo(sx, CEIL); ctx.lineTo(sx + o.w / 2, CEIL + STRIP); ctx.lineTo(sx + o.w, CEIL); }
+          ctx.closePath(); ctx.fill();
+        } else if (o.k === "laser") {
+          const top = o.s === 0 ? FLOOR - 40 : CEIL, on = laserOn(o);
+          ctx.fillStyle = "#e879f9"; ctx.shadowColor = "#e879f9"; ctx.fillRect(sx - 6, top, 6, 40); ctx.fillRect(sx + o.w, top, 6, 40);
+          if (on) { ctx.fillStyle = "rgb(244 114 182 / 75%)"; ctx.fillRect(sx, top, o.w, 40); ctx.fillStyle = "#fff"; ctx.fillRect(sx, top + 18, o.w, 4); }
+          else { ctx.strokeStyle = "rgb(244 114 182 / 35%)"; ctx.lineWidth = 1; ctx.strokeRect(sx, top, o.w, 40); ctx.lineWidth = 3; }
+        }
+      }
+      ctx.fillStyle = "#fde047"; ctx.shadowColor = "#fde047";
+      for (const o of G.orbs) { if (o.got) continue; const sx = o.x - cam; if (sx < -10 || sx > W + 10) continue; ctx.beginPath(); ctx.arc(sx, o.y + Math.sin(S.t * 4 + o.x) * 3, 7, 0, 6.283); ctx.fill(); }
+      if (G.len !== Infinity) { const fx = G.len - cam; if (fx < W + 40) { ctx.fillStyle = neon2; ctx.shadowColor = neon2; ctx.fillRect(fx, CEIL, 8, FLOOR - CEIL); } }
+    }
+    if (S.mode !== "title") {
+      for (const t of S.trail) { ctx.globalAlpha = Math.max(0, t.l) * 1.6; ctx.fillStyle = neon2; ctx.fillRect(t.x - cam, t.y + 6, PS - 12, PS - 12); }
+      ctx.globalAlpha = 1;
+      if (S.mode !== "dead") {
+        ctx.save(); ctx.translate(PX + PS / 2, S.py + PS / 2); ctx.rotate(S.rot); ctx.shadowColor = "#67e8f9"; ctx.fillStyle = "#67e8f9"; ctx.fillRect(-PS / 2, -PS / 2, PS, PS);
+        ctx.shadowBlur = 0; ctx.fillStyle = "#1e1b4b"; ctx.fillRect(-PS / 2 + 4, -PS / 2 + 4, PS - 8, PS - 8); ctx.fillStyle = "#f0abfc"; ctx.fillRect(2, -6, 8, 8); ctx.restore();
+      }
+    }
+    ctx.shadowBlur = 0;
+    for (const p of S.parts) { ctx.globalAlpha = Math.min(1, p.l * 2); ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, 4, 4); }
+    ctx.globalAlpha = 1;
+    if (S.mode === "play" || S.mode === "dead" || S.mode === "win") {
+      if (S.kind === "level") {
+        const f = S.mode === "win" ? 1 : Math.min(1, S.px / S.G.len);
+        ctx.fillStyle = "rgb(0 0 0 / 55%)"; ctx.fillRect(200, 5, 400, 10); ctx.fillStyle = neon; ctx.fillRect(200, 5, 400 * f, 10);
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.strokeRect(200, 5, 400, 10);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 12px Arial"; ctx.textAlign = "center"; ctx.fillText(`${Math.floor(f * 100)}%`, 400, 396);
+      } else { ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.textAlign = "center"; ctx.fillText(`Score ${Math.floor(S.px / 10) + S.orbs * 10}`, 400, 15); }
+      ctx.textAlign = "left"; ctx.fillStyle = "#fde047"; ctx.font = "bold 12px Arial"; ctx.fillText(`● ${S.orbs}`, 10, 396);
+    }
+    ctx.restore();
+  }
+
+  function el(tag, text) { const e = document.createElement(tag); if (text) e.textContent = text; return e; }
+  function showTitle() {
+    S.mode = "title"; S.G = buildLevel(1); S.kind = "level"; S.px = 0; S.parts = []; S.trail = []; overlay.hidden = false; overlay.replaceChildren();
+    statusEl.textContent = "Tap, click or press Space to flip gravity.";
+    overlay.append(el("h2", "GRAVITY FLIP"), el("p", "Flip between floor and ceiling. Dodge spikes, gaps and lasers. Grab the orbs!"));
+    const grid = el("div"); grid.id = "levels";
+    for (let i = 1; i <= LEVELS; i++) {
+      const b = el("button"); b.type = "button"; b.disabled = i > save.unlocked; b.title = NAMES[i - 1];
+      b.append(String(i), el("small", i > save.unlocked ? "🔒" : (save.bestPct[i] || 0) + "%")); b.onclick = () => start("level", i); grid.append(b);
+    }
+    const endless = el("button", `♾ Endless (best ${save.endless})`); endless.type = "button"; endless.onclick = () => start("endless");
+    overlay.append(grid, endless, el("p", "Space / ↑ / W / click / tap = flip · Esc = menu"));
+  }
+  function showEnd(won) {
+    overlay.hidden = false; overlay.replaceChildren();
+    const row = el("div"); row.className = "row";
+    const again = el("button", won ? "Play again" : "Try again"); again.type = "button"; again.onclick = retry; row.append(again);
+    if (won && S.kind === "level" && S.level < LEVELS) { const nx = el("button", "Next level ▶"); nx.type = "button"; nx.onclick = () => start("level", S.level + 1); row.prepend(nx); }
+    const m = el("button", "Menu"); m.type = "button"; m.onclick = showTitle; row.append(m);
+    if (S.kind === "level") {
+      overlay.append(el("h2", won ? "LEVEL CLEAR!" : "CRASHED!"), el("p", won ? `${NAMES[S.level - 1]} done · Orbs ${S.orbs}` : `${pct()}% of ${NAMES[S.level - 1]} · best ${save.bestPct[S.level] || 0}%`));
+      if (won && S.level === LEVELS) overlay.append(el("p", "🏆 You beat every level! Try Endless mode."));
+    } else overlay.append(el("h2", "GAME OVER"), el("p", `Score ${S.score}${S.newBest ? " · NEW BEST!" : ""} · Best ${save.endless}`));
+    overlay.append(row);
+    statusEl.textContent = won ? "Level clear!" : "Crashed! Press Space to retry.";
+  }
+
+  // Test bot: flips shortly before the next hazard region
+  function botAct() {
+    if (S.mode !== "play") return;
+    const G = S.G, look = curSpeed() * .42 + 70 + 28;
+    const q = G.reqs.find(r => r.x1 + 2 > S.px);
+    if (q && q.x0 - (S.px + PS) < look && S.g !== (q.side === 0 ? 1 : -1)) flip();
+  }
+  function step(dt, skipDraw) { let left = dt; while (left > 1e-9) { const h = Math.min(left, 1 / 120); update(h); left -= h; } if (!skipDraw) draw(); }
+
+  let last = 0;
+  function frame(ts) { const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; if (!window.__manual) step(dt); requestAnimationFrame(frame); }
+  window.addEventListener("keydown", e => {
+    if (["Space", "ArrowUp", "ArrowDown", "KeyW"].includes(e.code)) { e.preventDefault(); if (!e.repeat) flip(); }
+    else if (e.code === "Escape" && S.mode !== "title") showTitle();
+  });
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); flip(); });
+  document.querySelector("#menu").onclick = showTitle;
+  const syncSound = () => { soundBtn.textContent = save.sound ? "🔊 Sound on" : "🔇 Sound off"; };
+  soundBtn.onclick = () => { save.sound = !save.sound; syncSound(); persist(); beep(600, .08); };
+  syncSound(); showTitle(); requestAnimationFrame(frame);
+  window.gf = { S, start, flip, step, botAct, buildLevel, save, LEVELS };
+  window.step = step;
+})();
+</script><script src="../ads.js"></script></body></html>

@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bubble Trouble | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: 100%; height: auto; margin: .8rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f172a; touch-action: none; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; }
+    .row { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; margin: .5rem 0; }
+    .touch { display: none; } .touch button { width: 5.5rem; height: 4rem; font-size: 1.5rem; touch-action: none; user-select: none; }
+    @media (pointer: coarse) { .touch { display: flex; } }
+    #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🫧 Bubble Trouble</h1>
+  <p>Fire your harpoon up and pop the bouncing bubbles before they pop you.</p>
+  <p>Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong> · Level: <strong id="level">1</strong>/30</p>
+  <canvas id="game" width="800" height="500" aria-label="Bubble Trouble game"></canvas>
+  <div class="row"><button id="p1" type="button">1 Player</button><button id="p2" type="button">2 Players</button><button id="snd" type="button">Sound: on</button></div>
+  <div class="row touch"><button id="tl" type="button">◀</button><button id="tf" type="button">🔱</button><button id="tr" type="button">▶</button></div>
+  <p id="status" aria-live="polite">P1: A/D move, W or Space fire · P2: ←/→ move, Enter fire · P pause</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const W = 800, H = 500, CEIL = 30, FLOOR = 470, G = 700, PW = 26, PH = 40;
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+  const scoreEl = document.querySelector("#score"), bestEl = document.querySelector("#best"), levelEl = document.querySelector("#level"), statusEl = document.querySelector("#status");
+  const saved = (window.GameProfiles ? GameProfiles.getGame("bubble-trouble", { bestScore: 0 }) : { bestScore: 0 });
+  bestEl.textContent = saved.bestScore;
+  const RAD = [0, 10, 18, 28, 40], BOUNCE = [0, 430, 520, 600, 680], COLORS = ["", "#fde047", "#fb923c", "#f87171", "#c084fc"];
+  const THEMES = [
+    ["#38bdf8", "#e0f2fe", 0], ["#7c2d12", "#fdba74", 1], ["#0f172a", "#4338ca", 2], ["#064e3b", "#6ee7b7", 3], ["#581c87", "#f0abfc", 4],
+    ["#1e3a8a", "#67e8f9", 5], ["#7f1d1d", "#fca5a5", 1], ["#134e4a", "#5eead4", 0], ["#3f3f46", "#e4e4e7", 3], ["#312e81", "#fde68a", 2]
+  ];
+  const PW_TYPES = { D: ["#f87171", "Double"], S: ["#4ade80", "Sticky"], H: ["#60a5fa", "Shield"], F: ["#67e8f9", "Freeze"], L: ["#fbbf24", "Slow"] };
+  const S = { mode: "title", players: [], bubbles: [], ropes: [], plats: [], pows: [], level: 1, time: 0, maxTime: 90, freeze: 0, slow: 0, score: 0, t: 0, t2: 0, bonus: 0, bot: false, god: false };
+  let sound = true, audio = null, paused = false;
+  const touch = { l: false, r: false, f: false };
+  const keys = {};
+
+  function beep(f, d, type = "square", v = 0.05, slide = 0) {
+    if (!sound) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(); o.type = type; o.frequency.value = f;
+      if (slide) o.frequency.linearRampToValueAtTime(f + slide, audio.currentTime + d);
+      g.gain.value = v; g.gain.linearRampToValueAtTime(0, audio.currentTime + d); o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + d);
+    } catch (e) { }
+  }
+
+  function platforms(n) {
+    const t = n < 2 ? 0 : n % 6, cycle = Math.floor(n / 6);
+    const T = [
+      [],
+      [{ x: 300, y: 230, w: 200, h: 16 }],
+      [{ x: 200, y: 30, w: 24, h: 200 }, { x: 576, y: 30, w: 24, h: 200 }],
+      [{ x: 100, y: 270, w: 180, h: 16 }, { x: 520, y: 270, w: 180, h: 16 }],
+      [{ x: 388, y: 30, w: 24, h: 230 }, { x: 80, y: 340, w: 120, h: 16 }, { x: 600, y: 340, w: 120, h: 16 }],
+      [{ x: 100, y: 340, w: 130, h: 16 }, { x: 335, y: 270, w: 130, h: 16 }, { x: 570, y: 200, w: 130, h: 16 }]
+    ];
+    let list = T[t].map(p => ({ ...p }));
+    if (cycle % 2 === 1) list = list.map(p => ({ ...p, x: W - p.x - p.w }));
+    if (cycle >= 2 && t > 0) list.push({ x: 360, y: 150 + (n % 3) * 10, w: 80, h: 14 });
+    return list;
+  }
+
+  function levelBubbles(n) {
+    const size = n < 4 ? 3 : [3, 3, 4][n % 3];
+    let count = 1 + Math.floor((n - 1) / 6) + (n % 3 === 2 ? 1 : 0);
+    count = Math.min(count, size === 4 ? 4 : 6);
+    if (n === 1) count = 1;
+    const sp = 1 + n * 0.012, list = [];
+    for (let i = 0; i < count; i++) {
+      const x = 80 + (i + 0.5) * ((W - 160) / count);
+      list.push({ x, y: 90 + (i % 2) * 30, vx: (i % 2 ? -1 : 1) * (60 + size * 12) * sp, vy: 0, s: size });
+    }
+    return list;
+  }
+
+  function newPlayer(i, x) { return { id: i, x, lives: 3, in: { l: false, r: false, f: false }, cd: 0, dbl: 0, sticky: 0, shield: 0, inv: 0, dead: false, face: 1 }; }
+
+  function loadLevel(n) {
+    S.level = n; S.plats = platforms(n); S.bubbles = levelBubbles(n); S.ropes = []; S.pows = [];
+    S.freeze = 0; S.slow = 0; S.maxTime = Math.max(45, 100 - n); S.time = S.maxTime; S.mode = "play";
+    S.players.forEach((p, i) => { p.x = S.players.length === 1 ? W / 2 : (i ? 500 : 300); p.inv = 1.5; });
+    levelEl.textContent = n;
+  }
+
+  function startGame(np, level = 1) {
+    S.players = np === 2 ? [newPlayer(0, 300), newPlayer(1, 500)] : [newPlayer(0, 400)];
+    S.score = 0; scoreEl.textContent = 0; paused = false; loadLevel(level);
+    statusEl.textContent = "Pop every bubble!"; beep(500, 0.15, "square", 0.05, 300);
+  }
+
+  function finish(mode) {
+    S.mode = mode; S.t = 0;
+    if (S.score > saved.bestScore) { saved.bestScore = S.score; bestEl.textContent = S.score; if (window.GameProfiles) GameProfiles.saveGame("bubble-trouble", saved); }
+  }
+
+  function circleRect(b, r) {
+    const R = RAD[b.s], cx = Math.max(r.x, Math.min(b.x, r.x + r.w)), cy = Math.max(r.y, Math.min(b.y, r.y + r.h));
+    const dx = b.x - cx, dy = b.y - cy, d2 = dx * dx + dy * dy;
+    if (d2 >= R * R) return null;
+    if (d2 === 0) {
+      const l = b.x - r.x, rr = r.x + r.w - b.x, t = b.y - r.y, bt = r.y + r.h - b.y, m = Math.min(l, rr, t, bt);
+      if (m === t) return { nx: 0, ny: -1, push: t + R };
+      if (m === bt) return { nx: 0, ny: 1, push: bt + R };
+      return m === l ? { nx: -1, ny: 0, push: l + R } : { nx: 1, ny: 0, push: rr + R };
+    }
+    const d = Math.sqrt(d2); return { nx: dx / d, ny: dy / d, push: R - d };
+  }
+
+  function moveBubble(b, dt) {
+    const R = RAD[b.s];
+    b.vy += G * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx); } else if (b.x > W - R) { b.x = W - R; b.vx = -Math.abs(b.vx); }
+    if (b.y < CEIL + R) { b.y = CEIL + R; b.vy = Math.abs(b.vy) * 0.6; }
+    if (b.y > FLOOR - R) { b.y = FLOOR - R; b.vy = -BOUNCE[b.s]; }
+    for (const p of S.plats) {
+      const c = circleRect(b, p); if (!c) continue;
+      b.x += c.nx * c.push; b.y += c.ny * c.push;
+      if (c.ny < -0.6) b.vy = -BOUNCE[b.s];
+      else {
+        const vn = b.vx * c.nx + b.vy * c.ny;
+        if (vn < 0) { b.vx -= 2 * vn * c.nx; b.vy -= 2 * vn * c.ny; }
+        if (c.nx !== 0) b.vx = c.nx * Math.max(Math.abs(b.vx), 50);
+      }
+    }
+  }
+
+  function pop(b, p) {
+    const i = S.bubbles.indexOf(b); if (i < 0) return;
+    S.bubbles.splice(i, 1); S.score += 100 * b.s; scoreEl.textContent = S.score; beep(300 + b.s * 120, 0.08, "triangle", 0.06, -120);
+    if (b.s > 1) {
+      const sp = Math.abs(b.vx) < 40 ? 70 : Math.abs(b.vx);
+      for (const d of [-1, 1]) S.bubbles.push({ x: b.x + d * 4, y: b.y, vx: d * sp, vy: -BOUNCE[b.s - 1] * 0.8, s: b.s - 1 });
+    }
+    if (Math.random() < 0.14) { const k = Object.keys(PW_TYPES); S.pows.push({ x: Math.max(20, Math.min(W - 20, b.x)), y: b.y, k: k[Math.floor(Math.random() * k.length)], life: 9 }); }
+  }
+
+  function hurt(p) {
+    p.lives--; p.inv = 2.2; p.dbl = p.sticky = p.shield = 0; beep(150, 0.4, "sawtooth", 0.07, -100);
+    if (p.lives <= 0) { p.dead = true; S.ropes = S.ropes.filter(r => r.p !== p); if (S.players.every(q => q.dead)) finish("over"); }
+  }
+
+  function update(dt) {
+    S.t += dt;
+    if (S.mode === "clear") { S.t2 -= dt; if (S.t2 <= 0) { if (S.level >= 30) finish("win"); else loadLevel(S.level + 1); } return; }
+    if (S.mode !== "play") return;
+    S.time -= dt;
+    S.freeze = Math.max(0, S.freeze - dt); S.slow = Math.max(0, S.slow - dt);
+    const alive = S.players.filter(p => !p.dead);
+    for (const p of alive) {
+      const k = p.id === 0 ? { l: keys.KeyA || touch.l, r: keys.KeyD || touch.r, f: keys.KeyW || keys.Space || touch.f } : { l: keys.ArrowLeft, r: keys.ArrowRight, f: keys.Enter };
+      const inp = S.bot ? p.in : k;
+      const dir = (inp.r ? 1 : 0) - (inp.l ? 1 : 0); if (dir) p.face = dir;
+      let nx = Math.max(PW / 2, Math.min(W - PW / 2, p.x + dir * 230 * dt));
+      for (const pl of S.plats) if (pl.y + pl.h > FLOOR - PH && pl.y < FLOOR && nx + PW / 2 > pl.x && nx - PW / 2 < pl.x + pl.w) nx = p.x;
+      p.x = nx;
+      p.cd -= dt; p.dbl = Math.max(0, p.dbl - dt); p.sticky = Math.max(0, p.sticky - dt); p.shield = Math.max(0, p.shield - dt); p.inv = Math.max(0, p.inv - dt);
+      const mine = S.ropes.filter(r => r.p === p).length;
+      if (inp.f && p.cd <= 0 && mine < (p.dbl > 0 ? 2 : 1)) { S.ropes.push({ p, x: p.x, tip: FLOOR - PH, st: 0, t: 0 }); p.cd = 0.18; beep(700, 0.1, "sawtooth", 0.03, 400); }
+    }
+    for (const r of S.ropes) {
+      if (r.st === 0) {
+        r.tip -= 520 * dt;
+        let hit = false;
+        for (const pl of S.plats) if (r.x >= pl.x && r.x <= pl.x + pl.w && r.tip <= pl.y + pl.h && pl.y < FLOOR - PH) { r.tip = Math.max(r.tip, pl.y + pl.h); hit = true; }
+        if (r.tip <= CEIL) { r.tip = CEIL; hit = true; }
+        if (hit) { if (r.p.sticky > 0) { r.st = 1; r.t = 3.5; } else r.dead = true; }
+      } else { r.t -= dt; if (r.t <= 0) r.dead = true; }
+      if (r.dead) continue;
+      for (const b of S.bubbles.slice()) {
+        if (Math.abs(b.x - r.x) < RAD[b.s] + 2 && b.y + RAD[b.s] > r.tip && b.y - RAD[b.s] < FLOOR) { pop(b, r.p); r.dead = true; break; }
+      }
+    }
+    S.ropes = S.ropes.filter(r => !r.dead);
+    if (S.freeze <= 0) {
+      const f = S.slow > 0 ? 0.45 : 1, steps = Math.max(1, Math.ceil(dt / 0.008)), h = dt * f / steps;
+      for (let i = 0; i < steps; i++) for (const b of S.bubbles) moveBubble(b, h);
+    }
+    for (const pw of S.pows) {
+      pw.life -= dt; pw.y = Math.min(FLOOR - 12, pw.y + 140 * dt);
+      for (const p of alive) if (Math.abs(p.x - pw.x) < PW / 2 + 12 && pw.y > FLOOR - PH - 12) {
+        pw.life = 0; beep(900, 0.2, "triangle", 0.06, 500); S.score += 50; scoreEl.textContent = S.score;
+        if (pw.k === "D") p.dbl = 15; else if (pw.k === "S") p.sticky = 15; else if (pw.k === "H") p.shield = 12; else if (pw.k === "F") S.freeze = 5; else S.slow = 9;
+      }
+    }
+    S.pows = S.pows.filter(p => p.life > 0);
+    for (const p of alive) {
+      if (p.inv > 0 || S.god) continue;
+      const box = { x: p.x - PW / 2 + 3, y: FLOOR - PH + 4, w: PW - 6, h: PH - 4 };
+      for (const b of S.bubbles) if (circleRect(b, box)) {
+        if (p.shield > 0) { p.shield = 0; p.inv = 1.5; beep(200, 0.2, "triangle", 0.06); } else hurt(p);
+        break;
+      }
+    }
+    if (S.mode !== "play") return;
+    if (S.time <= 0) { S.players.forEach(p => { if (!p.dead) hurt(p); }); if (S.mode === "play") loadLevel(S.level); return; }
+    if (!S.bubbles.length) { S.bonus = Math.floor(S.time) * 10; S.score += S.bonus; scoreEl.textContent = S.score; S.mode = "clear"; S.t2 = 2; beep(600, 0.4, "triangle", 0.07, 600); }
+  }
+
+  // Simple look-ahead bot used for testing
+  function bot(p) {
+    const inp = p.in; inp.l = inp.r = inp.f = false;
+    let best = null, bd = 1e9;
+    for (const b of S.bubbles) {
+      const blocked = S.plats.some(pl => b.x >= pl.x && b.x <= pl.x + pl.w && pl.y + pl.h < FLOOR - PH && pl.y + pl.h > b.y);
+      const d = Math.abs(b.x - p.x) + (blocked ? 400 : 0) - b.s * 20;
+      if (d < bd) { bd = d; best = b; }
+    }
+    let want = 0;
+    if (best) { const dx = best.x + best.vx * 0.25 - p.x; want = dx > 6 ? 1 : dx < -6 ? -1 : 0; }
+    const safe = dir => {
+      const sim = S.bubbles.map(b => ({ ...b })); let px = p.x, minD = 1e9;
+      for (let i = 0; i < 24; i++) {
+        px = Math.max(PW / 2, Math.min(W - PW / 2, px + dir * 230 / 30));
+        for (const b of sim) {
+          moveBubble(b, 1 / 30);
+          const R = RAD[b.s] + 6, cx = Math.max(px - PW / 2, Math.min(b.x, px + PW / 2)), cy = Math.max(FLOOR - PH, Math.min(b.y, FLOOR));
+          minD = Math.min(minD, Math.hypot(b.x - cx, b.y - cy) - R);
+        }
+      }
+      return minD;
+    };
+    const order = [want, 0, -1, 1].filter((d, i, a) => a.indexOf(d) === i);
+    let pick = want, top = -1e9;
+    for (const d of order) { const m = safe(d); if (m > 0) { pick = d; break; } if (m > top) { top = m; pick = d; } }
+    inp.r = pick > 0; inp.l = pick < 0;
+    if (best && Math.abs(best.x - p.x) < RAD[best.s] * 0.7 + 4) inp.f = true;
+  }
+  function step(dt) {
+    if (paused) return;
+    if (S.bot && S.mode === "play") S.players.forEach(p => { if (!p.dead) bot(p); });
+    const n = Math.max(1, Math.ceil(dt / 0.02)); for (let i = 0; i < n; i++) update(dt / n);
+  }
+
+  // ---------- drawing ----------
+  function drawBG(level) {
+    const th = THEMES[(level - 1) % 10], g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, th[0]); g.addColorStop(1, th[1]);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 0.18; ctx.fillStyle = "#fff";
+    const k = th[2];
+    if (k === 0) for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.moveTo(i * 150 - 40, FLOOR); ctx.lineTo(i * 150 + 40, 260 + (i % 3) * 40); ctx.lineTo(i * 150 + 120, FLOOR); ctx.fill(); }
+    else if (k === 1) for (let i = 0; i < 40; i++) ctx.fillRect((i * 97) % W, (i * 53) % 400 + 30, 2 + i % 3, 2 + i % 3);
+    else if (k === 2) for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.arc(i * 120, FLOOR - 30, 90, Math.PI, 0); ctx.fill(); }
+    else if (k === 3) for (let i = 0; i < 12; i++) ctx.fillRect(i * 70 + 10, FLOOR - 60 - (i * 37) % 200, 46, 400);
+    else if (k === 4) for (let i = -4; i < 14; i++) { ctx.beginPath(); ctx.moveTo(i * 80, 30); ctx.lineTo(i * 80 + 40, 30); ctx.lineTo(i * 80 + 240, FLOOR); ctx.lineTo(i * 80 + 200, FLOOR); ctx.fill(); }
+    else for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.arc((i * 131) % W, (i * 71) % 350 + 60, 20 + (i % 4) * 14, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "rgb(0 0 0 / 55%)"; ctx.fillRect(0, 0, W, CEIL); ctx.fillStyle = "#111827"; ctx.fillRect(0, FLOOR, W, H - FLOOR);
+    ctx.fillStyle = "#a5b4fc"; ctx.fillRect(0, FLOOR, W, 4);
+  }
+
+  function drawPlayer(p) {
+    if (p.dead) return;
+    if (p.inv > 0 && Math.floor(p.inv * 10) % 2 === 0) return;
+    const x = p.x, y = FLOOR, c = p.id ? "#3b82f6" : "#ef4444";
+    ctx.fillStyle = c; ctx.fillRect(x - 11, y - 24, 22, 20);
+    ctx.fillStyle = "#fcd9b6"; ctx.beginPath(); ctx.arc(x, y - 30, 9, 0, 7); ctx.fill();
+    ctx.fillStyle = "#111"; ctx.fillRect(x + p.face * 3 - 1, y - 32, 2, 3);
+    ctx.fillStyle = c; ctx.fillRect(x - 11, y - 41, 22, 6);
+    ctx.fillStyle = "#1f2937"; ctx.fillRect(x - 10, y - 4, 8, 4); ctx.fillRect(x + 2, y - 4, 8, 4);
+    if (p.shield > 0) { ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y - 22, 28, 0, 7); ctx.stroke(); }
+  }
+
+  function drawBubble(b) {
+    const R = RAD[b.s], g = ctx.createRadialGradient(b.x - R * 0.35, b.y - R * 0.35, R * 0.1, b.x, b.y, R);
+    g.addColorStop(0, "#fff"); g.addColorStop(0.25, COLORS[b.s]); g.addColorStop(1, "rgb(0 0 0 / 45%)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, 7); ctx.fill();
+    ctx.strokeStyle = S.freeze > 0 ? "#67e8f9" : "rgb(255 255 255 / 60%)"; ctx.lineWidth = S.freeze > 0 ? 4 : 2; ctx.stroke();
+  }
+
+  function text(t, x, y, size, color = "#fff", align = "center") { ctx.font = `bold ${size}px Arial`; ctx.textAlign = align; ctx.fillStyle = color; ctx.fillText(t, x, y); }
+  function shade() { ctx.fillStyle = "rgb(0 0 0 / 50%)"; ctx.fillRect(0, 0, W, H); }
+
+  const demo = []; for (let i = 0; i < 6; i++) demo.push({ x: 100 + i * 120, y: 120 + (i % 3) * 60, vx: (i % 2 ? -1 : 1) * 90, vy: 0, s: 1 + (i % 4) });
+  function drawTitle() {
+    const keep = S.plats; S.plats = []; drawBG(10);
+    for (const b of demo) { moveBubble(b, 1 / 60); drawBubble(b); }
+    S.plats = keep;
+    text("BUBBLE TROUBLE", W / 2, 150, 64, "#fde68a"); text("Pop them all across 30 levels", W / 2, 195, 22);
+    text("1 Player: Enter · 2 Players (co-op): 2", W / 2, 260, 20, "#e0e7ff");
+    text("P1: A / D move, W or Space fire", W / 2, 320, 17, "#fca5a5"); text("P2: ← / → move, Enter fire", W / 2, 345, 17, "#93c5fd");
+    text("Power-ups: D double · S sticky rope · H shield · F freeze · L slow", W / 2, 400, 16, "#fff");
+    text(`Best ${saved.bestScore}`, W / 2, 440, 18, "#fde68a");
+  }
+
+  function draw() {
+    if (S.mode === "title") { drawTitle(); return; }
+    drawBG(S.level);
+    for (const p of S.plats) { ctx.fillStyle = "#475569"; ctx.fillRect(p.x, p.y, p.w, p.h); ctx.fillStyle = "#94a3b8"; ctx.fillRect(p.x, p.y, p.w, 4); ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1; ctx.strokeRect(p.x, p.y, p.w, p.h); }
+    for (const r of S.ropes) {
+      ctx.strokeStyle = r.st ? "#4ade80" : "#fef3c7"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(r.x, FLOOR); ctx.lineTo(r.x, r.tip); ctx.stroke();
+      ctx.fillStyle = "#e5e7eb"; ctx.beginPath(); ctx.moveTo(r.x, r.tip - 10); ctx.lineTo(r.x - 6, r.tip + 2); ctx.lineTo(r.x + 6, r.tip + 2); ctx.fill();
+    }
+    S.bubbles.forEach(drawBubble);
+    for (const pw of S.pows) { ctx.fillStyle = PW_TYPES[pw.k][0]; ctx.fillRect(pw.x - 12, pw.y - 12, 24, 24); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(pw.x - 12, pw.y - 12, 24, 24); text(pw.k, pw.x, pw.y + 6, 16, "#111"); }
+    S.players.forEach(drawPlayer);
+    if (S.freeze > 0) { ctx.fillStyle = "rgb(103 232 249 / 15%)"; ctx.fillRect(0, CEIL, W, FLOOR - CEIL); }
+    text(`Level ${S.level}`, 10, 21, 16, "#fde68a", "left"); text(`Score ${S.score}`, 120, 21, 16, "#fff", "left");
+    const frac = Math.max(0, S.time / S.maxTime); ctx.fillStyle = "#374151"; ctx.fillRect(250, 8, 200, 14); ctx.fillStyle = frac < 0.25 ? "#ef4444" : "#4ade80"; ctx.fillRect(250, 8, 200 * frac, 14);
+    text(Math.ceil(Math.max(0, S.time)) + "s", 460, 21, 14, "#fff", "left");
+    S.players.forEach((p, i) => {
+      text(`P${i + 1} ` + "♥".repeat(Math.max(0, p.lives)) + (p.dbl > 0 ? " D" : "") + (p.sticky > 0 ? " S" : "") + (p.shield > 0 ? " H" : ""), i ? W - 10 : 520, 21, 15, i ? "#93c5fd" : "#fca5a5", i ? "right" : "left");
+    });
+    if (S.freeze > 0 || S.slow > 0) text(S.freeze > 0 ? "FREEZE" : "SLOW", W / 2, 60, 18, "#67e8f9");
+    if (S.mode === "clear") { shade(); text("Level clear!", W / 2, 230, 48, "#fde68a"); text(`Time bonus +${S.bonus}`, W / 2, 275, 22); }
+    if (S.mode === "over") { shade(); text("Game over", W / 2, 220, 52, "#f87171"); text(`Score ${S.score} · Level ${S.level}`, W / 2, 265, 24); text("Press Enter for the title screen", W / 2, 305, 18, "#c7d2fe"); }
+    if (S.mode === "win") { shade(); text("You beat all 30 levels!", W / 2, 220, 44, "#fde68a"); text(`Final score ${S.score}`, W / 2, 265, 24); text("Press Enter for the title screen", W / 2, 305, 18, "#c7d2fe"); }
+    if (paused) { shade(); text("Paused", W / 2, 250, 48, "#fff"); }
+  }
+
+  let last = 0;
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+    if (!window.__btManual) { step(dt); draw(); }
+    requestAnimationFrame(loop);
+  }
+
+  document.addEventListener("keydown", e => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Enter"].includes(e.code)) e.preventDefault();
+    keys[e.code] = true;
+    if (S.mode === "title") { if (e.code === "Enter" || e.code === "Digit1") startGame(1); else if (e.code === "Digit2") startGame(2); }
+    else if (S.mode === "over" || S.mode === "win") { if (e.code === "Enter") S.mode = "title"; }
+    else if (e.code === "KeyP") paused = !paused;
+  });
+  document.addEventListener("keyup", e => { keys[e.code] = false; });
+  window.addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+  document.querySelector("#p1").addEventListener("click", () => startGame(1));
+  document.querySelector("#p2").addEventListener("click", () => startGame(2));
+  document.querySelector("#snd").addEventListener("click", e => { sound = !sound; e.target.textContent = "Sound: " + (sound ? "on" : "off"); });
+  [["tl", "l"], ["tr", "r"], ["tf", "f"]].forEach(([id, k]) => {
+    const b = document.querySelector("#" + id);
+    b.addEventListener("pointerdown", e => { e.preventDefault(); touch[k] = true; });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(n => b.addEventListener(n, () => { touch[k] = false; }));
+  });
+  canvas.addEventListener("pointerdown", () => { if (S.mode === "title") startGame(1); else if (S.mode === "over" || S.mode === "win") S.mode = "title"; });
+
+  window.__bt = { S, step, draw, startGame, loadLevel, setBot(on, god) { S.bot = on; S.god = !!god; } };
+  requestAnimationFrame(loop);
+})();
+</script><script src="../ads.js"></script></body></html>
