@@ -28,7 +28,7 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 <main>
 <a href="../">&larr; All games</a>
 <h1>Cliff Flips</h1>
-<p>Click to run and jump, hold to tuck and spin, let go to stretch out and slow down. Land on your feet on the point squares in the pool. Each flip is worth 100!</p>
+<p>Click to run and jump, hold to tuck and spin, let go to stretch out and slow down. Land on your feet on the point squares of the landing mat. Each flip is worth 100!</p>
 <div class="bar"><div>Stage<b id="lv">1</b></div><div>Points needed<b id="goal">100</b></div><div>This jump<b id="cur">0</b></div><div>Total<b id="sc">0</b></div><div>Best<b id="best">0</b></div></div>
 <div class="wrap"><canvas id="c" width="800" height="500"></canvas><div class="hud" id="flips"></div><div class="hud" id="banner"></div></div>
 <div id="msg">Click to jump!</div>
@@ -37,7 +37,7 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 <script src="three.min.js"></script>
 <script>
 const $=i=>document.getElementById(i),c=$("c"),W=800,H5=500;
-const LK="cliffFlipsStage",BK="cliffFlipsBest2",G=900,TAU=Math.PI*2,HIP=37,CONTACT=30;
+const LK="cliffFlipsStage",BK="cliffFlipsBest2",G=900,TAU=Math.PI*2,HIP=37,CONTACT=37;
 const THEMES=["Cliff","House","Island","Tower","Bridge"],SQ=[10,25,50,25,10];
 const PAL={Cliff:{sky:["#38bdf8","#bae6fd","#fde68a"],sea:0x1fb6d8,fog:0xd6f0fb,rock:0x8b6a43,top:0x4ade80},House:{sky:["#60a5fa","#dbeafe","#fef3c7"],sea:0x2aa6dd,fog:0xe0eefc,rock:0xb45309,top:0x991b1b},Island:{sky:["#0ea5e9","#a5f3fc","#fde68a"],sea:0x22c7c0,fog:0xdaf6f3,rock:0xd9b779,top:0x86efac},Tower:{sky:["#fb923c","#fde68a","#fef3c7"],sea:0x2f7fd0,fog:0xfde7c0,rock:0x94a3b8,top:0xcbd5e1},Bridge:{sky:["#a78bfa","#fbcfe8","#fde68a"],sea:0x4a86e0,fog:0xf4d9ec,rock:0x78716c,top:0xa8a29e}};
 let stage=Math.max(1,parseInt(localStorage.getItem(LK))||1),best=parseInt(localStorage.getItem(BK))||0,total=0;
@@ -99,7 +99,7 @@ function poseFig(){
   FG.body.rotation.z=-P.a;FG.root.position.set(P.x,-(st==="crouch"?P.y+ct/.14*5:P.y),0);
 }
 // ---------- scenery ----------
-let scn=null,seaGeo,seaBase,seaMesh,clouds=[],ringMeshes=[],partMeshes=[],tiles=[],blob;
+let scn=null,clouds=[],ringMeshes=[],partMeshes=[],tiles=[],blob;
 const pm=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true});
 function texCanvas(w,h,fn){const cv=document.createElement("canvas");cv.width=w;cv.height=h;fn(cv.getContext("2d"),w,h);const t=new THREE.CanvasTexture(cv);return t}
 function sprite(txt){
@@ -115,10 +115,10 @@ function buildScene(){
   scene.background=texCanvas(2,256,(g,w,h)=>{const gr=g.createLinearGradient(0,0,0,h);gr.addColorStop(0,pal.sky[0]);gr.addColorStop(.6,pal.sky[1]);gr.addColorStop(1,pal.sky[2]);g.fillStyle=gr;g.fillRect(0,0,w,h)});
   scene.fog=new THREE.Fog(pal.fog,900,3200);
   sun.position.set(-150,520,380);sun.target.position.set(150,Y0/2,0);
-  // sea
-  seaGeo=new THREE.PlaneGeometry(4200,2400,70,36);seaGeo.rotateX(-Math.PI/2);seaBase=seaGeo.attributes.position.array.slice();
-  seaMesh=new THREE.Mesh(seaGeo,new THREE.MeshPhongMaterial({color:pal.sea,transparent:true,opacity:.86,shininess:80,specular:0x99ddff}));seaMesh.position.set(900,Y0,-300);seaMesh.receiveShadow=true;scn.add(seaMesh);
-  {const fl=new THREE.Mesh(new THREE.PlaneGeometry(4200,2400).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial({color:0x0a4a6a}));fl.position.set(900,Y0-260,-300);scn.add(fl)}
+  // solid ground
+  const GR={Cliff:0x6fcf5a,House:0x7ccf6a,Island:0xf0d9a0,Tower:0xaab4bf,Bridge:0x93c56e};
+  const gm=new THREE.Mesh(new THREE.PlaneGeometry(4200,2400).rotateX(-Math.PI/2),new THREE.MeshLambertMaterial({color:GR[L.theme]}));gm.position.set(900,Y0,-300);gm.receiveShadow=true;scn.add(gm);
+  for(let i=0;i<14;i++){const tr=new THREE.Group(),x=L.base+L.zw/2+120+i*60+(i%3)*20,z=-160-(i*53)%300*(i%2?1:-.6);tr.add(mesh(new THREE.CylinderGeometry(4,5,26,6),new THREE.MeshLambertMaterial({color:0x7c4a1d}),0,13,0,true),mesh(new THREE.ConeGeometry(18,46,7),new THREE.MeshLambertMaterial({color:i%2?0x2f9e44:0x38b653}),0,48,0,true));tr.position.set(x,Y0,z);scn.add(tr)}
   // take-off structure (top surface at y=0, edge at x=0)
   const th=L.theme;
   if(th==="Cliff"){
@@ -153,7 +153,7 @@ function buildScene(){
     for(let i=0;i<8;i++){box(8,18,8,0,-12-i*38,9,58,new THREE.MeshLambertMaterial({color:0xd6d3d1}));box(8,18,8,0,-12-i*38,9,-58,new THREE.MeshLambertMaterial({color:0xd6d3d1}))}
     for(const x of [-250,-40])box(30,Hh,100,0,x,-Hh/2-14,0,new THREE.MeshLambertMaterial({color:0x78716c}));
   }
-  // pool: rim, floating point tiles with labels
+  // landing mat: rim and point tiles with labels
   const zl=L.base-L.zw/2,cols=[0xfca5a5,0xfdba74,0xfde047,0xfdba74,0xfca5a5],rim=new THREE.MeshLambertMaterial({color:0xf8fafc}),red=new THREE.MeshLambertMaterial({color:0xef4444});
   const pcx=L.base;
   for(const z of [56,-56]){const m=box(L.zw+20,7,8,0,pcx,Y0+3,z,rim)}
@@ -201,10 +201,10 @@ function land(){
   const zl=L.base-L.zw/2,idx=Math.floor((P.x-zl)/L.sw),inZone=idx>=0&&idx<5;
   const a=((P.a+Math.PI)%TAU+TAU)%TAU-Math.PI;
   const flips=Math.floor((Math.abs(P.a)+.9)/TAU),upright=Math.abs(a)<.9,perfect=Math.abs(a)<.3,dive=Math.abs(Math.abs(a)-Math.PI)<.5;
-  splash(P.x,L.h,upright?24:44,upright?60:170);rings.push({x:P.x,t:0},{x:P.x,t:-.15});crashed=!(inZone&&(upright||dive));
+  splash(P.x,L.h,upright?14:34,upright?50:140);crashed=!(inZone&&(upright||dive));
   if(crashed){flail=1.3;shake=.35;P.vx*=.25;P.vy*=.3}else{P.vx=0;P.vy*=.25;P.w=0;P.a=Math.round(P.a/TAU)*TAU}
   ok=false;hit=inZone?idx:-1;let m;
-  if(!inZone)m="You missed the pool!";
+  if(!inZone)m="You missed the mat!";
   else if(!upright&&!dive)m="Belly flop! Land on your feet.";
   else{
     got=flips*100+SQ[idx]+(perfect?25:0)-(dive&&!upright?20:0);
@@ -237,11 +237,11 @@ function step(rt){
     if(P.y>=L.h-CONTACT&&P.vy>0)land();
   }else if(st==="result"){
     resT+=rt;
-    // sink into the water, then bob back up (limp tumble after a crash)
-    P.vy+=(crashed?-.2:-1)*(P.y-(L.h-(crashed?-8:10)))*26*rt-P.vy*(crashed?2.5:5)*rt;P.y+=P.vy*rt;P.x+=P.vx*rt;P.vx*=Math.exp(-2*rt);
-    if(crashed)P.a+=1.6*rt;
+    // stand on the ground after a clean landing, or slide and flop flat after a crash
+    P.x+=P.vx*rt;P.vx*=Math.exp(-3*rt);
+    if(crashed){const tgt=(P.a>=0?1:-1)*Math.PI/2+Math.round(P.a/TAU)*TAU;P.a+=(tgt-P.a)*Math.min(1,rt*5);P.y+=((L.h-12)-P.y)*Math.min(1,rt*8)}
+    else{P.a+=(Math.round(P.a/TAU)*TAU-P.a)*Math.min(1,rt*8);P.y=L.h-HIP}
     flail=Math.max(0,flail-rt*.35);
-    if(resT<1.2&&Math.random()<rt*22)bub.push({x:P.x+(Math.random()-.5)*14,y:P.y+10,z:(Math.random()-.5)*10,l:1});
   }
   shake=Math.max(0,shake-rt);
   for(const r of rings)r.t+=rt;rings=rings.filter(r=>r.t<1.3);
@@ -268,9 +268,6 @@ function camStep(dt){
 function render(dt){
   poseFig();
   const Y0=-L.h;
-  const pos=seaGeo.attributes.position.array;
-  for(let i=0;i<pos.length;i+=3){const bx=seaBase[i],bz=seaBase[i+2];pos[i+1]=Math.sin(bx*.03+T*1.6)*1.4+Math.cos(bz*.05+T*1.1)*1.1}
-  seaGeo.attributes.position.needsUpdate=true;seaGeo.computeVertexNormals();
   for(const cg of clouds){cg.position.x+=cg.userData.sp*dt;if(cg.position.x>2400)cg.position.x=-1200}
   // contact shadow on the water below the jumper
   const hgt=Math.max(0,L.h-CONTACT-P.y),sk=Math.max(.3,1-hgt/420);blob.visible=st==="air";blob.position.set(P.x+hgt*.1,Y0+2.5,0);blob.scale.set(22*sk,1,13*sk);
