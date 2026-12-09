@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Swing Hook | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: 100%; height: auto; margin: .8rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f172a; touch-action: none; user-select: none; cursor: pointer; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde68a; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; } button:disabled { opacity: .35; cursor: not-allowed; }
+    #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; } .bar { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; margin: .4rem 0; }
+    #levels { display: grid; grid-template-columns: repeat(10, 1fr); gap: .3rem; margin-top: .6rem; } #levels button { padding: .35rem 0; font-size: .85rem; line-height: 1.1; } #levels small { display: block; font-size: .6rem; letter-spacing: -1px; }
+    @media (max-width: 34rem) { #levels { grid-template-columns: repeat(5, 1fr); } }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🪝 Swing Hook</h1><p>Hold to shoot a rope at the nearest anchor, swing, release to fly, and reach the flag.</p>
+  <p>Level: <strong id="lvl">1</strong> · Stars: <strong id="stars">0</strong>/60 · Best score: <strong id="best">0</strong></p>
+  <canvas id="game" width="800" height="450" aria-label="Swing Hook game"></canvas>
+  <div class="bar"><button id="restart" type="button">↻ Restart</button><button id="next" type="button" disabled>Next level ▶</button></div>
+  <p id="status" aria-live="polite">Hold mouse, touch or Space to swing. Release to let go.</p>
+  <div id="levels"></div>
+</main><script src="../shared/profile.js"></script><script>
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), W = 800, H = 450, FLOOR = 410;
+  const lvlEl = document.querySelector("#lvl"), starsEl = document.querySelector("#stars"), bestEl = document.querySelector("#best"), statusEl = document.querySelector("#status"), nextBtn = document.querySelector("#next"), levelsEl = document.querySelector("#levels");
+  const GRAV = 900, MAXR = 330;
+  const saved = GameProfiles.getGame("swing-hook", { unlocked: 1, stars: {}, scores: {}, bestScore: 0 });
+  saved.stars ||= {}; saved.scores ||= {}; saved.unlocked ||= 1; saved.bestScore ||= 0;
+  let level = 1, L, p, rope, held = false, state = "ready", t = 0, camX = 0, particles = [], shake = 0, result = null, anim = 0, stateTime = 0;
+
+  let audio;
+  function beep(freq, dur, type = "sine", vol = .08, slide = 0) {
+    try {
+      audio ||= new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(), n = audio.currentTime;
+      o.type = type; o.frequency.setValueAtTime(freq, n); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), n + dur);
+      g.gain.setValueAtTime(vol, n); g.gain.exponentialRampToValueAtTime(.001, n + dur); o.connect(g); g.connect(audio.destination); o.start(n); o.stop(n + dur);
+    } catch (e) {}
+  }
+
+  function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let x = Math.imul(seed ^ seed >>> 15, 1 | seed); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
+
+  function genLevel(n) {
+    const r = rng(n * 7919 + 13), anchors = [], spikes = [], mines = [];
+    const count = 8 + Math.ceil(n * 1.3), gapMin = 140 + n * 2, gapMax = Math.min(240, 175 + n * 3.5);
+    let x = 220;
+    for (let i = 0; i < count; i++) {
+      anchors.push({ x, y: i < 2 ? 95 : 70 + r() * 60 + Math.min(n, 12) * 2 });
+      x += gapMin + r() * (gapMax - gapMin);
+    }
+    const finishX = anchors[count - 1].x + 70;
+    if (n >= 4) for (let i = 1; i < count - 1; i++) if (r() < .35) spikes.push({ x: (anchors[i].x + anchors[i + 1].x) / 2, y: 0 });
+    if (n >= 7) for (let i = 1; i < count - 1; i++) if (r() < .25) mines.push({ x: anchors[i].x + (anchors[i + 1].x - anchors[i].x) * (.3 + r() * .4), y: 355 + r() * 20, ph: r() * 6 });
+    const par = (finishX / 260);
+    return { anchors, spikes, mines, finishX, par };
+  }
+
+  function loadLevel(n) {
+    level = Math.max(1, Math.min(20, n)); L = genLevel(level);
+    p = { x: 60, y: 150, vx: 170, vy: 0 }; rope = null; held = false; t = 0; camX = 0; particles = []; result = null; state = "ready"; stateTime = 0;
+    lvlEl.textContent = level; nextBtn.disabled = true;
+    statusEl.textContent = "Hold mouse, touch or Space to swing. Release to let go.";
+    buildLevels(); updateHud();
+  }
+
+  function totalStars() { return Object.values(saved.stars).reduce((a, b) => a + b, 0); }
+  function updateHud() { starsEl.textContent = totalStars(); bestEl.textContent = saved.bestScore; }
+  function persist() { GameProfiles.saveGame("swing-hook", saved); }
+
+  function buildLevels() {
+    levelsEl.innerHTML = "";
+    for (let i = 1; i <= 20; i++) {
+      const b = document.createElement("button"), s = saved.stars[i] || 0; b.type = "button"; b.disabled = i > saved.unlocked;
+      b.innerHTML = `${i > saved.unlocked ? "🔒" : i}<small>${i <= saved.unlocked ? "★".repeat(s) + "☆".repeat(3 - s) : ""}</small>`;
+      if (i === level) b.style.outline = ".15rem solid #fff";
+      b.addEventListener("click", () => loadLevel(i)); levelsEl.append(b);
+    }
+  }
+
+  function findAnchor() {
+    let best = null, bs = 1e9;
+    for (const a of L.anchors) {
+      const dx = a.x - p.x, dy = a.y - p.y, d = Math.hypot(dx, dy);
+      if (dy > -30 || d > MAXR || dx < -60) continue;
+      const s = d - dx * .35;
+      if (s < bs) { bs = s; best = a; }
+    }
+    return best;
+  }
+
+  function burst(x, y, n, colors, speed = 260) {
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = Math.random() * speed; particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life: .5 + Math.random() * .6, c: colors[i % colors.length] }); }
+  }
+
+  function press() {
+    if (state === "ready") { state = "play"; }
+    if (state === "dead" && stateTime > .35) { loadLevel(level); return; }
+    if (state === "won" && stateTime > .5) { if (level < 20) loadLevel(level + 1); else loadLevel(1); return; }
+    held = true;
+  }
+  function release() { held = false; }
+
+  function die() {
+    if (state !== "play") return;
+    state = "dead"; stateTime = 0; rope = null; shake = 12; beep(220, .5, "sawtooth", .1, -180);
+    burst(p.x, p.y, 36, ["#fde68a", "#f87171", "#fff"]);
+    statusEl.textContent = "Ouch! Tap, click or press Space to retry.";
+  }
+
+  function win() {
+    state = "won"; stateTime = 0; rope = null;
+    const par = L.par, tm = t, stars = tm <= par * .8 ? 3 : tm <= par * 1.15 ? 2 : 1, score = Math.max(100, Math.round((par * 2.5 - tm) * 100 + Math.round(L.finishX)));
+    result = { stars, score, time: tm };
+    if (stars > (saved.stars[level] || 0)) saved.stars[level] = stars;
+    if (score > (saved.scores[level] || 0)) saved.scores[level] = score;
+    saved.bestScore = Math.max(saved.bestScore, score);
+    if (level < 20) saved.unlocked = Math.max(saved.unlocked, level + 1);
+    persist(); nextBtn.disabled = level >= 20; updateHud(); buildLevels();
+    burst(p.x, p.y, 60, ["#fde68a", "#86efac", "#93c5fd", "#f9a8d4"], 400);
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .25, "triangle", .09), i * 110));
+    statusEl.textContent = `Level ${level} complete! ${"★".repeat(stars)}${"☆".repeat(3 - stars)} · ${tm.toFixed(1)}s · score ${score}`;
+  }
+
+  function update(dt) {
+    stateTime += dt; anim += dt;
+    for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 600 * dt; q.life -= dt; }
+    particles = particles.filter(q => q.life > 0);
+    shake = Math.max(0, shake - 40 * dt);
+    if (state === "ready") { p.y = 150 + Math.sin(anim * 3) * 6; return; }
+    if (state !== "play") return;
+    t += dt;
+    if (held && !rope) {
+      const a = findAnchor();
+      if (a) { rope = { a, len: Math.max(70, Math.hypot(a.x - p.x, a.y - p.y)) }; beep(520, .08, "square", .05, 300); }
+    }
+    if (!held && rope) { rope = null; p.vx *= 1.04; p.vy *= 1.04; beep(300, .1, "triangle", .05, 200); }
+    p.vy += GRAV * dt;
+    if (rope) {
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp < 650 && sp > 1) { const push = 220 * dt; p.vx += p.vx / sp * push; p.vy += p.vy / sp * push; }
+    } else { p.vx *= 1 - .03 * dt; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (rope) {
+      const dx = p.x - rope.a.x, dy = p.y - rope.a.y, d = Math.hypot(dx, dy);
+      if (d > rope.len) {
+        const nx = dx / d, ny = dy / d; p.x = rope.a.x + nx * rope.len; p.y = rope.a.y + ny * rope.len;
+        const vr = p.vx * nx + p.vy * ny; if (vr > 0) { p.vx -= vr * nx; p.vy -= vr * ny; }
+      }
+    }
+    if (p.x >= L.finishX) { win(); return; }
+    if (p.y > FLOOR - 10) { die(); return; }
+    for (const s of L.spikes) if (Math.abs(p.x - s.x) < 22 && p.y < 38) { die(); return; }
+    for (const m of L.mines) if (Math.hypot(p.x - m.x, p.y - m.y) < 24) { die(); return; }
+  }
+
+  function drawStick(x, y) {
+    ctx.strokeStyle = "#fff"; ctx.fillStyle = "#fff"; ctx.lineWidth = 4; ctx.lineCap = "round";
+    const roped = rope && state === "play", sp = Math.hypot(p.vx, p.vy);
+    const ang = roped ? Math.atan2(rope.a.x - x, y - rope.a.y) : 0;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+    const swing = Math.sin(anim * 14) * (roped ? 0 : Math.min(1, sp / 500));
+    ctx.beginPath(); ctx.arc(0, -8, 6, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(0, 12);
+    if (roped) { ctx.moveTo(0, 2); ctx.lineTo(-5, -12); ctx.moveTo(0, 2); ctx.lineTo(5, -12); } else { ctx.moveTo(0, 2); ctx.lineTo(-10 - swing * 3, -2 + swing * 5); ctx.moveTo(0, 2); ctx.lineTo(10 + swing * 3, -2 - swing * 5); }
+    ctx.moveTo(0, 12); ctx.lineTo(-7 + swing * 4, 24); ctx.moveTo(0, 12); ctx.lineTo(7 - swing * 4, 24);
+    ctx.stroke(); ctx.restore();
+  }
+
+  function draw() {
+    const target = Math.max(0, p.x - 260); camX += (target - camX) * (state === "dead" ? 0 : .12);
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#1e1b4b"); g.addColorStop(1, "#4c1d95"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(255,255,255,.6)";
+    for (let i = 0; i < 60; i++) { const sx = ((i * 137.5 - camX * .15) % 900 + 900) % 900, sy = (i * 53) % 330; ctx.fillRect(sx, sy, 2, 2); }
+    ctx.fillStyle = "#312e81";
+    for (let i = 0; i < 8; i++) { const mx = ((i * 260 - camX * .35) % 2100 + 2100) % 2100 - 200; ctx.beginPath(); ctx.moveTo(mx, FLOOR); ctx.lineTo(mx + 130, 270 + (i * 37) % 60); ctx.lineTo(mx + 260, FLOOR); ctx.fill(); }
+    ctx.save(); ctx.translate(-Math.round(camX) + (shake ? (Math.random() - .5) * shake : 0), shake ? (Math.random() - .5) * shake : 0);
+    ctx.fillStyle = "#4338ca"; ctx.fillRect(camX - 20, 0, W + 40, 12);
+    ctx.fillStyle = "#1e293b"; ctx.fillRect(-100, FLOOR, L.finishX + 100, H - FLOOR);
+    ctx.fillStyle = "#ef4444";
+    for (let x = -100; x < L.finishX; x += 22) if (x + 22 > camX - 30 && x < camX + W + 30) { ctx.beginPath(); ctx.moveTo(x, FLOOR + 20); ctx.lineTo(x + 11, FLOOR - 4); ctx.lineTo(x + 22, FLOOR + 20); ctx.fill(); }
+    ctx.fillStyle = "#334155"; ctx.fillRect(L.finishX, FLOOR - 4, 400, H);
+    for (const s of L.spikes) { ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.moveTo(s.x - 22, 12); ctx.lineTo(s.x, 40); ctx.lineTo(s.x + 22, 12); ctx.fill(); }
+    for (const m of L.mines) {
+      const r = 14 + Math.sin(anim * 4 + m.ph) * 2; ctx.fillStyle = "#f87171"; ctx.strokeStyle = "#fecaca"; ctx.lineWidth = 3;
+      for (let k = 0; k < 8; k++) { const a = k * .785 + anim; ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x + Math.cos(a) * (r + 8), m.y + Math.sin(a) * (r + 8)); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(m.x, m.y, r, 0, 7); ctx.fill();
+    }
+    const near = state === "play" && rope ? null : findAnchor();
+    for (const a of L.anchors) {
+      if (a.x < camX - 40 || a.x > camX + W + 40) continue;
+      ctx.strokeStyle = "#64748b"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(a.x, 12); ctx.lineTo(a.x, a.y); ctx.stroke();
+      const hot = (rope && rope.a === a) || near === a;
+      ctx.fillStyle = hot ? "#fde68a" : "#a5b4fc"; ctx.beginPath(); ctx.arc(a.x, a.y, hot ? 10 : 8, 0, 7); ctx.fill();
+      if (hot) { ctx.strokeStyle = "rgba(253,230,138,.5)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(a.x, a.y, 16 + Math.sin(anim * 6) * 2, 0, 7); ctx.stroke(); }
+    }
+    ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(L.finishX + 50, FLOOR - 4); ctx.lineTo(L.finishX + 50, FLOOR - 120); ctx.stroke();
+    ctx.fillStyle = "#22c55e"; ctx.beginPath(); ctx.moveTo(L.finishX + 50, FLOOR - 120); ctx.lineTo(L.finishX + 100, FLOOR - 105 + Math.sin(anim * 5) * 5); ctx.lineTo(L.finishX + 50, FLOOR - 88); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 14px Arial"; ctx.fillText("FINISH", L.finishX + 5, FLOOR - 20);
+    if (rope && state === "play") { ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(rope.a.x, rope.a.y); ctx.lineTo(p.x, p.y - 6); ctx.stroke(); }
+    if (state !== "dead") drawStick(p.x, p.y);
+    for (const q of particles) { ctx.globalAlpha = Math.min(1, q.life * 2); ctx.fillStyle = q.c; ctx.fillRect(q.x - 3, q.y - 3, 6, 6); }
+    ctx.globalAlpha = 1; ctx.restore();
+    const prog = Math.max(0, Math.min(1, p.x / L.finishX));
+    ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(20, 16, 200, 10); ctx.fillStyle = "#86efac"; ctx.fillRect(20, 16, 200 * prog, 10);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 16px Arial"; ctx.textAlign = "left"; ctx.fillText(`Level ${level}`, 20, 46); ctx.textAlign = "right"; ctx.fillText(`${t.toFixed(1)}s  (3★ under ${(L.par * .8).toFixed(1)}s)`, W - 20, 30);
+    ctx.textAlign = "center";
+    if (state === "ready") { ctx.font = "bold 28px Arial"; ctx.fillText("Hold to swing!", W / 2, 200); ctx.font = "16px Arial"; ctx.fillText("Mouse, touch or Space · release to fly", W / 2, 230); }
+    if (state === "dead") { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 150, W, 120); ctx.fillStyle = "#fca5a5"; ctx.font = "bold 32px Arial"; ctx.fillText("Crashed!", W / 2, 205); ctx.fillStyle = "#fff"; ctx.font = "16px Arial"; ctx.fillText("Click, tap or Space to retry", W / 2, 240); }
+    if (state === "won" && result) {
+      ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, 120, W, 200); ctx.fillStyle = "#fde68a"; ctx.font = "bold 34px Arial"; ctx.fillText("Level complete!", W / 2, 175);
+      ctx.font = "bold 44px Arial"; ctx.fillText("★".repeat(result.stars) + "☆".repeat(3 - result.stars), W / 2, 230);
+      ctx.fillStyle = "#fff"; ctx.font = "18px Arial"; ctx.fillText(`${result.time.toFixed(1)}s · score ${result.score}`, W / 2, 265); ctx.fillText(level < 20 ? "Click, tap or Space for the next level" : "All 20 done! Click to replay level 1", W / 2, 295);
+    }
+    ctx.textAlign = "left";
+  }
+
+  let last = performance.now(), acc = 0;
+  function frame(now) { acc += Math.min(.1, (now - last) / 1000); last = now; while (acc >= 1 / 60) { update(1 / 60); acc -= 1 / 60; } draw(); requestAnimationFrame(frame); }
+
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch (x) {} press(); });
+  ["pointerup", "pointercancel"].forEach(n => canvas.addEventListener(n, release));
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  document.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); if (!e.repeat) press(); } else if (e.code === "KeyR") loadLevel(level); else if (e.code === "KeyN" && !nextBtn.disabled) loadLevel(level + 1); });
+  document.addEventListener("keyup", e => { if (e.code === "Space") release(); });
+  window.addEventListener("blur", release);
+  document.querySelector("#restart").addEventListener("click", e => { loadLevel(level); e.target.blur(); });
+  nextBtn.addEventListener("click", e => { loadLevel(level + 1); e.target.blur(); });
+  loadLevel(Math.min(saved.unlocked, 20));
+  requestAnimationFrame(frame);
+</script><script src="../ads.js"></script></body></html>

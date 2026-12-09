@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rope Cut | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 32rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: min(100%, 24rem); height: auto; margin: .8rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f172a; touch-action: none; cursor: crosshair; user-select: none; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #312e81; cursor: pointer; font: inherit; font-weight: bold; margin: .15rem; } button:disabled { opacity: .4; cursor: default; }
+    #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; } [hidden] { display: none !important; }
+    #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin: .8rem 0; } #grid button { padding: .5rem .2rem; background: #c7d2fe; } #grid button small { display: block; color: #b45309; letter-spacing: .1em; min-height: 1.1em; } #grid button.done { background: #fde68a; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🍬 Rope Cut</h1>
+  <div id="select" hidden><p>Pick a level · ⭐ <strong id="total">0</strong> / 72</p><div id="grid"></div></div>
+  <div id="play">
+    <p>Level <strong id="lvl">1</strong> · ⭐ <strong id="got">0</strong>/3 · Best: <strong id="best">0</strong></p>
+    <canvas id="game" width="480" height="640" aria-label="Rope Cut game"></canvas>
+    <p id="status" aria-live="polite">Swipe across a rope to cut it. Feed the monster!</p>
+    <div id="bar"><button id="restart" type="button">↻ Restart</button><button id="next" type="button" hidden>Next ▶</button><button id="levels" type="button">Levels</button><button id="mute" type="button">🔊</button></div>
+  </div>
+</main><script>
+(() => {
+  const W = 480, H = 640, G = 1100, SUB = 2, ITER = 20, CANDY_IM = 0.04, SEG = 18;
+  const KEY = "ropeCutProgress";
+  // c candy, a anchors ([x,y] or {x,y,mx,my,per,k}), m monster, s stars, b bubbles, p spikes, f blowers [x,y,angleDeg]
+  const LEVELS = [
+    { c: [240, 230], a: [[240, 70]], m: [240, 590], s: [[240, 335], [240, 415], [240, 495]] },
+    { c: [240, 240], a: [[110, 70], [370, 70]], m: [400, 590], s: [[330, 310], [380, 405], [410, 495]] },
+    { c: [240, 250], a: [[100, 70], [380, 70]], m: [90, 590], p: [[240, 450]], s: [[155, 315], [110, 405], [75, 495]] },
+    { c: [240, 250], a: [[150, 70], [330, 70]], b: [[400, 260]], m: [400, 130], s: [[315, 270], [380, 265], [415, 220]] },
+    { c: [120, 220], a: [[120, 70]], f: [[40, 330, 15]], m: [300, 570], s: [[130, 345], [180, 445], [230, 530]] },
+    { c: [240, 260], a: [{ x: 240, y: 70, mx: 160, my: 0, per: 3.2 }], m: [90, 590], s: [[460, 185], [260, 190], [120, 400]] },
+    { c: [240, 220], a: [[120, 60], [240, 60], [360, 60]], p: [[240, 400]], m: [420, 590], s: [[380, 260], [430, 250], [370, 355]] },
+    { c: [240, 250], a: [[150, 70], [330, 70]], b: [[80, 260]], m: [80, 130], p: [[240, 360]], s: [[175, 270], [105, 270], [65, 225]] },
+    { c: [240, 250], a: [[240, 70]], b: [[240, 380]], f: [[60, 200, 0]], m: [420, 200], s: [[315, 235], [150, 225], [275, 250]] },
+    { c: [240, 300], a: [[120, 80], [360, 80]], p: [[240, 520], [150, 450]], m: [390, 590], s: [[435, 320], [330, 330], [375, 415]] },
+    { c: [100, 250], a: [{ x: 100, y: 70, mx: 0, my: 0, per: 1 }, { x: 380, y: 70 }], p: [[240, 330]], m: [400, 580], s: [[155, 245], [190, 345], [300, 460]] },
+    { c: [240, 260], a: [{ x: 240, y: 70, mx: 140, my: 0, per: 3 }], p: [[240, 470]], m: [380, 590], s: [[420, 240], [400, 255], [385, 420]] },
+    { c: [240, 250], a: [[150, 70], [330, 70]], b: [[420, 270]], f: [[440, 160, 180]], m: [130, 160], s: [[410, 245], [325, 190], [190, 215]] },
+    { c: [240, 220], a: [[140, 70], [340, 70]], f: [[40, 420, 0], [440, 500, 180]], m: [240, 590], s: [[345, 250], [395, 245], [265, 375]] },
+    { c: [240, 240], a: [[80, 70], [240, 70], [400, 70]], p: [[160, 420], [320, 420]], m: [240, 590], s: [[265, 240], [265, 300], [275, 455]] },
+    { c: [240, 250], a: [[150, 70], [330, 70]], b: [[420, 270]], p: [[330, 360], [420, 90]], m: [400, 150], s: [[305, 270], [370, 270], [415, 235]] },
+    { c: [240, 260], a: [{ x: 120, y: 70, mx: 0, my: 50, per: 3 }, { x: 360, y: 70, mx: 0, my: 50, per: 3 }], p: [[240, 450]], m: [90, 590], s: [[75, 250], [85, 345], [155, 330]] },
+    { c: [240, 250], a: [[240, 70]], f: [[60, 380, 0], [420, 480, 180]], p: [[330, 560]], m: [150, 590], s: [[240, 355], [235, 440], [205, 530]] },
+    { c: [200, 240], a: [[100, 70], [300, 70]], b: [[385, 250]], p: [[200, 340]], m: [385, 130], s: [[270, 265], [340, 265], [395, 225]] },
+    { c: [240, 220], a: [{ x: 240, y: 70, mx: 190, my: 0, per: 4 }], p: [[240, 500]], m: [240, 590], s: [[265, 310], [270, 410], [275, 510]] },
+    { c: [240, 300], a: [[120, 80], [360, 80], [240, 60]], f: [[40, 500, -30]], p: [[300, 470]], m: [430, 590], s: [[445, 315], [310, 325], [445, 405]] },
+    { c: [240, 250], a: [[150, 70], [330, 70]], b: [[60, 270]], f: [[40, 150, 0]], m: [370, 150], s: [[70, 245], [165, 205], [295, 205]] },
+    { c: [240, 260], a: [{ x: 100, y: 70, mx: 60, my: 0, per: 2.4 }, { x: 380, y: 70, mx: -60, my: 0, per: 2.4 }], f: [[40, 450, 0]], p: [[240, 500]], m: [420, 590], s: [[325, 305], [380, 390], [420, 490]] },
+    { c: [240, 250], a: [[150, 70], [330, 70]], b: [[420, 270]], f: [[440, 200, 180]], p: [[260, 130]], m: [100, 200], s: [[380, 265], [335, 220], [210, 190]] },
+  ];
+
+  // ---------- physics ----------
+  function build(lv) {
+    const candy = { x: lv.c[0], y: lv.c[1], px: lv.c[0], py: lv.c[1], im: CANDY_IM };
+    const ropes = lv.a.map(an => {
+      const o = Array.isArray(an) ? { x: an[0], y: an[1] } : an;
+      const dx = candy.x - o.x, dy = candy.y - o.y, d = Math.hypot(dx, dy), n = Math.max(2, Math.ceil(d / SEG)), pts = [], links = [];
+      for (let i = 0; i <= n; i++) {
+        if (i === n) pts.push(candy);
+        else { const x = o.x + dx * i / n, y = o.y + dy * i / n; pts.push({ x, y, px: x, py: y, im: i ? 1 : 0 }); }
+      }
+      for (let i = 0; i < n; i++) links.push({ rest: d / n * (o.k || 1), broken: false });
+      return { pts, links, ax: o.x, ay: o.y, mx: o.mx || 0, my: o.my || 0, per: o.per || 1 };
+    });
+    return {
+      t: 0, candy, ropes, state: "play", got: 0, events: [],
+      stars: (lv.s || []).map(s => ({ x: s[0], y: s[1], got: false })),
+      bubbles: (lv.b || []).map(b => ({ x: b[0], y: b[1], r: 36, on: false, used: false })),
+      spikes: (lv.p || []).map(p => ({ x: p[0], y: p[1], r: 20 })),
+      blowers: (lv.f || []).map(f => ({ x: f[0], y: f[1], a: f[2] * Math.PI / 180, puff: 0 })),
+      mouth: { x: lv.m[0], y: lv.m[1] },
+    };
+  }
+  function anchorPos(r, t) { const s = Math.sin(t * 2 * Math.PI / r.per); return [r.ax + r.mx * s, r.ay + r.my * s]; }
+  function inBubble(w) { return w.bubbles.some(b => b.on); }
+  function step(w, dt) {
+    if (w.state !== "play") return;
+    const h = dt / SUB, parts = [w.candy];
+    w.ropes.forEach(r => r.pts.forEach(p => { if (p !== w.candy && p.im) parts.push(p); }));
+    for (let s = 0; s < SUB; s++) {
+      w.t += h;
+      w.ropes.forEach(r => { const [x, y] = anchorPos(r, w.t), p = r.pts[0]; p.x = p.px = x; p.y = p.py = y; });
+      const bub = inBubble(w);
+      parts.forEach(p => {
+        const c = p === w.candy;
+        let ax = 0, ay = G;
+        if (c) {
+          if (bub) ay = -G * 0.32;
+          w.blowers.forEach(b => {
+            if (b.puff <= 0) return;
+            const ux = Math.cos(b.a), uy = Math.sin(b.a), rx = p.x - b.x, ry = p.y - b.y, u = rx * ux + ry * uy, v = Math.abs(-rx * uy + ry * ux);
+            if (u > 0 && u < 300 && v < 45 + u * 0.3) { const f = 3200 * (1 - u / 300); ax += ux * f; ay += uy * f; }
+          });
+        }
+        const damp = c ? (bub ? 0.975 : 0.999) : 0.992, vx = (p.x - p.px) * damp, vy = (p.y - p.py) * damp;
+        p.px = p.x; p.py = p.y; p.x += vx + ax * h * h; p.y += vy + ay * h * h;
+      });
+      for (let it = 0; it < ITER; it++) {
+        for (const r of w.ropes) for (let i = 0; i < r.links.length; i++) {
+          const l = r.links[i]; if (l.broken) continue;
+          const a = r.pts[i], b = r.pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6, tot = a.im + b.im;
+          if (!tot) continue;
+          const k = (d - l.rest) / d / tot;
+          a.x += dx * k * a.im; a.y += dy * k * a.im; b.x -= dx * k * b.im; b.y -= dy * k * b.im;
+        }
+      }
+    }
+    w.blowers.forEach(b => { if (b.puff > 0) b.puff -= dt; });
+    const c = w.candy;
+    w.bubbles.forEach(b => {
+      if (b.on) { b.x += (c.x - b.x) * .4; b.y += (c.y - 3 - b.y) * .4; }
+      else if (!b.used && Math.hypot(c.x - b.x, c.y - b.y) < b.r - 6) { b.on = true; w.events.push("bubble"); }
+    });
+    w.stars.forEach(s => { if (!s.got && Math.hypot(c.x - s.x, c.y - s.y) < 30) { s.got = true; w.got++; w.events.push("star"); } });
+    for (const s of w.spikes) if (Math.hypot(c.x - s.x, c.y - s.y) < s.r + 10) { w.state = "lost"; w.why = "spike"; w.events.push("lose"); return; }
+    if (Math.hypot(c.x - w.mouth.x, c.y - w.mouth.y) < 42) { w.state = "won"; w.events.push("win"); return; }
+    if (c.y > H + 50 || c.y < -120 || c.x < -80 || c.x > W + 80) { w.state = "lost"; w.why = "away"; w.events.push("lose"); }
+  }
+  function segHit(ax, ay, bx, by, cx, cy, dx, dy) {
+    const d1x = bx - ax, d1y = by - ay, d2x = dx - cx, d2y = dy - cy, den = d1x * d2y - d1y * d2x;
+    if (Math.abs(den) < 1e-9) return false;
+    const t = ((cx - ax) * d2y - (cy - ay) * d2x) / den, u = ((cx - ax) * d1y - (cy - ay) * d1x) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+  }
+  function breakLink(r, i) { r.links[i].broken = true; r.links[r.links.length - 1].broken = true; }
+  function slice(w, x1, y1, x2, y2) {
+    let cut = 0;
+    for (const r of w.ropes) for (let i = 0; i < r.links.length; i++) {
+      const l = r.links[i]; if (l.broken) continue;
+      const a = r.pts[i], b = r.pts[i + 1];
+      if (segHit(x1, y1, x2, y2, a.x, a.y, b.x, b.y)) { breakLink(r, i); cut++; }
+    }
+    if (cut) w.events.push("cut");
+    return cut;
+  }
+  function cutRope(w, ri, idx) { const r = w.ropes[ri], i = idx == null ? r.links.length >> 1 : idx; if (!r.links[i].broken) { breakLink(r, i); w.events.push("cut"); } }
+  function tap(w, x, y) {
+    let used = false;
+    w.bubbles.forEach(b => { if (b.on && Math.hypot(x - b.x, y - b.y) < b.r + 14) { b.on = false; b.used = true; w.events.push("pop"); used = true; } });
+    w.blowers.forEach(b => { if (Math.hypot(x - b.x, y - b.y) < 40) { b.puff = 0.9; w.events.push("puff"); used = true; } });
+    return used;
+  }
+  window.__ropeCut = { LEVELS, build, step, slice, cutRope, tap, W, H };
+
+  // ---------- game ----------
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  let progress = { stars: [] };
+  try { progress = Object.assign(progress, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(progress)); } catch (e) { } };
+  const starsOf = i => progress.stars[i] || 0, unlocked = i => i === 0 || starsOf(i - 1) > 0 || starsOf(i) > 0;
+  let level = 0, world, fx = [], trail = [], pointer = null, acc = 0, last = 0, muted = false, shake = 0, time = 0;
+
+  let audio = null;
+  function beep(f, d, type, v, slide) {
+    if (muted) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+      o.type = type || "sine"; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + d);
+      g.gain.setValueAtTime(v || .08, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d);
+    } catch (e) { }
+  }
+  const sfx = {
+    cut: () => beep(900, .08, "square", .04, 300), star: () => { beep(660, .12, "triangle", .09); setTimeout(() => beep(990, .15, "triangle", .09), 90); },
+    bubble: () => beep(400, .15, "sine", .08, 800), pop: () => beep(700, .08, "square", .05, 200), puff: () => beep(200, .3, "sawtooth", .03, 120),
+    lose: () => beep(300, .4, "sawtooth", .06, 80), win: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, .2, "triangle", .1), i * 110)),
+  };
+
+  function burst(x, y, n, colors, sp) {
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = (sp || 200) * (.3 + Math.random()); fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life: .6 + Math.random() * .5, max: 1.1, c: colors[i % colors.length], r: 2 + Math.random() * 3 }); }
+  }
+
+  function load(i) {
+    level = i; world = build(LEVELS[i]); fx = []; trail = []; shake = 0;
+    $("lvl").textContent = i + 1; $("got").textContent = 0; $("best").textContent = starsOf(i);
+    $("next").hidden = true; $("status").textContent = i === 0 ? "Swipe across the rope to cut it. Feed the monster!" : hint(LEVELS[i]);
+    show("play");
+  }
+  function hint(lv) {
+    if (lv.b && lv.b.length) return "Bubbles lift the candy. Tap a bubble to pop it.";
+    if (lv.f && lv.f.length) return "Tap a blower to puff the candy along.";
+    if (lv.p && lv.p.length) return "Avoid the spikes! Collect all 3 stars.";
+    if (lv.a.some(a => !Array.isArray(a))) return "Moving anchors build up swing. Time your cut!";
+    return "Swipe across a rope to cut it. Collect 3 stars!";
+  }
+  function show(which) { $("play").hidden = which !== "play"; $("select").hidden = which !== "select"; }
+  function buildSelect() {
+    const g = $("grid"); g.textContent = ""; let total = 0;
+    LEVELS.forEach((_, i) => {
+      const s = starsOf(i); total += s;
+      const b = document.createElement("button"); b.type = "button"; b.disabled = !unlocked(i); if (s) b.className = "done";
+      b.innerHTML = `${unlocked(i) ? i + 1 : "🔒"}<small>${s ? "★".repeat(s) + "☆".repeat(3 - s) : ""}</small>`;
+      b.onclick = () => load(i); g.appendChild(b);
+    });
+    $("total").textContent = total;
+  }
+  function openSelect() { buildSelect(); show("select"); }
+
+  function finish() {
+    if (world.state === "won") {
+      const s = Math.max(1, world.got);
+      if (s > starsOf(level)) { progress.stars[level] = s; save(); }
+      $("best").textContent = starsOf(level);
+      $("status").textContent = world.got === 3 ? "Perfect! Yum! ⭐⭐⭐" : `Yum! You got ${world.got} star${world.got === 1 ? "" : "s"}.`;
+      $("next").hidden = level >= LEVELS.length - 1; if (level >= LEVELS.length - 1) $("status").textContent += " You finished every level!";
+      burst(world.mouth.x, world.mouth.y, 60, ["#fde68a", "#f472b6", "#60a5fa", "#4ade80"], 320);
+    } else {
+      $("status").textContent = world.why === "spike" ? "Ouch! Spikes. Try again." : "The candy got away. Try again!";
+      shake = .4; burst(world.candy.x, world.candy.y, 20, ["#fb7185", "#fff"], 200);
+    }
+  }
+
+  // ---------- input ----------
+  function pos(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+  canvas.addEventListener("pointerdown", e => {
+    e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch (_) { }
+    const [x, y] = pos(e); pointer = [x, y]; trail = [{ x, y, t: time }];
+    if (world.state === "play") tap(world, x, y);
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!pointer) return; const [x, y] = pos(e);
+    if (world.state === "play") slice(world, pointer[0], pointer[1], x, y);
+    pointer = [x, y]; trail.push({ x, y, t: time }); if (trail.length > 30) trail.shift();
+  });
+  ["pointerup", "pointercancel"].forEach(n => canvas.addEventListener(n, () => { pointer = null; }));
+  document.addEventListener("keydown", e => { if (e.key === "r" || e.key === "R") load(level); });
+  $("restart").onclick = () => load(level);
+  $("next").onclick = () => load(level + 1);
+  $("levels").onclick = openSelect;
+  $("mute").onclick = () => { muted = !muted; $("mute").textContent = muted ? "🔇" : "🔊"; };
+
+  // ---------- drawing ----------
+  function star(x, y, r, rot) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = rot + i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    ctx.closePath();
+  }
+  function drawMonster(w) {
+    const { x, y } = w.mouth, c = w.candy, d = Math.hypot(c.x - x, c.y - y), won = w.state === "won";
+    const open = won ? 0 : Math.max(0, Math.min(1, (200 - d) / 150));
+    ctx.save(); ctx.translate(x, y + (won ? Math.sin(time * 14) * 3 : Math.sin(time * 2) * 2));
+    ctx.fillStyle = "#16a34a"; ctx.strokeStyle = "#14532d"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.ellipse(0, 6, 56, 52, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#22c55e"; ctx.beginPath(); ctx.ellipse(0, 26, 38, 22, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#16a34a"; [-1, 1].forEach(s => { ctx.beginPath(); ctx.moveTo(s * 34, -36); ctx.lineTo(s * 52, -66); ctx.lineTo(s * 18, -46); ctx.closePath(); ctx.fill(); ctx.stroke(); });
+    ctx.fillStyle = "#450a0a"; ctx.beginPath(); ctx.ellipse(0, 2, 26 + open * 8, 6 + open * 20, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.ellipse(0, 10 + open * 8, 14, 4 + open * 5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff"; [-1, 1].forEach(s => { ctx.beginPath(); ctx.moveTo(s * 20, -8 - open * 6); ctx.lineTo(s * 14, 2); ctx.lineTo(s * 25, 0); ctx.fill(); });
+    [-1, 1].forEach(s => {
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(s * 22, -26, 14, 0, 7); ctx.fill(); ctx.stroke();
+      const dx = c.x - x - s * 22, dy = c.y - y + 26, l = Math.hypot(dx, dy) || 1;
+      ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(s * 22 + dx / l * 5, -26 + dy / l * 5, 6, 0, 7); ctx.fill();
+    });
+    ctx.restore();
+  }
+  function drawCandy(w) {
+    const c = w.candy; ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.x * .02);
+    ctx.fillStyle = "#f43f5e"; ctx.beginPath(); ctx.moveTo(-26, -9); ctx.lineTo(-14, 0); ctx.lineTo(-26, 9); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(26, -9); ctx.lineTo(14, 0); ctx.lineTo(26, 9); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fb7185"; ctx.strokeStyle = "#9f1239"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, 16, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 9, .3, 2.2); ctx.stroke(); ctx.restore();
+  }
+  function draw() {
+    const w = world; ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - .5) * shake * 20, (Math.random() - .5) * shake * 20);
+    const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#1e3a8a"); bg.addColorStop(1, "#0f172a"); ctx.fillStyle = bg; ctx.fillRect(-20, -20, W + 40, H + 40);
+    ctx.strokeStyle = "rgba(255,255,255,.05)"; ctx.lineWidth = 1;
+    for (let i = 0; i <= W; i += 40) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, H); ctx.stroke(); }
+    for (let i = 0; i <= H; i += 40) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(W, i); ctx.stroke(); }
+    w.ropes.forEach(r => {
+      if (r.mx || r.my) { ctx.strokeStyle = "rgba(255,255,255,.2)"; ctx.setLineDash([6, 6]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(r.ax - r.mx, r.ay - r.my); ctx.lineTo(r.ax + r.mx, r.ay + r.my); ctx.stroke(); ctx.setLineDash([]); }
+    });
+    w.ropes.forEach(r => {
+      ctx.lineCap = "round";
+      [["#451a03", 6], ["#b45309", 3.5]].forEach(([col, lw]) => {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+        r.links.forEach((l, i) => { if (l.broken) return; const a = r.pts[i], b = r.pts[i + 1]; ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }); ctx.stroke();
+      });
+      const a = r.pts[0]; ctx.fillStyle = "#cbd5e1"; ctx.strokeStyle = "#475569"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(a.x, a.y, 9, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#475569"; ctx.beginPath(); ctx.arc(a.x, a.y, 3, 0, 7); ctx.fill();
+    });
+    w.spikes.forEach(s => {
+      ctx.fillStyle = "#e2e8f0"; ctx.strokeStyle = "#ef4444"; ctx.lineWidth = 2.5; ctx.beginPath();
+      for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, rr = i % 2 ? 13 : 24; ctx.lineTo(s.x + Math.cos(a) * rr, s.y + Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.arc(s.x, s.y, 5, 0, 7); ctx.fill();
+    });
+    w.blowers.forEach(b => {
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a);
+      ctx.fillStyle = b.puff > 0 ? "#38bdf8" : "#64748b"; ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(-22, -26, 44, 52, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#e2e8f0"; ctx.beginPath(); ctx.arc(8, 0, 10, 0, 7); ctx.fill();
+      if (b.puff > 0) { ctx.strokeStyle = "rgba(186,230,253,.7)"; for (let i = 0; i < 3; i++) { const o = ((time * 300 + i * 80) % 240); ctx.beginPath(); ctx.arc(30 + o, 0, 6 + o * .1, -1, 1); ctx.stroke(); } }
+      ctx.restore();
+      ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.font = "bold 11px Arial"; ctx.textAlign = "center"; ctx.fillText("TAP", b.x, b.y + 42);
+    });
+    w.stars.forEach(s => { if (s.got) return; ctx.fillStyle = "#fde047"; ctx.strokeStyle = "#a16207"; ctx.lineWidth = 2.5; star(s.x, s.y, 17 + Math.sin(time * 4 + s.x) * 1.5, Math.sin(time * 2 + s.y) * .2); ctx.fill(); ctx.stroke(); });
+    drawMonster(w);
+    w.bubbles.forEach(b => {
+      if (b.used) return;
+      ctx.fillStyle = "rgba(147,197,253,.25)"; ctx.strokeStyle = "rgba(191,219,254,.9)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(b.x, b.y + (b.on ? 0 : Math.sin(time * 2 + b.x) * 3), b.r, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.beginPath(); ctx.ellipse(b.x - 12, b.y - 14, 7, 4, -.7, 0, 7); ctx.fill();
+    });
+    if (w.state !== "won") drawCandy(w);
+    fx.forEach(p => { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1;
+    if (trail.length > 1) {
+      ctx.strokeStyle = "#fff"; ctx.lineCap = "round";
+      for (let i = 1; i < trail.length; i++) { const age = time - trail[i].t; if (age > .25) continue; ctx.globalAlpha = 1 - age / .25; ctx.lineWidth = 4 * (1 - age / .25) + 1; ctx.beginPath(); ctx.moveTo(trail[i - 1].x, trail[i - 1].y); ctx.lineTo(trail[i].x, trail[i].y); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = "#fde047"; ctx.strokeStyle = "#a16207"; ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) { star(24 + i * 30, 24, 11, 0); if (i < w.got) ctx.fill(); ctx.stroke(); }
+    if (w.state !== "play") {
+      ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(0, H / 2 - 50, W, 100); ctx.fillStyle = "#fff"; ctx.font = "bold 40px Arial"; ctx.textAlign = "center";
+      ctx.fillText(w.state === "won" ? "Yummy!" : "Oh no!", W / 2, H / 2 + 14);
+    }
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; time += dt;
+    if (!$("play").hidden) {
+      acc += dt;
+      while (acc >= 1 / 60) {
+        acc -= 1 / 60; step(world, 1 / 60);
+        for (const ev of world.events.splice(0)) {
+          if (ev === "star") { sfx.star(); $("got").textContent = world.got; const s = world.stars.filter(q => q.got).pop(); if (s) burst(s.x, s.y, 14, ["#fde047", "#fff"], 160); }
+          else if (ev === "win") { sfx.win(); finish(); } else if (ev === "lose") { sfx.lose(); finish(); } else if (sfx[ev]) sfx[ev]();
+        }
+      }
+      fx.forEach(p => { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 500 * dt; }); fx = fx.filter(p => p.life > 0);
+      if (shake > 0) shake -= dt;
+      draw();
+    }
+    requestAnimationFrame(frame);
+  }
+  window.__ropeCut.state = () => ({ w: world, time });
+  load(0); requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

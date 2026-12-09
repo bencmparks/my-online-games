@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Drift Racer | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1e1b4b; color: #eef2ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1e1b4b, #312e81); }
+    main { width: min(100%, 31rem); padding: 1.25rem; border: .2rem solid #a5b4fc; border-radius: 1.25rem; background: rgb(30 27 75 / 90%); text-align: center; } a { color: #c7d2fe; } h1 { margin: .4rem 0; color: #fde68a; }
+    p { margin: .4rem 0; }
+    canvas { display: block; width: min(100%, 24rem); height: auto; margin: .8rem auto; border: .2rem solid #a5b4fc; border-radius: .6rem; background: #0f0d2e; touch-action: none; user-select: none; cursor: pointer; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #1e1b4b; cursor: pointer; font: inherit; font-weight: bold; }
+    .row { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; margin: .5rem 0; }
+    #shop button { display: grid; gap: .1rem; min-width: 3.6rem; padding: .4rem .5rem; font-size: .75rem; background: #312e81; color: #eef2ff; border: .15rem solid #6366f1; }
+    #shop button.sel { border-color: #fde68a; background: #4338ca; }
+    #shop i { display: block; width: 1.6rem; height: 1rem; margin: 0 auto; border-radius: .25rem; border: 1px solid #0006; }
+    #shop button.locked { opacity: .65; }
+    #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🏎️ Drift Racer</h1><p>Tap to switch direction at every corner. Stay on the road!</p>
+  <p>Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong> · 💎 <strong id="gems">0</strong></p>
+  <canvas id="game" width="480" height="720" aria-label="Drift Racer game"></canvas>
+  <div class="row"><button id="restart" type="button">Restart</button><button id="mute" type="button" aria-label="Toggle sound">🔊</button></div>
+  <p id="status" aria-live="polite">Click, tap or press Space to start.</p>
+  <p>Car colours (unlock with 💎):</p><div class="row" id="shop"></div>
+</main><script>
+  const $ = s => document.querySelector(s);
+  const cv = $("#game"), ctx = cv.getContext("2d"), CW = 480, CH = 720;
+  const S = 36, A = S * .87, B = S * .5, C = S * .9, W = 3, TOL = .3;
+  const KEY = "driftRacerSave";
+  const CARS = [["Red", "#ef4444", 0], ["Sky", "#38bdf8", 10], ["Lime", "#84cc16", 25], ["Gold", "#facc15", 50], ["Pink", "#f472b6", 80], ["Violet", "#a78bfa", 120], ["Orange", "#fb923c", 170], ["Ghost", "#e5e7eb", 250]];
+  const THEMES = [["#7c6cf0", "#6c5ce0", "#4a3fa8", "#3a3190"], ["#2dd4bf", "#25c3af", "#157f72", "#0f6a5f"], ["#f472b6", "#e75fa5", "#a03b72", "#85305f"], ["#fbbf24", "#f0b01a", "#a8760c", "#8a6009"], ["#60a5fa", "#4f94ec", "#2f66b0", "#25528f"]];
+
+  let save = { best: 0, gems: 0, owned: [0], sel: 0 };
+  try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+  if (!Array.isArray(save.owned) || !save.owned.includes(0)) save.owned = [0];
+  if (!save.owned.includes(save.sel)) save.sel = 0;
+  function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} }
+
+  let segs, cur, car, dist, corners, runGems, state, fallT, overT, camX, camZ, shake, particles, dustT, muted = false, newBest = false, tNow = 0;
+  const stars = Array.from({ length: 50 }, () => ({ x: Math.random() * CW, y: Math.random() * CH, p: .1 + Math.random() * .5, r: .6 + Math.random() * 1.4 }));
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function shade(hex, f) { const n = parseInt(hex.slice(1), 16); const c = v => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; }
+  function speed() { return 5.5 + Math.min(5, corners * .1); }
+
+  function addSeg() {
+    const p = segs[segs.length - 1];
+    const s = { d: 1 - p.d, x: p.d === 0 ? p.x + p.len : p.x, z: p.d === 1 ? p.z + p.len : p.z, len: rand(4.6, 9), gems: [] };
+    if (Math.random() < .25) p.gems.push({ x: s.x, z: s.z, got: false });
+    if (Math.random() < .6) {
+      const n = 1 + Math.floor(Math.random() * 3), mid = s.len / 2;
+      for (let k = 0; k < n; k++) { const t = mid + (k - (n - 1) / 2) * 1.2; s.gems.push({ x: s.d === 0 ? s.x + t : s.x, z: s.d === 1 ? s.z + t : s.z, got: false }); }
+    }
+    segs.push(s);
+  }
+  function reset() {
+    segs = [{ d: 0, x: 0, z: 0, len: 8, back: 4, gems: [] }];
+    while (segs.length < 24) addSeg();
+    cur = 0; car = { x: 0, z: 0, y: 0, d: 0, vy: 0 }; dist = 0; corners = 0; runGems = 0; fallT = 0; overT = 0; shake = 0; particles = []; dustT = 0; newBest = false;
+    camX = 0; camZ = 0; state = "ready"; updateUI("Click, tap or press Space to start.");
+  }
+
+  let actx = null;
+  function beep(f, d, type, v) {
+    if (muted) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || "square"; o.frequency.value = f; g.gain.value = v || .05; g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + d);
+      o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + d);
+    } catch (e) {}
+  }
+
+  function updateUI(msg) {
+    $("#score").textContent = Math.floor(dist); $("#best").textContent = save.best; $("#gems").textContent = save.gems;
+    if (msg) $("#status").textContent = msg;
+  }
+  function renderShop() {
+    const box = $("#shop"); box.innerHTML = "";
+    CARS.forEach((c, i) => {
+      const b = document.createElement("button"), owned = save.owned.includes(i);
+      b.type = "button"; b.className = (save.sel === i ? "sel " : "") + (owned ? "" : "locked");
+      b.innerHTML = `<i style="background:${c[1]}"></i>${c[0]}<span>${owned ? (save.sel === i ? "✔" : "Own") : "💎" + c[2]}</span>`;
+      b.onclick = () => {
+        if (!owned) { if (save.gems < c[2]) { $("#status").textContent = `Need ${c[2]} gems for the ${c[0]} car.`; beep(160, .2, "sawtooth"); b.blur(); return; } save.gems -= c[2]; save.owned.push(i); }
+        save.sel = i; persist(); renderShop(); updateUI(`${c[0]} car selected.`); beep(700, .1, "triangle");
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function inSeg(s, x, z) {
+    const x0 = s.x - W / 2 - (s.back || 0), z0 = s.z - W / 2;
+    const x1 = s.d === 0 ? s.x + s.len + W / 2 : s.x + W / 2, z1 = s.d === 0 ? s.z + W / 2 : s.z + s.len + W / 2;
+    return x >= x0 - TOL && x <= x1 + TOL && z >= z0 - TOL && z <= z1 + TOL;
+  }
+  function onRoad(x, z) { for (let k = Math.max(0, cur - 1); k <= cur + 1; k++) if (inSeg(segs[k], x, z)) return true; return false; }
+
+  function puff(n, col, spread) {
+    for (let k = 0; k < n; k++) particles.push({ x: car.x, z: car.z, y: .2, vx: rand(-spread, spread), vz: rand(-spread, spread), vy: rand(.5, 2.5), life: rand(.4, .8), t: 0, col });
+  }
+  function tap() {
+    if (state === "ready") { state = "run"; updateUI("Tap at each corner!"); beep(520, .12, "triangle"); return; }
+    if (state === "over") { if (overT > .5) { reset(); tap(); } return; }
+    if (state !== "run") return;
+    car.d = 1 - car.d;
+    const nx = segs[cur + 1];
+    if (nx.d === car.d && Math.abs(car.x - nx.x) <= W / 2 + TOL && Math.abs(car.z - nx.z) <= W / 2 + TOL) {
+      cur++; corners++; while (segs.length < cur + 24) addSeg();
+      puff(10, "#ffffffcc", 2.2); beep(380 + Math.min(corners, 40) * 14, .08, "square", .04);
+    } else puff(4, "#ffffff88", 1.2);
+  }
+
+  function step(dt) {
+    tNow += dt;
+    if (state === "run") {
+      const v = speed();
+      car.x += car.d === 0 ? v * dt : 0; car.z += car.d === 1 ? v * dt : 0; dist += v * dt;
+      if (!onRoad(car.x, car.z)) { state = "fall"; fallT = 0; car.vy = 0; shake = .5; beep(150, .5, "sawtooth", .07); puff(14, "#ffffffaa", 3); }
+      for (let k = Math.max(0, cur - 1); k <= cur + 1; k++) segs[k].gems.forEach(g => {
+        if (!g.got && Math.hypot(g.x - car.x, g.z - car.z) < 1.15) { g.got = true; runGems++; save.gems++; persist(); beep(1000, .1, "triangle", .06); updateUI(); }
+      });
+      dustT -= dt; if (dustT <= 0) { dustT = .05; const bx = car.d === 0 ? -.7 : 0, bz = car.d === 1 ? -.7 : 0; particles.push({ x: car.x + bx, z: car.z + bz, y: .1, vx: rand(-.4, .4), vz: rand(-.4, .4), vy: rand(.3, 1), life: .4, t: 0, col: "#ffffff66" }); }
+      $("#score").textContent = Math.floor(dist);
+    } else if (state === "fall") {
+      const v = speed() * .6; car.x += car.d === 0 ? v * dt : 0; car.z += car.d === 1 ? v * dt : 0;
+      car.y += car.vy * dt; car.vy -= 30 * dt; fallT += dt;
+      if (fallT > .9) {
+        state = "over"; overT = 0;
+        if (dist > save.best) { save.best = Math.floor(dist); newBest = true; }
+        persist(); updateUI(`Crash! ${Math.floor(dist)} m, ${corners} corners${newBest ? " – new best!" : ""}. Tap to retry.`);
+      }
+    } else if (state === "over") overT += dt;
+    shake = Math.max(0, shake - dt);
+    particles = particles.filter(p => { p.t += dt; p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.vy * dt; return p.t < p.life; });
+    const k = Math.min(1, dt * 6); camX += (car.x - camX) * k; camZ += (car.z - camZ) * k;
+  }
+
+  let ox, oy;
+  function P(x, z, y) { return [ox + (x - z) * A, oy - (x + z) * B - y * C]; }
+  function poly(pts, fill, stroke) {
+    ctx.beginPath(); pts.forEach((q, i) => { const p = P(q[0], q[1], q[2]); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }); ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
+  }
+  function box(x0, z0, x1, z1, y0, y1, col) {
+    poly([[x0, z0, y1], [x0, z1, y1], [x0, z1, y0], [x0, z0, y0]], shade(col, .7));
+    poly([[x0, z0, y1], [x1, z0, y1], [x1, z0, y0], [x0, z0, y0]], shade(col, .88));
+    poly([[x0, z0, y1], [x1, z0, y1], [x1, z1, y1], [x0, z1, y1]], shade(col, 1.12));
+  }
+  function drawSeg(s, i) {
+    const th = THEMES[Math.floor(i / 8) % THEMES.length];
+    const x0 = s.x - W / 2 - (s.back || 0), z0 = s.z - W / 2;
+    const x1 = s.d === 0 ? s.x + s.len + W / 2 : s.x + W / 2, z1 = s.d === 0 ? s.z + W / 2 : s.z + s.len + W / 2, y0 = -1.4;
+    poly([[x0, z0, 0], [x0, z1, 0], [x0, z1, y0], [x0, z0, y0]], th[2]);
+    poly([[x0, z0, 0], [x1, z0, 0], [x1, z0, y0], [x0, z0, y0]], th[3]);
+    const a0 = s.d === 0 ? x0 : z0, a1 = s.d === 0 ? x1 : z1;
+    for (let k = 0, a = a0; a < a1 - .001; k++, a += 1.5) {
+      const b = Math.min(a1, a + 1.5), col = th[k % 2];
+      poly(s.d === 0 ? [[a, z0, 0], [b, z0, 0], [b, z1, 0], [a, z1, 0]] : [[x0, a, 0], [x1, a, 0], [x1, b, 0], [x0, b, 0]], col);
+    }
+    const n = segs[i + 1];
+    if (n) {
+      const h = W / 2, pulse = i === cur ? .35 + .25 * Math.sin(tNow * 8) : 0;
+      poly([[n.x - h, n.z - h, 0], [n.x + h, n.z - h, 0], [n.x + h, n.z + h, 0], [n.x - h, n.z + h, 0]], i === cur ? `rgba(255,255,255,${.22 + pulse * .4})` : "rgba(255,255,255,.16)", i === cur ? `rgba(255,255,255,${.5 + pulse})` : null);
+    }
+  }
+  function drawGem(g) {
+    const p = P(g.x, g.z, .9 + Math.sin(tNow * 4 + g.x + g.z) * .15), w = 9 * Math.abs(Math.cos(tNow * 3 + g.x)) + 3;
+    ctx.fillStyle = "rgba(0,0,0,.25)"; const sp = P(g.x, g.z, 0); ctx.beginPath(); ctx.ellipse(sp[0], sp[1], 8, 4, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(p[0], p[1] - 11); ctx.lineTo(p[0] + w, p[1]); ctx.lineTo(p[0], p[1] + 11); ctx.lineTo(p[0] - w, p[1]); ctx.closePath();
+    ctx.fillStyle = "#67e8f9"; ctx.fill(); ctx.strokeStyle = "#ecfeff"; ctx.lineWidth = 2; ctx.stroke();
+  }
+  function drawCar() {
+    if (car.y < -9) return;
+    const col = CARS[save.sel][1], x = car.x, z = car.z, y = car.y, d = car.d;
+    ctx.globalAlpha = Math.max(0, Math.min(1, 1 + car.y / 8));
+    const L = .75, Wd = .45, ax = d === 0 ? L : Wd, az = d === 0 ? Wd : L;
+    if (state !== "fall") poly([[x - ax, z - az, 0], [x + ax, z - az, 0], [x + ax, z + az, 0], [x - ax, z + az, 0]], "rgba(0,0,0,.3)");
+    box(x - ax, z - az, x + ax, z + az, y + .1, y + .55, col);
+    const cl = d === 0 ? [x - .5, z - .38, x + .3, z + .38] : [x - .38, z - .5, x + .38, z + .3];
+    box(cl[0], cl[1], cl[2], cl[3], y + .55, y + 1, "#334155");
+    if (d === 0) { box(x - L - .04, z - .36, x - L, z - .16, y + .25, y + .42, "#ff2d2d"); box(x - L - .04, z + .16, x - L, z + .36, y + .25, y + .42, "#ff2d2d"); }
+    else { box(x - .36, z - L - .04, x - .16, z - L, y + .25, y + .42, "#ff2d2d"); box(x + .16, z - L - .04, x + .36, z - L, y + .25, y + .42, "#ff2d2d"); }
+    ctx.globalAlpha = 1;
+  }
+  function centerText(t, y, size, col) { ctx.font = `bold ${size}px Arial`; ctx.fillStyle = col; ctx.textAlign = "center"; ctx.fillText(t, CW / 2, y); }
+
+  function render() {
+    const bg = ctx.createLinearGradient(0, 0, 0, CH); bg.addColorStop(0, "#0f0d2e"); bg.addColorStop(1, "#3b2a7a");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = "#fff";
+    stars.forEach(s => { ctx.globalAlpha = .3 + s.p; ctx.fillRect(s.x, (s.y + (camX + camZ) * 6 * s.p) % CH, s.r, s.r); }); ctx.globalAlpha = 1;
+    const sh = shake > 0 ? shake * 14 : 0;
+    ox = CW / 2 - (camX - camZ) * A + (sh ? rand(-sh, sh) : 0); oy = CH * .72 + (camX + camZ) * B + (sh ? rand(-sh, sh) : 0);
+    ctx.lineWidth = 2; ctx.lineJoin = "round";
+    for (let i = Math.min(cur + 18, segs.length - 1); i >= Math.max(0, cur - 3); i--) drawSeg(segs[i], i);
+    for (let k = Math.max(0, cur - 1); k <= cur + 8; k++) segs[k].gems.forEach(g => { if (!g.got) drawGem(g); });
+    drawCar();
+    particles.forEach(p => { const q = P(p.x, p.z, p.y); ctx.globalAlpha = 1 - p.t / p.life; ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(q[0], q[1], 3 + 5 * p.t / p.life, 0, 7); ctx.fill(); }); ctx.globalAlpha = 1;
+    const fade = ctx.createLinearGradient(0, 0, 0, 170); fade.addColorStop(0, "#0f0d2e"); fade.addColorStop(1, "rgba(15,13,46,0)"); ctx.fillStyle = fade; ctx.fillRect(0, 0, CW, 170);
+    centerText(Math.floor(dist) + " m", 56, 44, "#fff");
+    ctx.font = "bold 20px Arial"; ctx.textAlign = "left"; ctx.fillStyle = "#67e8f9"; ctx.fillText("💎 " + save.gems, 14, 32);
+    ctx.textAlign = "right"; ctx.fillStyle = "#fde68a"; ctx.fillText("Corners " + corners, CW - 14, 32);
+    if (state === "ready") {
+      ctx.fillStyle = "rgba(15,13,46,.55)"; ctx.fillRect(60, CH * .22, CW - 120, 150);
+      centerText("DRIFT RACER", CH * .22 + 50, 38, "#fde68a"); centerText("Tap / click / Space to switch direction", CH * .22 + 88, 17, "#fff"); centerText("Turn inside the glowing squares!", CH * .22 + 116, 17, "#c7d2fe");
+    } else if (state === "over") {
+      ctx.fillStyle = "rgba(15,13,46,.7)"; ctx.fillRect(50, CH * .22, CW - 100, 190);
+      centerText("CRASH!", CH * .22 + 50, 42, "#f87171"); centerText(`${Math.floor(dist)} m · ${corners} corners · 💎 ${runGems}`, CH * .22 + 88, 20, "#fff");
+      centerText(newBest ? "🏆 New best!" : "Best: " + save.best + " m", CH * .22 + 120, 22, "#fde68a"); if (overT > .5) centerText("Tap or Space to retry", CH * .22 + 160, 18, "#c7d2fe");
+    }
+  }
+
+  let last = 0;
+  function loop(t) {
+    const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
+    if (dt > 0) { const n = Math.ceil(dt / .017); for (let i = 0; i < n; i++) step(dt / n); }
+    render(); requestAnimationFrame(loop);
+  }
+
+  cv.addEventListener("pointerdown", e => { e.preventDefault(); tap(); });
+  document.addEventListener("keydown", e => {
+    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "KeyZ", "KeyX"].includes(e.code)) { e.preventDefault(); if (!e.repeat) tap(); }
+    if (e.code === "KeyR") { reset(); }
+  });
+  $("#restart").addEventListener("click", e => { reset(); e.currentTarget.blur(); });
+  $("#mute").addEventListener("click", e => { muted = !muted; e.currentTarget.textContent = muted ? "🔇" : "🔊"; e.currentTarget.blur(); });
+  renderShop(); reset(); updateUI(); requestAnimationFrame(loop);
+</script><script src="../ads.js"></script></body></html>

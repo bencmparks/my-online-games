@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fire and Water | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #1a0f1f; color: #fdf2f8; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #1a0f1f, #0f1a33); }
+    main { width: min(100%, 62rem); padding: 1.25rem; border: .2rem solid #fb923c; border-radius: 1.25rem; background: rgb(26 15 31 / 92%); text-align: center; } a { color: #fdba74; } h1 { margin: .4rem 0; color: #fde68a; }
+    .stage { position: relative; width: min(100%, 60rem); margin: .6rem auto; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #7c6a9c; border-radius: .6rem; background: #120c1c; touch-action: none; }
+    #ov { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; padding: 1rem; background: rgb(10 6 20 / 88%); border-radius: .6rem; overflow: auto; }
+    #ov h2 { margin: 0; color: #fde68a; } #ov p { margin: 0; }
+    button { padding: .55rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #3b1d0a; cursor: pointer; font: inherit; font-weight: bold; } button:hover { background: #fff3b0; }
+    button.sel { background: #fb923c; } button:disabled { opacity: .35; cursor: not-allowed; }
+    #grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: .45rem; width: min(100%, 38rem); }
+    #grid button { padding: .45rem .2rem; line-height: 1.25; } #grid small { display: block; font-weight: normal; }
+    .hud { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; justify-content: center; font-weight: bold; color: #fde68a; min-height: 1.5rem; }
+    .row { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; margin: .4rem 0; } #hint { min-height: 1.4rem; color: #cbd5e1; margin: .3rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🔥💧 Fire and Water</h1>
+  <p>Fireboy and Watergirl must both reach their doors. Fire swims in lava, Water swims in water, goo kills both.</p>
+  <div class="hud"><span id="hLevel">Level 1</span><span>⏱ <span id="hTime">0:00.0</span></span><span>🔴 <span id="hRed">0/0</span></span><span>🔵 <span id="hBlue">0/0</span></span><span id="hMode"></span></div>
+  <div class="stage"><canvas id="game" width="960" height="576" aria-label="Fire and Water game"></canvas><div id="ov"></div></div>
+  <div class="row"><button id="bRestart" type="button">↻ Restart (R)</button><button id="bMenu" type="button">☰ Levels (Esc)</button><button id="bMute" type="button">🔊 Sound (M)</button></div>
+  <p id="hint"></p>
+  <p>Fireboy: <b>W A D</b> · Watergirl: <b>← → ↑</b> · 1 Player mode: move with either key set, <b>Tab / Space</b> switches character · Buttons hold gates, levers flip on touch, push boxes.</p>
+</main><script src="../shared/profile.js"></script><script>
+"use strict";
+const TS = 32, COLS = 30, ROWS = 18, SPEED = 3, GRAV = .5, JUMP = 9.2;
+const cv = document.getElementById("game"), cx = cv.getContext("2d"), ov = document.getElementById("ov");
+const $ = id => document.getElementById(id);
+const CHC = ["#94a3b8", "#facc15", "#c084fc", "#34d399", "#f472b6"];
+
+/* ---------- levels ---------- */
+const LEVELS = [
+{ name: "First Steps", par: 40, hint: "Jump the pools: lava hurts Water, water hurts Fire. Climb the stairs to the doors.", build(h) {
+  h.fs(2, 16); h.ws(3, 16); h.Z("L", 8, 16, 2); h.Z("W", 14, 16, 2);
+  h.S(20, 15, 3, 2); h.S(23, 13, 3, 4); h.S(26, 11, 3, 6); h.door(27, 28, 10);
+  h.gem("r", 9, 16); h.gem("b", 14, 16); h.gem("b", 7, 14); h.gem("r", 16, 14); h.gem("r", 21, 14); h.gem("b", 24, 12);
+} },
+{ name: "Push the Box", par: 55, hint: "A box on a button holds the gate open. Push it until the lip stops it on the pad.", build(h) {
+  h.fs(2, 16); h.ws(3, 16); h.box(6, 16); h.btn(11, 16, 1); h.S(12, 16, 1, 1); h.gate(16, 13, 4, 1);
+  h.Z("W", 17, 16, 2); h.Z("L", 20, 16, 2); h.S(23, 15, 2, 2); h.S(25, 13, 2, 4); h.S(27, 11, 2, 6); h.door(27, 28, 10);
+  h.gem("r", 8, 14); h.gem("b", 9, 14); h.gem("b", 17, 16); h.gem("r", 21, 16); h.gem("r", 24, 14); h.gem("b", 26, 12);
+} },
+{ name: "Lever Bridge", par: 45, hint: "Touch the lever and the bridge slides over the goo. Stand on it and cross.", build(h) {
+  h.S(1, 16, 28, 1); h.Z("G", 10, 16, 6); h.fs(2, 15); h.ws(3, 15); h.mover(4, 16, 6, 6, 0, 1, 2); h.lever(8, 15, 1);
+  h.Z("L", 19, 15, 2); h.Z("W", 23, 15, 2); h.door(27, 28, 15);
+  h.gem("r", 19, 15); h.gem("b", 23, 15); h.gem("r", 13, 13); h.gem("b", 12, 13); h.gem("b", 6, 13); h.gem("r", 21, 13);
+} },
+{ name: "Box Step", par: 55, hint: "The cliff is too high. Push the box against it and use it as a step.", build(h) {
+  h.fs(2, 16); h.ws(4, 16); h.box(8, 16); h.S(14, 14, 15, 3); h.Z("L", 17, 13, 2); h.Z("W", 22, 13, 2); h.door(27, 28, 13);
+  h.gem("r", 17, 13); h.gem("b", 22, 13); h.gem("b", 5, 14); h.gem("r", 10, 14); h.gem("r", 15, 11); h.gem("b", 25, 11);
+} },
+{ name: "Three Gates", par: 60, hint: "Levers are permanent switches. Flip each one to open the next gate.", build(h) {
+  h.fs(2, 16); h.ws(3, 16); h.lever(7, 16, 1); h.gate(10, 13, 4, 1);
+  h.Z("L", 13, 16, 2); h.Z("W", 16, 16, 2); h.lever(19, 16, 2); h.gate(20, 13, 4, 2); h.Z("L", 22, 16, 2);
+  h.S(25, 15, 4, 2); h.S(27, 13, 2, 4); h.door(27, 28, 12);
+  h.gem("r", 13, 16); h.gem("b", 16, 16); h.gem("r", 22, 16); h.gem("r", 26, 14); h.gem("b", 26, 12); h.gem("b", 5, 14);
+} },
+{ name: "Ferry", par: 60, hint: "The ferry shuttles across the goo. Wait for it, hop on, hop off.", build(h) {
+  h.S(1, 16, 28, 1); h.Z("G", 10, 16, 10); h.fs(2, 15); h.ws(3, 15); h.mover(8, 16, 3, 10, 0, 0, 1.4);
+  h.Z("G", 21, 15, 1); h.S(22, 14, 2, 2); h.S(24, 12, 2, 4); h.S(26, 10, 3, 6); h.door(27, 28, 9);
+  h.gem("r", 13, 13); h.gem("b", 16, 13); h.gem("r", 5, 13); h.gem("b", 7, 13); h.gem("r", 23, 13); h.gem("b", 25, 11);
+} },
+{ name: "Tower Climb", par: 75, hint: "Climb the ledges to the top. Lava and water pools lie in the way, so mind your colour.", build(h) {
+  h.fs(2, 16); h.ws(3, 16);
+  h.S(5, 15, 5, 1); h.S(11, 13, 6, 1); h.Z("L", 13, 12, 2); h.S(18, 11, 6, 1); h.Z("W", 20, 10, 2); h.S(25, 9, 4, 1);
+  h.S(18, 7, 5, 1); h.S(12, 5, 5, 1); h.Z("G", 14, 4, 1); h.S(5, 3, 6, 1); h.door(6, 7, 2);
+  h.gem("r", 13, 12); h.gem("b", 20, 10); h.gem("b", 7, 14); h.gem("r", 20, 6); h.gem("r", 27, 8); h.gem("b", 10, 2);
+} },
+{ name: "Elevator", par: 70, hint: "The elevator loops forever. Ride it up, then cross the hazards on the top floor.", build(h) {
+  h.fs(1, 16); h.ws(2, 16); h.mover(3, 17, 3, 0, -8, 0, 1.5); h.S(6, 9, 23, 1);
+  h.Z("L", 10, 8, 2); h.Z("W", 14, 8, 2); h.Z("G", 19, 8, 2); h.S(22, 6, 4, 1); h.door(27, 28, 8);
+  h.Z("L", 12, 16, 2); h.Z("W", 18, 16, 2);
+  h.gem("r", 10, 8); h.gem("b", 14, 8); h.gem("r", 23, 5); h.gem("b", 24, 5); h.gem("r", 12, 16); h.gem("b", 18, 16);
+} },
+{ name: "Timed Run", par: 60, hint: "These buttons keep a gate open for a few seconds. Step on it, then run for the gate.", build(h) {
+  h.fs(1, 16); h.ws(2, 16); h.btn(4, 16, 1); h.hold(1, 360); h.Z("L", 7, 16, 2); h.Z("W", 11, 16, 2); h.gate(16, 13, 4, 1);
+  h.btn(19, 16, 2); h.hold(2, 360); h.Z("G", 22, 16, 2); h.gate(26, 13, 4, 2); h.door(27, 28, 16);
+  h.gem("r", 7, 16); h.gem("b", 11, 16); h.gem("r", 13, 14); h.gem("b", 21, 14); h.gem("r", 24, 14); h.gem("b", 5, 14);
+} },
+{ name: "Double Box", par: 85, hint: "Two boxes, two buttons, two gates. Water is safe in the lava room, Fire in the water room.", build(h) {
+  h.fs(1, 16); h.ws(2, 16); h.box(4, 16); h.btn(7, 16, 1); h.S(8, 16, 1, 1); h.gate(10, 13, 4, 1);
+  h.box(12, 16); h.btn(17, 16, 2); h.S(18, 16, 1, 1); h.Z("W", 19, 16, 1); h.gate(21, 13, 4, 2);
+  h.Z("L", 23, 16, 2); h.S(26, 15, 3, 2); h.door(27, 28, 14);
+  h.gem("r", 23, 16); h.gem("b", 19, 16); h.gem("r", 14, 14); h.gem("b", 15, 14); h.gem("r", 5, 14); h.gem("b", 27, 12);
+} },
+{ name: "Two Ferries", par: 70, hint: "Two ferries, one island. Fire strolls through the lava, Water through the water.", build(h) {
+  h.fs(2, 11); h.ws(3, 11); h.S(1, 12, 5, 5); h.S(11, 12, 8, 5); h.S(24, 12, 5, 5); h.Z("G", 6, 13, 5, 4); h.Z("G", 19, 13, 5, 4);
+  h.mover(4, 12, 3, 5, 0, 0, 1.4); h.mover(17, 12, 3, 5, 0, 0, 1.4);
+  h.Z("L", 13, 11, 2); h.Z("W", 16, 11, 1); h.door(27, 28, 11);
+  h.gem("r", 13, 11); h.gem("b", 16, 11); h.gem("r", 8, 10); h.gem("b", 21, 10); h.gem("b", 5, 9); h.gem("r", 26, 9);
+} },
+{ name: "The Temple", par: 120, hint: "Finale: box the button, ride the elevator, pass the gate, ferry over the goo.", build(h) {
+  h.fs(1, 16); h.ws(2, 16); h.mover(3, 17, 3, 0, -8, 0, 1.5); h.S(6, 9, 23, 2); h.Z("G", 22, 9, 4);
+  h.box(9, 16); h.btn(15, 16, 1); h.S(16, 16, 1, 1); h.gate(18, 5, 4, 1);
+  h.Z("L", 11, 8, 2); h.Z("W", 14, 8, 2); h.mover(20, 9, 3, 4, 0, 0, 1.4); h.door(27, 28, 8);
+  h.gem("r", 11, 8); h.gem("b", 14, 8); h.gem("r", 12, 14); h.gem("b", 13, 14); h.gem("r", 20, 6); h.gem("b", 21, 6);
+} }
+];
+
+function makeLevel(def) {
+  const g = [...Array(ROWS)].map((_, y) => [...Array(COLS)].map((_, x) => (x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1) ? "#" : "."));
+  const L = { name: def.name, hint: def.hint, par: def.par, g, btns: [], levers: [], gates: [], movers: [], boxes: [], gems: [], holds: {}, spawn: {}, doors: {} };
+  const h = {
+    S(x, y, w, hh = 1) { for (let j = y; j < y + hh; j++) for (let i = x; i < x + w; i++) g[j][i] = "#"; },
+    Z(c, x, y, w, hh = 1) { for (let j = y; j < y + hh; j++) for (let i = x; i < x + w; i++) g[j][i] = c; },
+    gem(c, x, y) { L.gems.push({ c, x, y }); },
+    fs(x, y) { L.spawn.fire = { x, y }; }, ws(x, y) { L.spawn.water = { x, y }; },
+    door(fx, wx, y) { L.doors.fire = { x: fx * TS, y: (y - 1) * TS, w: TS, h: 2 * TS }; L.doors.water = { x: wx * TS, y: (y - 1) * TS, w: TS, h: 2 * TS }; },
+    btn(x, y, ch) { L.btns.push({ x: x * TS + 2, y: y * TS + TS - 9, w: TS - 4, h: 9, ch }); },
+    lever(x, y, ch) { L.levers.push({ x: x * TS, y: y * TS, w: TS, h: TS, ch }); },
+    gate(x, y, hh, ch) { L.gates.push({ x: x * TS, y: y * TS, w: TS, h: hh * TS, ch }); h.S(x, 1, 1, y - 1); },
+    box(x, y) { L.boxes.push({ x: x * TS + 1, y: y * TS + 2, w: 30, h: 30 }); },
+    mover(x, y, w, dx, dy, ch, sp) { L.movers.push({ x0: x * TS, y0: y * TS, x1: (x + dx) * TS, y1: (y + dy) * TS, w: w * TS, h: 10, ch, sp }); },
+    hold(ch, f) { L.holds[ch] = f; }
+  };
+  def.build(h);
+  return L;
+}
+const BUILT = LEVELS.map(makeLevel);
+
+/* ---------- save ---------- */
+const DEFAULTS = { unlocked: 1, stars: {}, best: {}, mode: 2 };
+let save = Object.assign({}, DEFAULTS, window.GameProfiles ? GameProfiles.getGame("fire-and-water", DEFAULTS) : {});
+function persist() { try { window.GameProfiles ? GameProfiles.saveGame("fire-and-water", save) : localStorage.setItem("fire-and-water", JSON.stringify(save)); } catch (e) {} }
+
+/* ---------- audio ---------- */
+let ac = null, muted = false;
+function beep(f, d = .08, type = "square", v = .04) {
+  if (muted) return;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(ac.destination); o.start(); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d); o.stop(ac.currentTime + d); } catch (e) {}
+}
+
+/* ---------- state ---------- */
+let scene = "menu", mode = save.mode === 1 ? 1 : 2, S = null, L = null, lvIndex = 0, wallLayer = null, frame = 0;
+const keys = new Set();
+
+function startLevel(i, m) {
+  if (m) mode = m;
+  lvIndex = i; L = BUILT[i]; scene = "play"; ov.style.display = "none";
+  const mk = (type, sp) => ({ type, isPlayer: true, x: sp.x * TS + 5, y: (sp.y + 1) * TS - 28, w: 22, h: 28, vx: 0, vy: 0, onGround: false, coyote: 0, jb: 0, dead: false, atDoor: false, face: 1 });
+  S = {
+    t: 0, win: false, winT: 0, dead: null, deadT: 0, active: 0, shown: false,
+    players: [mk("fire", L.spawn.fire), mk("water", L.spawn.water)],
+    boxes: L.boxes.map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h, vy: 0, isBox: true, onGround: false })),
+    gates: L.gates.map(g => ({ x: g.x, y: g.y, w: g.w, h: g.h, ch: g.ch, solid: true })),
+    movers: L.movers.map(m => ({ x: m.x0, y: m.y0, w: m.w, h: m.h, p: 0, dir: 1, pause: 60, mv: m, isMover: true })),
+    levers: L.levers.map(l => ({ l, cd: 0, near: false })),
+    lev: {}, hold: {}, act: {}, base: {}, pressed: [], gems: L.gems.map(g => Object.assign({ got: false }, g)), parts: [], got: { r: 0, b: 0 }
+  };
+  buildWalls(); $("hLevel").textContent = "Level " + (i + 1) + ": " + L.name; $("hint").textContent = L.hint;
+  $("hMode").textContent = mode === 1 ? "1 Player (Tab/Space switch)" : "2 Players";
+  updateHud();
+}
+function restart() { startLevel(lvIndex); }
+
+function tileAt(tx, ty) { return (tx < 0 || tx >= COLS || ty < 0 || ty >= ROWS) ? "#" : L.g[ty][tx]; }
+const ov2 = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const actors = () => S.players.filter(p => !p.dead).concat(S.boxes);
+
+function solidsFor(e, ign) {
+  const out = [], x0 = Math.floor(e.x / TS), x1 = Math.floor((e.x + e.w - 1e-3) / TS), y0 = Math.floor(e.y / TS), y1 = Math.floor((e.y + e.h - 1e-3) / TS);
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (tileAt(tx, ty) === "#") out.push({ x: tx * TS, y: ty * TS, w: TS, h: TS });
+  for (const g of S.gates) if (g.solid) out.push(g);
+  for (const m of S.movers) if (m !== ign) out.push(m);
+  for (const b of S.boxes) if (b !== e && b !== ign) out.push(b);
+  if (e.isBox) for (const p of S.players) if (p !== ign && !p.dead) out.push(p);
+  return out;
+}
+function moveX(e, dx, ign) {
+  if (!dx) return;
+  e.x += dx;
+  for (const s of solidsFor(e, ign)) {
+    if (!ov2(e, s)) continue;
+    if (s.isBox && e.isPlayer) { moveX(s, dx > 0 ? e.x + e.w - s.x : -(s.x + s.w - e.x), e); if (!ov2(e, s)) continue; }
+    e.x = dx > 0 ? s.x - e.w : s.x + s.w; e.vx = 0;
+  }
+}
+function moveY(e, dy, ign) {
+  if (!dy) return;
+  e.y += dy;
+  for (const s of solidsFor(e, ign)) {
+    if (!ov2(e, s)) continue;
+    if (dy > 0) { e.y = s.y - e.h; e.onGround = true; } else e.y = s.y + s.h;
+    e.vy = 0;
+  }
+}
+
+/* ---------- input ---------- */
+function ctl(p) {
+  const f = p.type === "fire";
+  if (mode === 2) return f ? { l: keys.has("KeyA"), r: keys.has("KeyD"), j: keys.has("KeyW") } : { l: keys.has("ArrowLeft"), r: keys.has("ArrowRight"), j: keys.has("ArrowUp") };
+  if (S.players[S.active] !== p) return { l: false, r: false, j: false };
+  return { l: keys.has("KeyA") || keys.has("ArrowLeft"), r: keys.has("KeyD") || keys.has("ArrowRight"), j: keys.has("KeyW") || keys.has("ArrowUp") };
+}
+document.addEventListener("keydown", e => {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(e.code)) e.preventDefault();
+  if (e.code === "KeyM") { toggleMute(); return; }
+  if (scene === "menu") return;
+  if (e.code === "KeyR") { restart(); return; }
+  if (e.code === "Escape") { showMenu(); return; }
+  if (S.win && e.code === "Enter") { nextLevel(); return; }
+  if (!keys.has(e.code) && !S.win && !S.dead) {
+    if (mode === 2) { if (e.code === "KeyW") S.players[0].jb = 8; if (e.code === "ArrowUp") S.players[1].jb = 8; }
+    else {
+      if (e.code === "Tab" || e.code === "Space") { S.active = 1 - S.active; beep(520, .06, "triangle"); }
+      if (e.code === "KeyW" || e.code === "ArrowUp") S.players[S.active].jb = 8;
+    }
+  }
+  keys.add(e.code);
+});
+document.addEventListener("keyup", e => keys.delete(e.code));
+window.addEventListener("blur", () => keys.clear());
+
+/* ---------- simulation ---------- */
+function computeChannels() {
+  const press = {}, tot = {}, all = new Set(), A = actors();
+  L.btns.forEach((b, i) => { tot[b.ch] = (tot[b.ch] || 0) + 1; all.add(b.ch); const on = A.some(a => ov2(a, b)); S.pressed[i] = on; if (on) press[b.ch] = (press[b.ch] || 0) + 1; });
+  L.levers.forEach(l => all.add(l.ch)); L.gates.forEach(g => all.add(g.ch)); L.movers.forEach(m => all.add(m.ch));
+  for (const c of all) {
+    const base = !!S.lev[c] || (tot[c] > 0 && press[c] === tot[c]);
+    S.base[c] = base;
+    if (base) { S.hold[c] = L.holds[c] || 0; S.act[c] = true; }
+    else if (S.hold[c] > 0) { S.hold[c]--; S.act[c] = true; } else S.act[c] = false;
+  }
+}
+function updateMovers() {
+  const A = actors();
+  for (const m of S.movers) {
+    const mv = m.mv, dist = Math.hypot(mv.x1 - mv.x0, mv.y1 - mv.y0) || 1, ox = m.x, oy = m.y;
+    if (mv.ch === 0) {
+      if (m.pause > 0) m.pause--; else { m.p += m.dir * mv.sp / dist; if (m.p >= 1) { m.p = 1; m.dir = -1; m.pause = 90; } else if (m.p <= 0) { m.p = 0; m.dir = 1; m.pause = 90; } }
+    } else {
+      const t = S.act[mv.ch] ? 1 : 0, d = mv.sp / dist;
+      m.p = Math.abs(t - m.p) <= d ? t : m.p + Math.sign(t - m.p) * d;
+    }
+    const nx = mv.x0 + (mv.x1 - mv.x0) * m.p, ny = mv.y0 + (mv.y1 - mv.y0) * m.p, dx = nx - ox, dy = ny - oy;
+    if (!dx && !dy) continue;
+    const riders = A.filter(a => a.x < m.x + m.w && a.x + a.w > m.x && Math.abs(a.y + a.h - m.y) < 3 && a.vy >= 0);
+    for (const r of riders) { moveX(r, dx, m); moveY(r, dy, m); r.onGround = true; }
+    m.x = nx; m.y = ny;
+    for (const a of A) {
+      if (riders.includes(a) || !ov2(a, m)) continue;
+      if (dy < 0) a.y = m.y - a.h; else if (dy > 0) a.y = m.y + m.h; else a.x = dx > 0 ? m.x + m.w : m.x - a.w;
+    }
+  }
+}
+function spawnParts(x, y, color, n = 10, sp = 3) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = Math.random() * sp; S.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, life: 30 + Math.random() * 20, c: color }); } }
+
+function step() {
+  if (scene !== "play" || !S) return;
+  frame++;
+  for (const q of S.parts) { q.x += q.vx; q.y += q.vy; q.vy += .1; q.life--; }
+  S.parts = S.parts.filter(q => q.life > 0);
+  if (S.win) { S.winT++; if (S.winT === 70 && !S.shown) showWin(); return; }
+  if (S.dead) { S.deadT++; if (S.deadT > 75) restart(); return; }
+  S.t++;
+  computeChannels();
+  for (const g of S.gates) g.solid = !S.act[g.ch] && !actors().some(a => ov2(a, g));
+  updateMovers();
+  for (const p of S.players) {
+    const c = ctl(p), dir = (c.r ? 1 : 0) - (c.l ? 1 : 0);
+    if (dir) p.face = dir;
+    p.vx = dir * SPEED;
+    if (p.jb > 0) p.jb--;
+    p.vy = Math.min(p.vy + GRAV, 12);
+    if (p.jb > 0 && p.coyote > 0) { p.vy = -JUMP; p.coyote = 0; p.jb = 0; beep(440, .06, "square", .025); spawnParts(p.x + 11, p.y + 28, "#ffffff55", 4, 1); }
+    if (!c.j && p.vy < -3) p.vy = -3;
+    p.onGround = false;
+    moveX(p, p.vx); moveY(p, p.vy);
+    p.coyote = p.onGround ? 7 : Math.max(0, p.coyote - 1);
+  }
+  for (const b of S.boxes) { b.vy = Math.min(b.vy + GRAV, 12); b.onGround = false; moveY(b, b.vy); }
+  for (const lv of S.levers) {
+    lv.cd = Math.max(0, lv.cd - 1);
+    const near = S.players.some(p => !p.dead && ov2(p, lv.l));
+    if (near && !lv.near && lv.cd === 0) { S.lev[lv.l.ch] = !S.lev[lv.l.ch]; lv.cd = 20; beep(300, .1, "sawtooth"); }
+    lv.near = near;
+  }
+  for (const p of S.players) {
+    const bad = p.type === "fire" ? "WG" : "LG", x0 = Math.floor((p.x + 4) / TS), x1 = Math.floor((p.x + p.w - 4) / TS), y0 = Math.floor((p.y + 8) / TS), y1 = Math.floor((p.y + p.h - 2) / TS);
+    for (let ty = y0; ty <= y1 && !S.dead; ty++) for (let tx = x0; tx <= x1 && !S.dead; tx++) if (bad.includes(tileAt(tx, ty))) kill(p, tileAt(tx, ty));
+    if (S.dead) return;
+    for (const g of S.gems) {
+      if (g.got || g.c !== (p.type === "fire" ? "r" : "b")) continue;
+      if (Math.abs(p.x + p.w / 2 - (g.x * TS + 16)) < 22 && Math.abs(p.y + p.h / 2 - (g.y * TS + 16)) < 26) { g.got = true; S.got[g.c]++; beep(g.c === "r" ? 880 : 990, .1, "triangle", .05); spawnParts(g.x * TS + 16, g.y * TS + 16, g.c === "r" ? "#f87171" : "#60a5fa", 12); }
+    }
+    const d = L.doors[p.type];
+    p.atDoor = p.x + 4 > d.x - 4 && p.x + p.w - 4 < d.x + d.w + 4 && p.y + p.h > d.y + d.h - 6 && p.y + p.h < d.y + d.h + 6 && p.onGround;
+  }
+  if (S.players.every(p => p.atDoor)) { S.win = true; S.winT = 0; beep(660, .2, "triangle", .06); setTimeout(() => beep(880, .3, "triangle", .06), 150); for (const p of S.players) spawnParts(p.x + 11, p.y + 10, p.type === "fire" ? "#fbbf24" : "#7dd3fc", 25, 4); }
+  updateHud();
+}
+function kill(p, t) {
+  p.dead = true; beep(120, .4, "sawtooth", .06);
+  const w = p.type === "fire" ? "Fireboy" : "Watergirl";
+  S.dead = t === "G" ? w + " touched the green goo!" : p.type === "fire" ? "Fireboy fell in the water!" : "Watergirl fell in the lava!";
+  spawnParts(p.x + 11, p.y + 14, t === "G" ? "#4ade80" : t === "L" ? "#fb923c" : "#60a5fa", 30, 4);
+}
+
+/* ---------- ui ---------- */
+const fmt = t => { const s = t / 60; return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60).toFixed(1); };
+function updateHud() {
+  $("hTime").textContent = fmt(S.t);
+  $("hRed").textContent = S.got.r + "/" + L.gems.filter(g => g.c === "r").length;
+  $("hBlue").textContent = S.got.b + "/" + L.gems.filter(g => g.c === "b").length;
+}
+const starStr = n => "★".repeat(n) + "☆".repeat(3 - n);
+function showMenu() {
+  scene = "menu"; keys.clear();
+  const tot = Object.values(save.stars).reduce((a, b) => a + b, 0);
+  let html = "<h2>🔥 Fire and Water 💧</h2><p>Total stars: " + tot + " / " + LEVELS.length * 3 + "</p><div class='row'><button id='m2' class='" + (mode === 2 ? "sel" : "") + "'>👥 2 Players</button><button id='m1' class='" + (mode === 1 ? "sel" : "") + "'>🧍 1 Player</button></div><div id='grid'>";
+  LEVELS.forEach((lv, i) => { const ok = i < save.unlocked, st = save.stars[i] || 0; html += "<button data-i='" + i + "'" + (ok ? "" : " disabled") + ">" + (ok ? i + 1 : "🔒") + "<small>" + (ok ? starStr(st) : "") + "</small></button>"; });
+  html += "</div><p style='color:#cbd5e1'>2P: Fireboy W/A/D · Watergirl arrow keys · 1P: Tab or Space switches · R restarts</p>";
+  ov.innerHTML = html; ov.style.display = "flex";
+  $("m1").onclick = () => { mode = 1; save.mode = 1; persist(); showMenu(); };
+  $("m2").onclick = () => { mode = 2; save.mode = 2; persist(); showMenu(); };
+  ov.querySelectorAll("#grid button").forEach(b => b.onclick = () => startLevel(+b.dataset.i));
+}
+function showWin() {
+  S.shown = true;
+  const all = S.got.r + S.got.b === L.gems.length, fast = S.t / 60 <= L.par, stars = 1 + (all ? 1 : 0) + (fast ? 1 : 0);
+  if (stars > (save.stars[lvIndex] || 0)) save.stars[lvIndex] = stars;
+  if (!save.best[lvIndex] || S.t < save.best[lvIndex]) save.best[lvIndex] = S.t;
+  save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, lvIndex + 2));
+  persist();
+  const last = lvIndex === LEVELS.length - 1;
+  ov.innerHTML = "<h2>" + (last ? "🏆 You escaped the Temple!" : "Level complete!") + "</h2><p style='font-size:2.2rem;color:#fde047'>" + starStr(stars) + "</p><p>Time " + fmt(S.t) + " (best " + fmt(save.best[lvIndex]) + ") · Par " + L.par + "s</p><p>Gems " + (S.got.r + S.got.b) + "/" + L.gems.length + (all ? " ✔" : "") + " · " + (fast ? "Under par ✔" : "Over par") + "</p><div class='row'>" + (last ? "" : "<button id='wn'>Next level ▶ (Enter)</button>") + "<button id='wr'>↻ Replay</button><button id='wm'>☰ Levels</button></div>";
+  ov.style.display = "flex";
+  if (!last) $("wn").onclick = nextLevel;
+  $("wr").onclick = restart; $("wm").onclick = showMenu;
+}
+function nextLevel() { if (lvIndex + 1 < LEVELS.length) startLevel(lvIndex + 1); else showMenu(); }
+function toggleMute() { muted = !muted; $("bMute").textContent = muted ? "🔇 Sound (M)" : "🔊 Sound (M)"; }
+$("bRestart").onclick = () => { if (scene === "play") restart(); };
+$("bMenu").onclick = showMenu; $("bMute").onclick = toggleMute;
+
+/* ---------- drawing ---------- */
+function buildWalls() {
+  wallLayer = document.createElement("canvas"); wallLayer.width = 960; wallLayer.height = 576;
+  const c = wallLayer.getContext("2d");
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    if (L.g[y][x] !== "#") continue;
+    const px = x * TS, py = y * TS;
+    c.fillStyle = (x + y) % 2 ? "#2f2a4a" : "#342e52"; c.fillRect(px, py, TS, TS);
+    c.fillStyle = "#1f1b33"; c.fillRect(px, py + TS - 2, TS, 2); c.fillRect(px + TS - 2, py, 2, TS);
+    if (tileAt(x, y - 1) !== "#") { c.fillStyle = "#8b7fc7"; c.fillRect(px, py, TS, 4); c.fillStyle = "#a99be0"; c.fillRect(px, py, TS, 1); }
+    if (tileAt(x, y + 1) !== "#") { c.fillStyle = "#18142a"; c.fillRect(px, py + TS - 3, TS, 3); }
+  }
+}
+function roundRect(x, y, w, h, r) { cx.beginPath(); cx.moveTo(x + r, y); cx.arcTo(x + w, y, x + w, y + h, r); cx.arcTo(x + w, y + h, x, y + h, r); cx.arcTo(x, y + h, x, y, r); cx.arcTo(x, y, x + w, y, r); cx.closePath(); }
+function drawHazard(ch, x, y, t) {
+  const px = x * TS, py = y * TS, col = { L: ["#ea580c", "#fbbf24"], W: ["#2563eb", "#7dd3fc"], G: ["#16a34a", "#bef264"] }[ch];
+  cx.fillStyle = col[0]; cx.fillRect(px, py + 4, TS, TS - 4);
+  cx.fillStyle = col[1]; cx.beginPath(); cx.moveTo(px, py + 8);
+  for (let i = 0; i <= TS; i += 4) cx.lineTo(px + i, py + 5 + Math.sin((px + i) * .25 + t * .08) * 2.5);
+  cx.lineTo(px + TS, py + 12); cx.lineTo(px, py + 12); cx.fill();
+  for (let k = 0; k < 2; k++) { const bx = px + 6 + k * 14 + Math.sin(t * .05 + px + k) * 3, by = py + 20 + Math.sin(t * .07 + px * .3 + k * 2) * 5; cx.globalAlpha = .6; cx.beginPath(); cx.arc(bx, by, 2.2, 0, 6.28); cx.fill(); cx.globalAlpha = 1; }
+}
+function drawDoor(d, kind, open) {
+  cx.save(); const col = kind === "fire" ? ["#7c2d12", "#fb923c"] : ["#1e3a8a", "#60a5fa"];
+  if (open) { cx.shadowColor = col[1]; cx.shadowBlur = 20; }
+  cx.fillStyle = col[0]; roundRect(d.x + 1, d.y + 2, d.w - 2, d.h - 2, 14); cx.fill();
+  cx.strokeStyle = col[1]; cx.lineWidth = 3; cx.stroke(); cx.shadowBlur = 0;
+  cx.fillStyle = col[1]; cx.font = "20px sans-serif"; cx.textAlign = "center"; cx.fillText(kind === "fire" ? "🔥" : "💧", d.x + d.w / 2, d.y + 34);
+  cx.restore();
+}
+function drawPlayer(p, active) {
+  const x = p.x, y = p.y, f = p.type === "fire", t = frame;
+  if (p.dead) return;
+  cx.save(); cx.translate(x + p.w / 2, y + p.h);
+  const sq = p.onGround ? 1 : 1.05; cx.scale(1 / sq, sq);
+  cx.fillStyle = f ? "#ef4444" : "#3b82f6"; roundRect(-11, -26, 22, 26, 8); cx.fill();
+  cx.fillStyle = f ? "#b91c1c" : "#1d4ed8"; cx.fillRect(-11, -8, 22, 8);
+  cx.fillStyle = f ? "#fbbf24" : "#7dd3fc";
+  if (f) { cx.beginPath(); const w = Math.sin(t * .3) * 2; cx.moveTo(-8, -24); cx.quadraticCurveTo(-6, -36 + w, -2, -30); cx.quadraticCurveTo(0, -42 - w, 3, -30); cx.quadraticCurveTo(7, -36 + w, 8, -24); cx.fill(); }
+  else { cx.beginPath(); cx.moveTo(0, -40); cx.quadraticCurveTo(10, -28, 7, -24); cx.lineTo(-7, -24); cx.quadraticCurveTo(-10, -28, 0, -40); cx.fill(); }
+  const o = p.face > 0 ? 3 : 0;
+  cx.fillStyle = "#fff"; cx.fillRect(-8 + o, -19, 5, 6); cx.fillRect(1 + o, -19, 5, 6);
+  cx.fillStyle = "#111"; cx.fillRect(-6 + o + (p.face > 0 ? 1 : 0), -17, 2.5, 4); cx.fillRect(3 + o + (p.face > 0 ? 1 : 0), -17, 2.5, 4);
+  cx.restore();
+  if (active) { cx.fillStyle = "#fde047"; cx.beginPath(); const ax = x + p.w / 2, ay = y - 18 + Math.sin(t * .15) * 2; cx.moveTo(ax - 6, ay - 8); cx.lineTo(ax + 6, ay - 8); cx.lineTo(ax, ay); cx.fill(); }
+}
+function drawGem(g, t) {
+  if (g.got) return;
+  const x = g.x * TS + 16, y = g.y * TS + 16 + Math.sin(t * .08 + g.x) * 2.5, c = g.c === "r" ? ["#ef4444", "#fca5a5"] : ["#3b82f6", "#93c5fd"];
+  cx.save(); cx.shadowColor = c[0]; cx.shadowBlur = 10; cx.fillStyle = c[0];
+  cx.beginPath(); cx.moveTo(x, y - 10); cx.lineTo(x + 8, y); cx.lineTo(x, y + 10); cx.lineTo(x - 8, y); cx.closePath(); cx.fill();
+  cx.shadowBlur = 0; cx.fillStyle = c[1]; cx.beginPath(); cx.moveTo(x, y - 10); cx.lineTo(x + 8, y); cx.lineTo(x, y); cx.closePath(); cx.fill(); cx.restore();
+}
+function draw() {
+  const t = frame;
+  const bg = cx.createLinearGradient(0, 0, 0, 576); bg.addColorStop(0, "#1b1530"); bg.addColorStop(1, "#0f1a2e");
+  cx.fillStyle = bg; cx.fillRect(0, 0, 960, 576);
+  if (!S) return;
+  cx.strokeStyle = "rgba(255,255,255,.035)"; cx.lineWidth = 1; cx.beginPath();
+  for (let x = 0; x <= 960; x += TS) { cx.moveTo(x, 0); cx.lineTo(x, 576); } for (let y = 0; y <= 576; y += TS) { cx.moveTo(0, y); cx.lineTo(960, y); } cx.stroke();
+  cx.textAlign = "center";
+  drawDoor(L.doors.fire, "fire", S.players[0].atDoor); drawDoor(L.doors.water, "water", S.players[1].atDoor);
+  cx.drawImage(wallLayer, 0, 0);
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const c = L.g[y][x]; if (c === "L" || c === "W" || c === "G") drawHazard(c, x, y, t); }
+  L.btns.forEach((b, i) => { const on = S.pressed[i], col = CHC[b.ch % CHC.length]; cx.fillStyle = "#475569"; cx.fillRect(b.x - 2, b.y + 4, b.w + 4, 5); cx.fillStyle = col; cx.fillRect(b.x + 2, b.y + (on ? 6 : 1), b.w - 4, on ? 3 : 8); });
+  for (const lv of S.levers) { const l = lv.l, on = S.lev[l.ch], col = CHC[l.ch % CHC.length]; cx.fillStyle = "#475569"; cx.fillRect(l.x + 6, l.y + 24, 20, 8); cx.strokeStyle = col; cx.lineWidth = 4; cx.lineCap = "round"; cx.beginPath(); cx.moveTo(l.x + 16, l.y + 26); cx.lineTo(l.x + 16 + (on ? 11 : -11), l.y + 8); cx.stroke(); cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(l.x + 16 + (on ? 11 : -11), l.y + 8, 3.5, 0, 6.28); cx.fill(); }
+  for (const g of S.gates) {
+    const col = CHC[g.ch % CHC.length], hf = S.hold[g.ch] > 0 && !S.base[g.ch] ? S.hold[g.ch] / (L.holds[g.ch] || 1) : 0;
+    if (g.solid) { cx.fillStyle = col; cx.globalAlpha = .85; cx.fillRect(g.x + 2, g.y, g.w - 4, g.h); cx.globalAlpha = 1; cx.fillStyle = "rgba(0,0,0,.3)"; for (let y = g.y + 8; y < g.y + g.h; y += 16) cx.fillRect(g.x + 2, y, g.w - 4, 3); }
+    else { cx.strokeStyle = col; cx.globalAlpha = .45; cx.lineWidth = 2; cx.setLineDash([4, 5]); cx.strokeRect(g.x + 3, g.y + 1, g.w - 6, g.h - 2); cx.setLineDash([]); cx.globalAlpha = 1; if (hf) { cx.fillStyle = col; cx.fillRect(g.x + 8, g.y + g.h - 6 - (g.h - 12) * hf, 16, (g.h - 12) * hf); } }
+  }
+  for (const m of S.movers) { const col = CHC[m.mv.ch % CHC.length]; cx.fillStyle = "#64748b"; roundRect(m.x, m.y - 2, m.w, 12, 4); cx.fill(); cx.fillStyle = col; cx.fillRect(m.x + 4, m.y - 2, m.w - 8, 3); }
+  for (const b of S.boxes) { cx.fillStyle = "#a16207"; cx.fillRect(b.x, b.y, b.w, b.h); cx.strokeStyle = "#fcd34d"; cx.lineWidth = 3; cx.strokeRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4); cx.beginPath(); cx.moveTo(b.x + 3, b.y + 3); cx.lineTo(b.x + b.w - 3, b.y + b.h - 3); cx.moveTo(b.x + b.w - 3, b.y + 3); cx.lineTo(b.x + 3, b.y + b.h - 3); cx.stroke(); }
+  for (const g of S.gems) drawGem(g, t);
+  S.players.forEach((p, i) => drawPlayer(p, mode === 1 && S.active === i && !S.win));
+  for (const q of S.parts) { cx.globalAlpha = Math.max(0, q.life / 40); cx.fillStyle = q.c; cx.fillRect(q.x - 2, q.y - 2, 4, 4); } cx.globalAlpha = 1;
+  if (S.dead) { cx.fillStyle = "rgba(0,0,0,.45)"; cx.fillRect(0, 250, 960, 76); cx.fillStyle = "#fecaca"; cx.font = "bold 30px Arial"; cx.fillText("💥 " + S.dead, 480, 296); cx.font = "16px Arial"; cx.fillStyle = "#e2e8f0"; cx.fillText("Restarting…", 480, 318); }
+  if (S.win && !S.shown) { cx.fillStyle = "#fde047"; cx.font = "bold 44px Arial"; cx.fillText("Both at the doors!", 480, 290); }
+}
+
+/* ---------- loop ---------- */
+let last = performance.now(), acc = 0;
+function loop(now) {
+  if (!window.__manual) { acc += Math.min(100, now - last); while (acc >= 1000 / 60) { step(); acc -= 1000 / 60; } }
+  last = now; draw(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+showMenu();
+</script><script src="../ads.js"></script></body></html>

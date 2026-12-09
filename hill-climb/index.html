@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hill Climb | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0f2a3d; color: #e8f4ff; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0f2a3d, #1b4d3e); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #7dd3fc; border-radius: 1.25rem; background: rgb(15 42 61 / 92%); text-align: center; } a { color: #bae6fd; } h1 { margin: .4rem 0; color: #fde68a; }
+    canvas { display: block; width: 100%; height: auto; margin: .75rem auto; border: .2rem solid #7dd3fc; border-radius: .6rem; background: #7ec8ff; touch-action: none; }
+    button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: #fde68a; color: #0f2a3d; cursor: pointer; font: inherit; font-weight: bold; }
+    button:disabled { opacity: .45; cursor: default; }
+    .pedals { display: flex; justify-content: space-between; gap: 1rem; margin: .5rem 0; } .pedals button { flex: 1; padding: 1.1rem .5rem; font-size: 1.15rem; user-select: none; -webkit-user-select: none; touch-action: none; background: #7dd3fc; } .pedals button.on { background: #fb923c; }
+    #shop { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .75rem 0; } #shop button { background: #164e63; color: #e0f2fe; border: .15rem solid #7dd3fc; line-height: 1.35; } #shop button:disabled { opacity: .6; }
+    #status { min-height: 1.4rem; color: #fde68a; font-weight: bold; margin: .3rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🚙 Hill Climb</h1><p>Gas, brake and balance over endless hills. Grab fuel cans and coins, and don't land on your head!</p>
+  <p>Distance: <strong id="dist">0</strong> m · Best: <strong id="best">0</strong> m · Run coins: <strong id="runCoins">0</strong> · Bank: 🪙 <strong id="bank">0</strong></p>
+  <canvas id="game" width="800" height="450" aria-label="Hill Climb game"></canvas>
+  <div class="pedals"><button id="brake" type="button">⬅ Brake</button><button id="restart" type="button">Restart</button><button id="gas" type="button">Gas ➡</button></div>
+  <p id="status" aria-live="polite">Hold → / D / W for gas, ← / A / S for brake. In the air, they tilt the car.</p>
+  <h3 style="margin:.6rem 0 0">Garage (applies to next run)</h3><div id="shop"></div>
+</main><script>
+(() => {
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d"), W = 800, H = 450;
+  const $ = id => document.getElementById(id);
+  const KEY = "hillClimbSave";
+  let save = { best: 0, coins: 0, up: [0, 0, 0] };
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) save = { best: +s.best || 0, coins: +s.coins || 0, up: [0, 1, 2].map(i => Math.min(5, +(s.up && s.up[i]) || 0)) }; } catch (e) {}
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
+
+  const UPG = [
+    { name: "Engine", icon: "🔧", desc: "more power & top speed" },
+    { name: "Tires", icon: "🛞", desc: "more grip on steep hills" },
+    { name: "Fuel tank", icon: "⛽", desc: "longer on one tank" }
+  ], COST = [30, 60, 120, 220, 400], MAXLV = 5;
+
+  const PH = [1.3, 2.1, 0.4];
+  function terrain(x) {
+    const d = Math.max(0, x - 450), ramp = Math.min(1, d / 700), amp = 25 + Math.min(d / 90, 45);
+    return -ramp * amp * 0.9 * (Math.sin(x / 260 + PH[0]) + 0.4 * Math.sin(x / 110 + PH[1]) + 1.6 * Math.sin(x / 530 + PH[2]) - 1.6 * Math.sin(PH[2]));
+  }
+  const slopeAt = x => (terrain(x + 1) - terrain(x - 1)) / 2;
+
+  const PTS = [
+    { x: -32, y: 16, r: 16, k: 60, c: 14, wheel: 1 },
+    { x: 32, y: 16, r: 16, k: 60, c: 14, wheel: 1 },
+    { x: -40, y: 2, r: 3, k: 200, c: 24, mu: 0.6 },
+    { x: 42, y: 2, r: 3, k: 200, c: 24, mu: 0.6 },
+    { x: -22, y: -22, r: 3, k: 200, c: 24, mu: 0.6 },
+    { x: 24, y: -22, r: 3, k: 200, c: 24, mu: 0.6 }
+  ], HEAD = { x: 2, y: -36, r: 10 }, INERTIA = 1700, G = 900;
+
+  let car, fuel, coinsRun, items, seed, state, deadTimer, stuckT, camX, camY, particles, popups, maxX, wheelRot, stats;
+  const keys = { gas: false, brake: false };
+
+  function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  function computeStats() {
+    const [e, t, f] = save.up;
+    stats = { drive: 330 + 45 * e, vmax: 650 + 50 * e, mu: 0.75 + 0.15 * t, tank: 20 + 5 * f };
+  }
+
+  function reset() {
+    computeStats();
+    const y = terrain(0) - 40;
+    car = { x: 0, y, a: 0, vx: 0, vy: 0, w: 0 };
+    fuel = 100; coinsRun = 0; items = new Map(); seed = (Math.random() * 1e9) | 0;
+    state = "play"; deadTimer = 0; stuckT = 0; particles = []; popups = []; maxX = 0; wheelRot = 0;
+    camX = -200; camY = y;
+    $("status").textContent = "Go! Hold gas (→ / D / W).";
+    refresh();
+  }
+
+  function chunk(i) {
+    if (items.has(i)) return items.get(i);
+    const r = rng(seed + i * 7919), list = [], L = 600, x0 = i * L;
+    if (i >= 1) {
+      const groups = 1 + (r() < 0.45 ? 1 : 0);
+      for (let g = 0; g < groups; g++) {
+        const n = 3 + Math.floor(r() * 4), sx = x0 + 40 + r() * (L - 40 - n * 45);
+        for (let k = 0; k < n; k++) { const x = sx + k * 45; list.push({ x, y: terrain(x) - 38, type: "coin", got: false }); }
+      }
+      if (i % 6 === seed % 6) { const x = x0 + 80 + r() * (L - 160); list.push({ x, y: terrain(x) - 44, type: "fuel", got: false }); }
+    }
+    items.set(i, list); return list;
+  }
+
+  function physics(dt) {
+    const c = Math.cos(car.a), s = Math.sin(car.a);
+    let fx = 0, fy = G, tq = 0, grounded = 0;
+    const gas = keys.gas && fuel > 0, brake = keys.brake;
+    for (const p of PTS) {
+      const rx = p.x * c - p.y * s, ry = p.x * s + p.y * c, px = car.x + rx, py = car.y + ry;
+      const gy = terrain(px), sl = slopeAt(px), inv = 1 / Math.sqrt(1 + sl * sl);
+      const pen = p.r - (gy - py) * inv;
+      if (pen <= 0) continue;
+      const nx = sl * inv, ny = -inv, tx = inv, ty = sl * inv;
+      const vx = car.vx - car.w * ry, vy = car.vy + car.w * rx;
+      const vn = vx * nx + vy * ny, vt = vx * tx + vy * ty;
+      const Fn = Math.min(2600, Math.max(0, p.k * Math.min(pen, 22) - p.c * vn));
+      let Ft = 0;
+      if (p.wheel) {
+        grounded++;
+        const cap = stats.mu * Fn;
+        if (gas) Ft = vt < -5 ? Math.min(cap, stats.drive) : Math.min(cap, Math.max(0, stats.drive * (1 - Math.max(0, vt) / stats.vmax)));
+        else if (brake) {
+          if (vt > 12) Ft = -Math.min(cap * 1.2, vt * 8);
+          else Ft = vt < -260 ? 0 : -Math.min(cap * 0.5, stats.drive * 0.55);
+        } else Ft = -0.1 * vt;
+      } else Ft = -Math.max(-p.mu * Fn, Math.min(p.mu * Fn, vt * 8));
+      const Fx = nx * Fn + tx * Ft, Fy = ny * Fn + ty * Ft;
+      fx += Fx; fy += Fy; tq += rx * Fy - ry * Fx;
+    }
+    if (!grounded) {
+      if (gas) tq -= 2.2e3; else if (brake) tq += 2.2e3;
+      tq -= car.w * 120;
+    } else tq -= car.w * 60;
+    car.vx += fx * dt; car.vy += fy * dt; car.w += tq / INERTIA * dt;
+    car.w = Math.max(-9, Math.min(9, car.w));
+    car.vx *= 1 - 0.02 * dt; car.vy *= 1 - 0.02 * dt;
+    car.x += car.vx * dt; car.y += car.vy * dt; car.a += car.w * dt;
+    if (car.x < 0) { car.x = 0; if (car.vx < 0) car.vx = 0; }
+    return grounded;
+  }
+
+  function checkHead() {
+    const c = Math.cos(car.a), s = Math.sin(car.a);
+    const px = car.x + HEAD.x * c - HEAD.y * s, py = car.y + HEAD.x * s + HEAD.y * c;
+    return terrain(px) - py < HEAD.r * 0.8;
+  }
+
+  function update(dt) {
+    if (state === "dead") { deadTimer += dt; return; }
+    let grounded = 0;
+    const n = 4, h = dt / n;
+    for (let i = 0; i < n; i++) { grounded = physics(h); if (checkHead()) { die("Ouch! Head hit the ground."); break; } }
+    if (state !== "play") return;
+    wheelRot += car.vx * dt / 16;
+    maxX = Math.max(maxX, car.x);
+    const gas = keys.gas && fuel > 0;
+    fuel = Math.max(0, fuel - dt * 100 / stats.tank * (gas ? 1 : 0.4));
+    if (gas && grounded && Math.random() < 0.4) particles.push({ x: car.x - 44, y: car.y + 28, vx: -60 - Math.random() * 40, vy: -20 - Math.random() * 40, life: 0.5 });
+    const ci = Math.floor(car.x / 600);
+    for (let i = Math.max(0, ci - 1); i <= ci + 3; i++) chunk(i);
+    const wx = car.x + 32 * Math.cos(car.a) - 16 * Math.sin(car.a), wy = car.y + 32 * Math.sin(car.a) + 16 * Math.cos(car.a);
+    for (let i = Math.max(0, ci - 1); i <= ci + 1; i++) for (const it of chunk(i)) {
+      if (it.got) continue;
+      if (Math.hypot(it.x - car.x, it.y - car.y) < 46 || Math.hypot(it.x - wx, it.y - wy) < 34) {
+        it.got = true;
+        if (it.type === "coin") { coinsRun++; popups.push({ x: it.x, y: it.y, t: "+1", life: 0.7 }); }
+        else { fuel = Math.min(100, fuel + 25); popups.push({ x: it.x, y: it.y, t: "FUEL +25", life: 1 }); }
+      }
+    }
+    if (fuel <= 0) {
+      if (Math.hypot(car.vx, car.vy) < 20) stuckT += dt; else stuckT = 0;
+      if (stuckT > 1.2) die("Out of fuel!");
+      else $("status").textContent = "Out of fuel! Coast to a stop...";
+    } else if (fuel < 25) $("status").textContent = "Low fuel! Find a red fuel can.";
+    for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }
+    particles = particles.filter(p => p.life > 0);
+    for (const p of popups) { p.y -= 30 * dt; p.life -= dt; }
+    popups = popups.filter(p => p.life > 0);
+    refresh();
+  }
+
+  function die(msg) {
+    if (state === "dead") return;
+    state = "dead"; deadTimer = 0;
+    const m = Math.floor(maxX / 40);
+    save.coins += coinsRun;
+    let note = "";
+    if (m > save.best) { save.best = m; note = " New best!"; }
+    persist();
+    $("status").textContent = msg + " " + m + " m, +" + coinsRun + " coins." + note + " Visit the garage, then Restart.";
+    refresh();
+  }
+
+  function refresh() {
+    $("dist").textContent = Math.floor(maxX / 40); $("best").textContent = Math.max(save.best, Math.floor(maxX / 40));
+    $("runCoins").textContent = coinsRun; $("bank").textContent = save.coins;
+    const shop = $("shop");
+    if (!shop.children.length) UPG.forEach((u, i) => { const b = document.createElement("button"); b.type = "button"; b.addEventListener("click", () => buy(i)); shop.appendChild(b); });
+    UPG.forEach((u, i) => {
+      const b = shop.children[i], lv = save.up[i];
+      const html = u.icon + " " + u.name + " Lv " + lv + "/" + MAXLV + "<br><small>" + u.desc + "</small><br>" + (lv >= MAXLV ? "MAX" : "🪙 " + COST[lv]);
+      if (b.dataset.h !== html) { b.innerHTML = html; b.dataset.h = html; }
+      b.disabled = lv >= MAXLV || save.coins < COST[lv];
+    });
+  }
+  function buy(i) {
+    const lv = save.up[i];
+    if (lv >= MAXLV || save.coins < COST[lv]) return;
+    save.coins -= COST[lv]; save.up[i]++; persist(); refresh();
+    $("status").textContent = UPG[i].name + " upgraded! Press Restart to use it.";
+  }
+
+  function drawWheel(x, y, rot) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+    ctx.fillStyle = "#1f2937"; ctx.beginPath(); ctx.arc(0, 0, 17, 0, 7); ctx.fill();
+    ctx.fillStyle = "#9ca3af"; ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#1f2937"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); ctx.moveTo(0, -9); ctx.lineTo(0, 9); ctx.stroke();
+    ctx.strokeStyle = "#4b5563"; ctx.lineWidth = 2; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 12, Math.sin(a) * 12); ctx.lineTo(Math.cos(a) * 16, Math.sin(a) * 16); ctx.stroke(); }
+    ctx.restore();
+  }
+  function drawCar() {
+    ctx.save(); ctx.translate(car.x, car.y); ctx.rotate(car.a);
+    drawWheel(-32, 16, wheelRot); drawWheel(32, 16, wheelRot);
+    ctx.fillStyle = "#dc2626"; ctx.beginPath(); ctx.moveTo(-44, 8); ctx.lineTo(-40, -6); ctx.lineTo(-18, -8); ctx.lineTo(-8, -24); ctx.lineTo(18, -24); ctx.lineTo(28, -8); ctx.lineTo(44, -4); ctx.lineTo(46, 10); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#7f1d1d"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#bae6fd"; ctx.beginPath(); ctx.moveTo(-14, -9); ctx.lineTo(-7, -21); ctx.lineTo(16, -21); ctx.lineTo(23, -9); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fde68a"; ctx.beginPath(); ctx.arc(2, -32, 9, 0, 7); ctx.fill(); ctx.strokeStyle = "#92400e"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.arc(2, -35, 9, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = "#fef08a"; ctx.fillRect(42, -2, 5, 5);
+    ctx.restore();
+  }
+
+  function draw() {
+    const targetX = car.x + Math.max(-100, Math.min(200, car.vx * 0.35)) - W * 0.4;
+    camX += (targetX - camX) * 0.1; camY += (car.y - 40 - camY) * 0.1;
+    const sx = camX, sy = camY - H * 0.5;
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#5eb7ff"); g.addColorStop(1, "#d5f0ff");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    for (const L of [{ f: 0.15, c: "#a8d8b9", o: 150, a: 50 }, { f: 0.3, c: "#7fc08c", o: 220, a: 40 }]) {
+      ctx.fillStyle = L.c; ctx.beginPath(); ctx.moveTo(0, H);
+      for (let x = 0; x <= W; x += 10) { const wx = x + sx * L.f; ctx.lineTo(x, H - L.o + Math.sin(wx / 170) * L.a + Math.sin(wx / 63) * 12 - camY * L.f * 0.3); }
+      ctx.lineTo(W, H); ctx.fill();
+    }
+    ctx.save(); ctx.translate(-sx, -sy);
+    ctx.beginPath(); ctx.moveTo(sx - 10, sy + H + 20);
+    for (let x = sx - 10; x <= sx + W + 20; x += 8) ctx.lineTo(x, terrain(x));
+    ctx.lineTo(sx + W + 20, sy + H + 20); ctx.closePath();
+    ctx.fillStyle = "#8b5a2b"; ctx.fill();
+    ctx.beginPath(); for (let x = sx - 10; x <= sx + W + 20; x += 8) x === sx - 10 ? ctx.moveTo(x, terrain(x)) : ctx.lineTo(x, terrain(x));
+    ctx.strokeStyle = "#4ade80"; ctx.lineWidth = 12; ctx.lineJoin = "round"; ctx.stroke();
+    ctx.strokeStyle = "#16a34a"; ctx.lineWidth = 4; ctx.translate(0, -4); ctx.stroke(); ctx.translate(0, 4);
+    ctx.font = "bold 14px Arial"; ctx.textAlign = "center";
+    for (let m = Math.max(0, Math.floor((sx - 50) / 400)); m <= (sx + W) / 400; m++) { const x = m * 400, ty = terrain(x); ctx.fillStyle = "#78350f"; ctx.fillRect(x - 2, ty - 40, 4, 40); ctx.fillStyle = "#fef3c7"; ctx.fillRect(x - 22, ty - 58, 44, 20); ctx.fillStyle = "#78350f"; ctx.fillText(Math.round(x / 40) + " m", x, ty - 43); }
+    const t = performance.now() / 1000;
+    for (let i = Math.max(0, Math.floor(sx / 600) - 1); i <= Math.floor((sx + W) / 600) + 1; i++) {
+      if (!items.has(i)) continue;
+      for (const it of items.get(i)) {
+        if (it.got) continue;
+        if (it.type === "coin") {
+          const sc = Math.abs(Math.cos(t * 3 + it.x * 0.05));
+          ctx.fillStyle = "#facc15"; ctx.strokeStyle = "#a16207"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(it.x, it.y, 3 + 9 * sc, 11, 0, 0, 7); ctx.fill(); ctx.stroke();
+        } else {
+          const by = it.y + Math.sin(t * 3) * 3;
+          ctx.fillStyle = "#dc2626"; ctx.fillRect(it.x - 12, by - 15, 24, 30); ctx.fillStyle = "#fff"; ctx.fillRect(it.x - 6, by - 21, 12, 7);
+          ctx.font = "bold 14px Arial"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("F", it.x, by + 5);
+        }
+      }
+    }
+    for (const p of particles) { ctx.fillStyle = "rgba(120,100,80," + p.life + ")"; ctx.beginPath(); ctx.arc(p.x, p.y, 3 + (0.5 - p.life) * 8, 0, 7); ctx.fill(); }
+    drawCar();
+    ctx.font = "bold 16px Arial"; ctx.textAlign = "center";
+    for (const p of popups) { ctx.fillStyle = "rgba(255,255,255," + Math.min(1, p.life * 2) + ")"; ctx.strokeStyle = "#000"; ctx.lineWidth = 3; ctx.strokeText(p.t, p.x, p.y); ctx.fillText(p.t, p.x, p.y); }
+    ctx.restore();
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(10, 10, 190, 52);
+    ctx.fillStyle = "#222"; ctx.fillRect(16, 16, 178, 16);
+    ctx.fillStyle = fuel < 25 ? (Math.floor(t * 4) % 2 ? "#ef4444" : "#7f1d1d") : "#22c55e"; ctx.fillRect(16, 16, 178 * fuel / 100, 16);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 13px Arial"; ctx.fillText("FUEL", 20, 29);
+    ctx.font = "bold 15px Arial"; ctx.fillStyle = "#fde047"; ctx.fillText("Coins " + coinsRun + "   " + Math.floor(maxX / 40) + " m", 16, 52);
+    if (state === "dead") {
+      ctx.fillStyle = "rgba(0,0,0," + Math.min(0.6, deadTimer) + ")"; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = "bold 44px Arial"; ctx.fillText("GAME OVER", W / 2, H / 2 - 20);
+      ctx.font = "bold 22px Arial"; ctx.fillStyle = "#fde68a"; ctx.fillText(Math.floor(maxX / 40) + " m · +" + coinsRun + " coins · Best " + save.best + " m", W / 2, H / 2 + 18);
+      ctx.font = "16px Arial"; ctx.fillStyle = "#e5e7eb"; ctx.fillText("Press Enter / R or Restart · spend coins in the garage below", W / 2, H / 2 + 50);
+    }
+  }
+
+  const keyMap = { ArrowRight: "gas", d: "gas", D: "gas", ArrowUp: "gas", w: "gas", W: "gas", ArrowLeft: "brake", a: "brake", A: "brake", ArrowDown: "brake", s: "brake", S: "brake" };
+  function setPedals() { $("gas").classList.toggle("on", keys.gas); $("brake").classList.toggle("on", keys.brake); }
+  document.addEventListener("keydown", e => {
+    if (keyMap[e.key]) { e.preventDefault(); keys[keyMap[e.key]] = true; setPedals(); }
+    else if (e.key === "r" || e.key === "R" || (e.key === "Enter" && state === "dead" && document.activeElement.tagName !== "BUTTON")) reset();
+  });
+  document.addEventListener("keyup", e => { if (keyMap[e.key]) { keys[keyMap[e.key]] = false; setPedals(); } });
+  window.addEventListener("blur", () => { keys.gas = keys.brake = false; setPedals(); });
+  for (const k of ["gas", "brake"]) {
+    const b = $(k);
+    b.addEventListener("pointerdown", e => { e.preventDefault(); keys[k] = true; setPedals(); try { b.setPointerCapture(e.pointerId); } catch (x) {} });
+    for (const n of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(n, () => { keys[k] = false; setPedals(); });
+    b.addEventListener("contextmenu", e => e.preventDefault());
+  }
+  $("restart").addEventListener("click", reset);
+
+  let last = performance.now(), acc = 0;
+  function frame(now) {
+    acc += Math.min(0.05, (now - last) / 1000); last = now;
+    while (acc >= 1 / 60) { update(1 / 60); acc -= 1 / 60; }
+    draw(); requestAnimationFrame(frame);
+  }
+  reset();
+  window.__hc = { update, reset, keys, draw, get car() { return car; }, get fuel() { return fuel; }, get coins() { return coinsRun; }, get state() { return state; }, get dist() { return maxX / 40; } };
+  requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>

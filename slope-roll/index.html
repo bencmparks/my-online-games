@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slope Roll | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #070716; color: #e0f2fe; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #070716, #1a0b3a); }
+    main { width: min(100%, 44rem); padding: 1.25rem; border: .2rem solid #22d3ee; border-radius: 1.25rem; background: rgb(10 10 35 / 90%); text-align: center; box-shadow: 0 0 1.5rem rgb(34 211 238 / 35%); } a { color: #67e8f9; } h1 { margin: .5rem 0; color: #f0abfc; text-shadow: 0 0 .6rem #d946ef; }
+    canvas { display: block; width: 100%; height: auto; margin: .8rem auto; border: .2rem solid #22d3ee; border-radius: .6rem; background: #05050f; touch-action: none; user-select: none; -webkit-user-select: none; }
+    button { padding: .65rem 1.2rem; border: 0; border-radius: .5rem; background: #22d3ee; color: #07101f; cursor: pointer; font: inherit; font-weight: bold; } p { margin: .4rem 0; } #status { min-height: 1.4rem; color: #fde047; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🔮 Slope Roll</h1><p>Roll down the neon slope. Dodge red blocks, holes and the edges.</p>
+  <p>Distance: <strong id="score">0</strong> m · Best: <strong id="best">0</strong> m</p>
+  <canvas id="game" width="640" height="480" aria-label="Slope Roll game"></canvas>
+  <button id="restart" type="button">Restart</button>
+  <p id="status" aria-live="polite">← → or A / D to steer (touch: left / right half). Press to start.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const canvas = document.querySelector("#game"), ctx = canvas.getContext("2d");
+  const scoreEl = document.querySelector("#score"), bestEl = document.querySelector("#best"), statusEl = document.querySelector("#status");
+  const W = 640, H = 480, CX = W / 2, HY = 170, K = 260, CAMH = 4, BACK = 6, L = 4, MAXD = 112, MAXX = 9;
+  let saved = { bestScore: 0 };
+  try { saved = window.GameProfiles ? GameProfiles.getGame("slope-roll", { bestScore: 0 }) : { bestScore: +localStorage.getItem("slope-roll-best") || 0 }; } catch (e) {}
+  bestEl.textContent = saved.bestScore;
+  function saveBest(s) {
+    saved.bestScore = s; bestEl.textContent = s;
+    try { if (window.GameProfiles) GameProfiles.saveGame("slope-roll", saved); else localStorage.setItem("slope-roll-best", s); } catch (e) {}
+  }
+
+  const speedAt = z => Math.min(46, 16 + z * 0.0095);
+  let rows, gen, st, keys = { l: 0, r: 0 }, touch = 0, last = 0, parts, shake, flash;
+
+  function trackAt(z) {
+    const cx = 3 * Math.sin(z * 0.012) + 1.5 * Math.sin(z * 0.031);
+    const s = Math.max(0, Math.min(1, Math.sin(z * 0.011) * 2 - 0.8)) * Math.min(1, z / 300);
+    return { cx, hw: 5.2 - 2.2 * s };
+  }
+  // Every row keeps a clear lane (the "safe path") that can be reached at the current speed.
+  function makeRow() {
+    const i = gen.i++, z = i * L, t = trackAt(z), g = gen, haz = [];
+    const lim = 1.3, lo = t.cx - t.hw + lim, hi = t.cx + t.hw - lim;
+    if (--g.hold <= 0) { g.target = lo + Math.random() * (hi - lo); g.hold = 3 + Math.floor(Math.random() * 6); }
+    const maxShift = 0.45 * L * MAXX / speedAt(z);
+    g.p += Math.max(-maxShift, Math.min(maxShift, g.target - g.p));
+    g.p = Math.max(lo, Math.min(hi, g.p));
+    const p = g.p, band = 1.3;
+    if (g.holeRows > 0) {
+      g.holeRows--;
+      const h = g.hole;
+      if (h.a >= p + band || h.b <= p - band) haz.push({ t: "h", a: h.a, b: h.b });
+    } else if (z > 50 && Math.random() < Math.min(0.5, 0.22 + z / 7000)) {
+      const sides = [];
+      if (p - band - (t.cx - t.hw) > 1.1) sides.push([t.cx - t.hw, p - band]);
+      if (t.cx + t.hw - (p + band) > 1.1) sides.push([p + band, t.cx + t.hw]);
+      const both = sides.length === 2 && Math.random() < 0.3 && z > 250;
+      const use = both ? sides : sides.length ? [sides[Math.floor(Math.random() * sides.length)]] : [];
+      const isHole = !both && Math.random() < 0.4 && z > 100;
+      for (const [s0, s1] of use) {
+        const len = s1 - s0, w = Math.min(len, 1.3 + Math.random() * 1.8), a = s0 + Math.random() * (len - w);
+        if (isHole) { g.hole = { a, b: a + w }; g.holeRows = Math.random() < 0.5 ? 1 : 0; haz.push({ t: "h", a, b: a + w }); }
+        else haz.push({ t: "b", a, b: a + w });
+      }
+    }
+    rows.push({ z, cx: t.cx, hw: t.hw, p, haz });
+  }
+  const rowAt = z => { const i = Math.max(0, Math.floor(z / L)); while (gen.i <= i + 40) makeRow(); return rows[i]; };
+
+  function reset() {
+    rows = []; gen = { i: 0, p: 0, target: 0, hold: 0, holeRows: 0, hole: null }; parts = []; shake = 0; flash = 0;
+    st = { mode: "ready", z: 0, x: 0, vx: 0, y: 0.5, vy: 0, spin: 0, camX: 0, t: 0, over: 0 };
+    scoreEl.textContent = 0;
+    statusEl.textContent = "← → or A / D to steer (touch: left / right half). Press to start.";
+    rowAt(0);
+  }
+
+  function die(kind) {
+    if (st.mode !== "play") return;
+    st.mode = kind; st.over = 0; shake = kind === "hit" ? 12 : 0; flash = kind === "hit" ? 1 : 0;
+    for (let k = 0; k < 30; k++) parts.push({ x: st.x, y: st.y, z: st.z, vx: (Math.random() - .5) * 8, vy: Math.random() * 6, vz: (Math.random() - .3) * 8, life: 1, h: 180 + Math.random() * 120 });
+    const sc = Math.floor(st.z / 10);
+    if (sc > saved.bestScore) { saveBest(sc); statusEl.textContent = `New best: ${sc} m! Press Space to roll again.`; }
+    else statusEl.textContent = `Crashed at ${sc} m. Press Space to roll again.`;
+  }
+
+  function update(dt) {
+    st.t += dt;
+    if (st.mode === "ready") { if (keys.l || keys.r || touch) { st.mode = "play"; statusEl.textContent = "Go! Stay on the track."; } else return; }
+    if (st.mode === "play") {
+      const v = speedAt(st.z), dir = (keys.r || touch > 0 ? 1 : 0) - (keys.l || touch < 0 ? 1 : 0);
+      st.vx += (dir * MAXX - st.vx) * Math.min(1, dt * 9);
+      st.x += st.vx * dt; st.z += v * dt; st.spin += v * dt * 2;
+      const r = rowAt(st.z);
+      if (Math.abs(st.x - r.cx) > r.hw + 0.15) die("fall");
+      else for (const h of r.haz) {
+        if (h.t === "b" && st.x > h.a - 0.35 && st.x < h.b + 0.35) { die("hit"); break; }
+        if (h.t === "h" && st.x > h.a && st.x < h.b) { die("fall"); break; }
+      }
+      scoreEl.textContent = Math.floor(st.z / 10);
+      if (Math.random() < 0.8) parts.push({ x: st.x + (Math.random() - .5) * .4, y: 0.1, z: st.z - 0.3, vx: (Math.random() - .5) * 1.5, vy: Math.random() * 1.5, vz: -v * 0.2, life: .5, h: (st.z * 0.06) % 360 });
+    } else {
+      st.over += dt;
+      if (st.mode === "fall") { st.vy -= 30 * dt; st.y += st.vy * dt; st.z += speedAt(st.z) * 0.5 * Math.max(0, 1 - st.over) * dt; st.x += st.vx * dt; }
+    }
+    st.camX += (st.x - st.camX) * Math.min(1, dt * 6);
+    for (const q of parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.vy -= 9 * dt; q.life -= dt * 1.4; }
+    parts = parts.filter(q => q.life > 0);
+    shake *= Math.pow(0.001, dt); flash = Math.max(0, flash - dt * 2);
+  }
+
+  let camZ = 0, camX = 0;
+  const PX = (x, z) => CX + (x - camX) * K / (z - camZ);
+  const PY = (y, z) => HY + (CAMH - y) * K / (z - camZ);
+  function poly(pts) { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath(); ctx.fill(); }
+  const face = (xa, ya, za, xb, yb, zb, xc, yc, zc, xd, yd, zd) => poly([[PX(xa, za), PY(ya, za)], [PX(xb, zb), PY(yb, zb)], [PX(xc, zc), PY(yc, zc)], [PX(xd, zd), PY(yd, zd)]]);
+
+  function drawRow(idx) {
+    const r = rows[idx], z1 = r.z + L, z0 = Math.max(r.z, camZ + 1);
+    if (z1 <= camZ + 1) return;
+    const dz = z0 - camZ, fade = Math.max(0, 1 - Math.pow(dz / MAXD, 1.6)), hue = (r.z * 0.06) % 360;
+    ctx.globalAlpha = fade;
+    const xl = r.cx - r.hw, xr = r.cx + r.hw, cuts = [xl];
+    for (const h of r.haz.filter(h => h.t === "h").sort((a, b) => a.a - b.a)) cuts.push(h.a, h.b);
+    cuts.push(xr);
+    ctx.fillStyle = `hsl(${hue},55%,${idx % 2 ? 17 : 21}%)`;
+    for (let k = 0; k < cuts.length; k += 2) face(cuts[k], 0, z0, cuts[k + 1], 0, z0, cuts[k + 1], 0, z1, cuts[k], 0, z1);
+    ctx.fillStyle = `hsl(${hue},60%,9%)`;
+    if (camX > xl) face(xl, 0, z0, xl, 0, z1, xl, -1.5, z1, xl, -1.5, z0);
+    if (camX < xr) face(xr, 0, z0, xr, 0, z1, xr, -1.5, z1, xr, -1.5, z0);
+    ctx.strokeStyle = `hsl(${hue},100%,62%)`; ctx.lineWidth = Math.max(1, 31 / dz); ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 8;
+    ctx.beginPath();
+    for (const x of [xl, xr]) { ctx.moveTo(PX(x, z0), PY(0, z0)); ctx.lineTo(PX(x, z1), PY(0, z1)); }
+    ctx.stroke();
+    ctx.shadowBlur = 0; ctx.lineWidth = 1; ctx.strokeStyle = `hsla(${hue},100%,70%,.35)`;
+    ctx.beginPath(); ctx.moveTo(PX(xl, z0), PY(0, z0)); ctx.lineTo(PX(xr, z0), PY(0, z0)); ctx.stroke();
+    ctx.strokeStyle = "rgba(103,232,249,.8)"; ctx.beginPath();
+    for (const h of r.haz) if (h.t === "h") for (const x of [h.a, h.b]) { ctx.moveTo(PX(x, z0), PY(0, z0)); ctx.lineTo(PX(x, z1), PY(0, z1)); }
+    ctx.stroke();
+    for (const h of r.haz) {
+      if (h.t !== "b") continue;
+      const b0 = r.z, b1 = z1, ht = 1.3;
+      ctx.fillStyle = "#991b1b";
+      if (camX < h.a) face(h.a, 0, b0, h.a, 0, b1, h.a, ht, b1, h.a, ht, b0);
+      if (camX > h.b) face(h.b, 0, b0, h.b, 0, b1, h.b, ht, b1, h.b, ht, b0);
+      ctx.fillStyle = "#fca5a5"; face(h.a, ht, b0, h.b, ht, b0, h.b, ht, b1, h.a, ht, b1);
+      if (b0 > camZ + 0.5) { ctx.shadowColor = "#ef4444"; ctx.shadowBlur = 14; ctx.fillStyle = "#ef4444"; face(h.a, 0, b0, h.b, 0, b0, h.b, ht, b0, h.a, ht, b0); ctx.shadowBlur = 0; }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawBall() {
+    const z = st.z, bx = PX(st.x, z), by = PY(st.y, z), rad = 0.5 * K / (z - camZ);
+    if (st.mode !== "fall") { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.beginPath(); ctx.ellipse(bx, PY(0, z), rad * 0.9, rad * 0.3, 0, 0, 7); ctx.fill(); }
+    if (st.mode === "hit" && st.over > 0.05) return;
+    ctx.save(); ctx.shadowColor = "#22d3ee"; ctx.shadowBlur = 24;
+    const g = ctx.createRadialGradient(bx - rad * .35, by - rad * .4, rad * .1, bx, by, rad);
+    g.addColorStop(0, "#ffffff"); g.addColorStop(.4, "#67e8f9"); g.addColorStop(1, "#0e7490");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(bx, by, rad, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(bx, by, rad, 0, 7); ctx.clip();
+    ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = rad * 0.18;
+    for (let k = 0; k < 3; k++) { const a = Math.sin(st.spin * 0.6 + k * 2.1) * rad; ctx.beginPath(); ctx.ellipse(bx, by, Math.abs(a) * 0.5 + 1, rad, 0, 0, 7); ctx.stroke(); }
+    ctx.restore();
+  }
+
+  function draw() {
+    camZ = st.z - BACK; camX = st.camX;
+    ctx.save();
+    if (shake > 0.3) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+    const bh = (st.z * 0.06) % 360, bg = ctx.createLinearGradient(0, 0, 0, HY + 60);
+    bg.addColorStop(0, "#04040e"); bg.addColorStop(1, `hsl(${(bh + 260) % 360},70%,22%)`);
+    ctx.fillStyle = bg; ctx.fillRect(-20, -20, W + 40, H + 40);
+    ctx.fillStyle = "#030308"; ctx.fillRect(-20, HY, W + 40, H);
+    ctx.fillStyle = `hsl(${(bh + 300) % 360},100%,65%)`; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 30;
+    ctx.beginPath(); ctx.arc(CX - camX * 6, HY - 20, 46, Math.PI, 0); ctx.fill(); ctx.shadowBlur = 0;
+    const first = Math.floor((camZ + MAXD) / L), lastI = Math.max(0, Math.floor(camZ / L) - 1);
+    rowAt((first + 1) * L);
+    let ballDone = false;
+    for (let i = first; i >= lastI; i--) {
+      if (!rows[i]) continue;
+      if (!ballDone && rows[i].z + L <= st.z) { drawBall(); ballDone = true; }
+      drawRow(i);
+    }
+    if (!ballDone) drawBall();
+    for (const q of parts) {
+      const dz = q.z - camZ; if (dz < 1) continue;
+      ctx.globalAlpha = Math.max(0, q.life); ctx.fillStyle = `hsl(${q.h},100%,70%)`;
+      const s = Math.max(1.5, 24 / dz); ctx.fillRect(PX(q.x, q.z) - s / 2, PY(q.y, q.z) - s / 2, s, s);
+    }
+    ctx.globalAlpha = 1;
+    if (st.mode === "play") {
+      const sp = (speedAt(st.z) - 16) / 30; ctx.strokeStyle = `rgba(255,255,255,${0.05 + sp * 0.12})`; ctx.lineWidth = 1; ctx.beginPath();
+      for (let k = 0; k < 10; k++) { const a = ((k * 97 + st.t * 40 * (1 + k % 3)) % 100) / 100, x = (k * 71) % W; ctx.moveTo(x, a * 120); ctx.lineTo(x, a * 120 + 6 + sp * 24); }
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (flash > 0) { ctx.fillStyle = `rgba(239,68,68,${flash * 0.45})`; ctx.fillRect(0, 0, W, H); }
+    ctx.fillStyle = "#e0f2fe"; ctx.font = "bold 16px Arial"; ctx.textAlign = "left";
+    ctx.fillText(`${Math.floor(st.z / 10)} m`, 12, 24);
+    ctx.textAlign = "right"; ctx.fillStyle = "#fde047"; ctx.fillText(`Speed ${Math.round(speedAt(st.z) * 3.6)}`, W - 12, 24);
+    ctx.textAlign = "center";
+    if (st.mode === "ready") {
+      ctx.fillStyle = "rgba(5,5,20,.55)"; ctx.fillRect(0, 190, W, 110);
+      ctx.fillStyle = "#f0abfc"; ctx.font = "bold 34px Arial"; ctx.fillText("SLOPE ROLL", CX, 235);
+      ctx.fillStyle = "#e0f2fe"; ctx.font = "18px Arial"; ctx.fillText("Press ← / → (or touch left / right) to start", CX, 272);
+    } else if (st.mode !== "play" && st.over > 0.6) {
+      ctx.fillStyle = "rgba(5,5,20,.65)"; ctx.fillRect(0, 170, W, 140);
+      ctx.fillStyle = "#f87171"; ctx.font = "bold 36px Arial"; ctx.fillText(st.mode === "hit" ? "CRASH!" : "YOU FELL!", CX, 220);
+      ctx.fillStyle = "#e0f2fe"; ctx.font = "20px Arial"; ctx.fillText(`${Math.floor(st.z / 10)} m · Best ${saved.bestScore} m`, CX, 255);
+      ctx.font = "16px Arial"; ctx.fillStyle = "#fde047"; ctx.fillText("Space / Enter / tap to roll again", CX, 288);
+    }
+  }
+
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+    update(dt); draw(); requestAnimationFrame(frame);
+  }
+  const over = () => st.mode === "hit" || st.mode === "fall";
+  const KEYMAP = { ArrowLeft: "l", a: "l", A: "l", ArrowRight: "r", d: "r", D: "r" };
+  document.addEventListener("keydown", e => {
+    if (KEYMAP[e.key]) { e.preventDefault(); keys[KEYMAP[e.key]] = 1; }
+    else if ((e.key === " " || e.key === "Enter") && over() && st.over > 0.3) { e.preventDefault(); reset(); }
+    else if (e.key === " ") e.preventDefault();
+  });
+  document.addEventListener("keyup", e => { if (KEYMAP[e.key]) keys[KEYMAP[e.key]] = 0; });
+  window.addEventListener("blur", () => { keys.l = keys.r = 0; touch = 0; });
+  function setTouch(e) { const b = canvas.getBoundingClientRect(); touch = e.clientX < b.left + b.width / 2 ? -1 : 1; }
+  canvas.addEventListener("pointerdown", e => { e.preventDefault(); if (over() && st.over > 0.3) { reset(); return; } setTouch(e); });
+  canvas.addEventListener("pointermove", e => { if (touch) setTouch(e); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(n => canvas.addEventListener(n, () => { touch = 0; }));
+  document.querySelector("#restart").addEventListener("click", e => { reset(); e.target.blur(); });
+
+  window.SlopeRoll = { update, get st() { return st; }, rowAt, keys, reset, L };
+  reset(); requestAnimationFrame(frame);
+})();
+</script><script src="../ads.js"></script></body></html>
