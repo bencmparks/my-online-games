@@ -299,11 +299,13 @@ function moveTo(a,nx,ny){
   if(nx<0||ny<0||nx>=CW||ny>=CH)return false;
   const w=ag.find(o=>o!==a&&o.alive&&!ally(o.id,a.id)&&Math.max(Math.abs(o.cx-nx),Math.abs(o.cy-ny))<SC);
   if(w){
-    // head-on: the player wins; between robots the one who moved in loses
+    // head-on: a human always wins; between robots the one who moved in loses, except Purple robots always win
     // Purple robots always win head-on collisions
-    if(w.bot&&w.tm===5&&!(a.bot&&a.tm===5)){kill(a,w);return false}
-    if(a.bot&&a.tm===5){kill(w,a)}
-    else{if(a.bot&&!w.bot){kill(a,w);return false}kill(w,a)}
+    // humans always win head-ons, even against Purple robots; two humans: the one who moved in wins
+    if(!a.bot){kill(w,a)}
+    else if(!w.bot){kill(a,w);return false}
+    else if(w.tm===5&&a.tm!==5){kill(a,w);return false}
+    else kill(w,a)
   }
   a.cx=nx;a.cy=ny;enter(a);return true;
 }
