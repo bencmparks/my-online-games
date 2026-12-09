@@ -36,20 +36,22 @@ const LK="cliffFlipsStage",BK="cliffFlipsBest2",G=900,TAU=Math.PI*2;
 const THEMES=["Cliff","House","Island","Tower","Bridge"];
 const SQ=[10,25,50,25,10];
 let stage=Math.max(1,parseInt(localStorage.getItem(LK))||1),best=parseInt(localStorage.getItem(BK))||0,total=0;
-let dirn=-1,held=false,st="ready",T=0,P,L,part=[],resT=0,ok=false,got=0,hit=-1,slow=1,msgT="",flipsNow=0;
+let dirn=-1,held=false,st="ready",T=0,P,L,part=[],resT=0,ok=false,got=0,hit=-1,slow=1,flipsNow=0;
+let tk=0,runPh=0,ct=0,flail=0,crashed=false,shake=0,hist=[],rings=[],bub=[];
+const HIP=37,CONTACT=30;
 const flightT=h=>(300+Math.sqrt(300*300+2*G*h))/G;
 function setup(){
   const s=stage-1,h=140+8*Math.min(s,14),ft=flightT(h),sw=Math.max(34,46-s);
   // dropping out of the tuck brakes you a little, so the nominal landing assumes holding all the way
   L={h,theme:THEMES[s%THEMES.length],goal:100+25*Math.min(6,Math.floor(s/2)),sw,zw:sw*5,base:210*ft-28+(Math.random()*24-12)};
-  P={x:-24,y:0,vx:0,vy:0,a:0,w:0};
+  P={x:-125,y:-HIP,vx:0,vy:0,a:0,w:0};tk=0;runPh=0;ct=0;flail=0;crashed=false;shake=0;hist=[];rings=[];bub=[];
   part=[];st="ready";T=0;held=false;got=0;hit=-1;slow=1;
   $("lv").textContent=stage+" ("+L.theme+")";$("goal").textContent=L.goal;$("cur").textContent=0;$("sc").textContent=total;$("best").textContent=best;
   $("msg").textContent="Click to jump!";
 }
 function press(){
-  if(st==="ready"){st="air";P.vx=210;P.vy=-300;P.w=0;held=true;$("msg").textContent="Hold to tuck and spin, release to stretch and slow down!"}
-  else if(st==="air")held=true;
+  if(st==="ready"){st="run";$("msg").textContent="Hold to tuck and spin, release to stretch and slow down!"}
+  else if(st==="air"||st==="run"||st==="crouch")held=true;
   else if(st==="result"&&resT>.5){if(ok){stage++;localStorage.setItem(LK,stage)}setup()}
 }
 const release=()=>{held=false};
@@ -62,11 +64,12 @@ $("dir").onclick=toggle;
 $("reset").onclick=()=>{stage=1;total=0;localStorage.setItem(LK,1);setup()};
 function splash(px,py,n,big){for(let i=0;i<n;i++){const a=-Math.PI/2+(Math.random()-.5)*1.6;part.push({x:px,y:py,vx:Math.cos(a)*(60+Math.random()*big),vy:Math.sin(a)*(120+Math.random()*big*2),l:1})}}
 function land(){
-  st="result";resT=0;P.y=L.h;
+  st="result";resT=0;P.y=L.h-CONTACT;
   const zl=L.base-L.zw/2,idx=Math.floor((P.x-zl)/L.sw),inZone=idx>=0&&idx<5;
   const a=((P.a+Math.PI)%TAU+TAU)%TAU-Math.PI;
   const flips=Math.floor((Math.abs(P.a)+.9)/TAU),upright=Math.abs(a)<.9,perfect=Math.abs(a)<.3,dive=Math.abs(Math.abs(a)-Math.PI)<.5;
-  splash(P.x,L.h,upright?24:44,upright?60:170);
+  splash(P.x,L.h,upright?24:44,upright?60:170);rings.push({x:P.x,t:0},{x:P.x,t:-.15});crashed=!(inZone&&(upright||dive));
+  if(crashed){flail=1.3;shake=.35;P.vx*=.25;P.vy*=.3}else{P.vx=0;P.vy*=.25;P.w=0;P.a=Math.round(P.a/TAU)*TAU}
   ok=false;hit=inZone?idx:-1;let m;
   if(!inZone)m="You missed the pool!";
   else if(!upright&&!dive)m="Belly flop! Land on your feet.";
@@ -81,20 +84,34 @@ function land(){
   $("msg").textContent=m+" (click to "+(ok?"go to stage "+(stage+1):"retry")+")";
 }
 function step(rt){
-  // slow motion for the last stretch before the water
-  const near=st==="air"&&P.vy>0&&L.h-P.y<110;slow+=((near?.45:1)-slow)*Math.min(1,rt*10);
+  const near=st==="air"&&P.vy>0&&L.h-CONTACT-P.y<110;slow+=((near?.45:1)-slow)*Math.min(1,rt*10);
   const dt=rt*(st==="air"?slow:1);T+=rt;
-  if(st==="air"){
+  const tkT=(st==="air"&&held)||st==="crouch"?1:0;tk+=(tkT-tk)*Math.min(1,rt*(tkT?14:9));
+  if(st==="ready")runPh+=rt*2;
+  if(st==="run"){runPh+=rt*17;P.x+=210*rt;if(P.x>=-34){st="crouch";ct=0}}
+  else if(st==="crouch"){ct+=rt;if(ct>=.14){st="air";P.vx=210;P.vy=-300;P.w=0;P.a=0;P.x=-30}}
+  else if(st==="air"){
     const asp=Math.abs(P.w);
     if(held)P.w=dirn*Math.min(22,asp+45*dt);else P.w*=Math.exp(-6*dt);
     P.a+=P.w*dt;
-    // easy mode: when stretched out near the water, the body eases itself upright
-    if(!held&&L.h-P.y<160){const up=Math.round(P.a/TAU)*TAU,e=up-P.a;if(Math.abs(e)<1.6)P.a+=Math.max(-3.5*dt,Math.min(3.5*dt,e))}
+    if(!held&&L.h-CONTACT-P.y<160){const up=Math.round(P.a/TAU)*TAU,e=up-P.a;if(Math.abs(e)<1.6)P.a+=Math.max(-3.5*dt,Math.min(3.5*dt,e))}
     if(!held)P.vx=Math.max(120,P.vx-70*dt);
     flipsNow=Math.floor((Math.abs(P.a)+.9)/TAU);
     P.vy+=G*dt;P.x+=P.vx*dt;P.y+=P.vy*dt;
-    if(P.y>=L.h&&P.vy>0)land();
-  }else if(st==="result")resT+=rt;
+    if(P.y>=L.h-CONTACT&&P.vy>0)land();
+    if(Math.abs(P.w)>6&&(hist.length===0||T-hist[hist.length-1].t>.045)){hist.push({x:P.x,y:P.y,a:P.a,tk,t:T});if(hist.length>5)hist.shift()}
+  }else if(st==="result"){
+    resT+=rt;
+    // sink into the water, then bob back up (limp tumble after a crash)
+    P.vy+=(crashed?-.2:-1)*(P.y-(L.h-(crashed?-8:10)))*26*rt-P.vy*(crashed?2.5:5)*rt;P.y+=P.vy*rt;P.x+=P.vx*rt;P.vx*=Math.exp(-2*rt);
+    if(crashed)P.a+=1.6*rt;
+    flail=Math.max(0,flail-rt*.35);
+    if(resT<1.2&&Math.random()<rt*22)bub.push({x:P.x+(Math.random()-.5)*14,y:P.y+10,l:1});
+  }
+  if(st!=="air")hist=[];
+  shake=Math.max(0,shake-rt);
+  for(const r of rings)r.t+=rt;rings=rings.filter(r=>r.t<1.3);
+  for(const b of bub){b.y-=40*rt;b.x+=Math.sin(b.y*.2)*.4;b.l-=rt*.8}bub=bub.filter(b=>b.l>0&&b.y>L.h-6);
   for(const q of part){q.x+=q.vx*rt;q.y+=q.vy*rt;q.vy+=G*.7*rt;q.l-=rt*1.1}
   part=part.filter(q=>q.l>0);
 }
@@ -103,23 +120,39 @@ function cam(){
   const s=Math.min(W/(right-left),H5/(bot-top));
   return{s,ox:(W-(right-left)*s)/2-left*s,oy:(H5-(bot-top)*s)/2-top*s};
 }
-function pose(tuck){
-  const sk="#f1c27d",sh="#ef4444",bl="#2563eb";
-  x.lineCap="round";x.lineJoin="round";
-  const limb=(x0,y0,x1,y1,x2,y2,col,w)=>{x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(x0,y0);x.lineTo(x1,y1);x.lineTo(x2,y2);x.stroke()};
-  if(tuck){
-    limb(-2,0,12,6,2,16,"#1d4ed8",7);limb(2,0,14,8,4,18,bl,7);
-    x.fillStyle=sh;x.beginPath();x.ellipse(0,-6,8,9,0,0,7);x.fill();
-    limb(2,-9,12,-1,8,8,sk,5);
-    x.fillStyle=sk;x.beginPath();x.arc(6,-15,6,0,7);x.fill();
-    x.fillStyle="#3b2210";x.beginPath();x.arc(4,-17,6,Math.PI,2*Math.PI);x.fill();
-  }else{
-    limb(-2,0,-3,10,-3,21,"#1d4ed8",7);limb(2,0,3,10,3,21,bl,7);
-    x.fillStyle=sh;x.beginPath();x.ellipse(0,-9,7,11,0,0,7);x.fill();
-    limb(0,-16,-8,-24,-10,-33,sk,5);limb(0,-16,8,-24,10,-33,sk,5);
-    x.fillStyle=sk;x.beginPath();x.arc(0,-26,6,0,7);x.fill();
-    x.fillStyle="#3b2210";x.beginPath();x.arc(0,-28,6,Math.PI,2*Math.PI);x.fill();
+// articulated figure: hip at the origin, joint angles are measured from straight down (positive swings forward)
+function fig(o){
+  const k=o.k,sk="#f1c27d",sh="#ef4444",pa="#2563eb",pd="#1d4ed8",ou="rgba(0,0,0,.35)";
+  const fl=o.flail||0,wob=(i)=>fl*Math.sin(T*9+i*2.1)*1.1;
+  let tors=.12*Math.sin(T*2)*(o.idle?1:0)+o.tk*1.15+(o.crouch||0)*.5,thA,thB,shA,shB,arA,arB,fa;
+  const run=o.run;
+  if(run!==undefined){tors=.2;const s=Math.sin(run);thA=s*.95;thB=-s*.95;shA=Math.max(0,-s)*1.5+.1;shB=Math.max(0,s)*1.5+.1;arA=-s*.9;arB=s*.9;fa=.9}
+  else{
+    const e=o.tk,cr=o.crouch||0;
+    thA=e*1.75+cr*1.1+.05;thB=e*1.6+cr*1.0-.05;shA=-(e*2.1+cr*1.4);shB=-(e*2.0+cr*1.3);
+    arA=(1-e)*3.0+e*1.2+cr*-3.2+(o.up||0)*(Math.PI+.3-3.0)+(o.up?Math.sin(T*10)*.25:0);arB=arA+(1-e)*.25;fa=e*1.3+.1;
   }
+  if(o.idle){arA=.2;arB=.1;fa=.25;thA=.05;thB=-.05;shA=shB=0;tors=.05}
+  thA+=wob(0);thB+=wob(1);shA+=wob(2);shB+=wob(3);arA+=wob(4);arB+=wob(5);
+  const hip=[0,0],V=(p,l,a)=>[p[0]+Math.sin(a)*l,p[1]+Math.cos(a)*l];
+  const neckA=Math.PI-tors,sho=[Math.sin(tors)*17,-Math.cos(tors)*17];
+  const seg=(p,q,col,w)=>{x.strokeStyle=ou;x.lineWidth=w+2.5;x.beginPath();x.moveTo(p[0],p[1]);x.lineTo(q[0],q[1]);x.stroke();x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(p[0],p[1]);x.lineTo(q[0],q[1]);x.stroke()};
+  x.save();x.scale(k,k);x.lineCap="round";x.lineJoin="round";
+  // far arm and leg first
+  const kB=V(hip,11,thB),fB=V(kB,11,thB+shB),eB=V(sho,9,arB),hB=V(eB,9,arB+fa);
+  seg(hip,kB,pd,7);seg(kB,fB,pd,6);seg(sho,eB,"#d9a566",5);seg(eB,hB,"#d9a566",4.5);
+  // torso, shorts
+  seg(hip,sho,sh,12);seg(hip,V(hip,6,Math.PI*0+tors*0+thA*.3),pa,10);
+  // near leg and arm
+  const kA=V(hip,11,thA),fA=V(kA,11,thA+shA),eA=V(sho,9,arA),hA=V(eA,9,arA+fa);
+  seg(hip,kA,pa,7.5);seg(kA,fA,pa,6.5);seg(eA,hA,sk,5);seg(sho,eA,sk,5.5);
+  x.fillStyle="#222";x.beginPath();x.arc(fA[0]+1.5,fA[1]+1,3.2,0,7);x.fill();x.beginPath();x.arc(fB[0]+1.5,fB[1]+1,3,0,7);x.fill();
+  const hd=[sho[0]+Math.sin(tors+(o.tk?.35:0))*8,sho[1]-Math.cos(tors+(o.tk?.35:0))*8];
+  x.fillStyle=ou;x.beginPath();x.arc(hd[0],hd[1],8,0,7);x.fill();
+  x.fillStyle=sk;x.beginPath();x.arc(hd[0],hd[1],6.5,0,7);x.fill();
+  x.fillStyle="#3b2210";x.beginPath();x.arc(hd[0]-1,hd[1]-1.6,6.6,Math.PI*.95,Math.PI*2.1);x.fill();
+  x.fillStyle="#111";x.beginPath();x.arc(hd[0]+3,hd[1]-.5,1,0,7);x.fill();
+  x.restore();
 }
 const PAL={Cliff:["#38bdf8","#bae6fd","#fde68a","#22d3ee","#0369a1"],House:["#60a5fa","#dbeafe","#fef3c7","#38bdf8","#0369a1"],Island:["#0ea5e9","#a5f3fc","#fde68a","#2dd4bf","#0e7490"],Tower:["#fb923c","#fde68a","#fef3c7","#38bdf8","#1e3a8a"],Bridge:["#a78bfa","#fbcfe8","#fde68a","#60a5fa","#1e40af"]};
 function structure(X,Y,s,cy0,cx0,by){
@@ -177,11 +210,18 @@ function draw(){
   const cx0=X(0),cy0=Y(0),by=Math.max(H5+10,hy+120);
   structure(X,Y,s,cy0,cx0,by);
   g=x.createLinearGradient(cx0-80*s,0,cx0,0);g.addColorStop(0,"#00000000");g.addColorStop(1,"#00000055");x.fillStyle=g;x.fillRect(cx0-80*s,cy0,80*s,by-cy0);
-  const jx=st==="ready"?-24:P.x,jy=st==="ready"?-6:Math.min(P.y,L.h);
-  if(!(st==="result"&&resT>.12)){
-    x.save();x.translate(X(jx),Y(jy-12));x.scale(s*1.3,s*1.3);x.rotate(st==="ready"?0:P.a);
-    pose(st==="air"&&held);x.restore();
-  }
+  const sh=shake>0?Math.sin(T*70)*shake*10:0;
+  // shadow on the platform while running
+  if(st==="ready"||st==="run"||st==="crouch"){x.fillStyle="#0003";x.beginPath();x.ellipse(X(P.x),Y(0)+2,16*s,3.5*s,0,0,7);x.fill()}
+  for(let i=0;i<hist.length;i++){const h=hist[i];x.save();x.globalAlpha=.08+i*.05;x.translate(X(h.x)+sh,Y(h.y));x.scale(s*1.7,s*1.7);x.rotate(h.a);fig({k:1,tk:h.tk,flail:0});x.restore()}
+  x.save();x.translate(X(P.x)+sh,Y(st==="crouch"?P.y+ct/.14*5:P.y));x.scale(s*1.7,s*1.7);x.rotate(P.a);
+  const idle=st==="ready";
+  fig({k:1,tk:tk,flail:flail,idle,run:st==="run"?runPh:idle?undefined:undefined,crouch:st==="crouch"?Math.min(1,ct/.1):0,up:st==="result"&&!crashed&&resT>.7?1:0});
+  x.restore();
+  // water over the body so it looks submerged, rings and bubbles
+  if(st==="result"){x.fillStyle="rgba(3,105,161,.38)";x.fillRect(cx0,hy,W-cx0,H5-hy)}
+  for(const r of rings){if(r.t<0)continue;x.strokeStyle="rgba(255,255,255,"+Math.max(0,.8-r.t*.65)+")";x.lineWidth=2;x.beginPath();x.ellipse(X(r.x),hy+4,(10+r.t*90)*s,(3+r.t*14)*s,0,0,7);x.stroke()}
+  for(const b of bub){x.strokeStyle="rgba(255,255,255,"+b.l*.7+")";x.lineWidth=1.2;x.beginPath();x.arc(X(b.x),Y(b.y),2.5,0,7);x.stroke()}
   for(const q of part){x.fillStyle="rgba(255,255,255,"+Math.max(0,q.l)+")";x.beginPath();x.arc(X(q.x),Y(q.y),3,0,7);x.fill()}
   x.textAlign="center";x.strokeStyle="#0008";x.lineWidth=4;
   if(st==="air"){
