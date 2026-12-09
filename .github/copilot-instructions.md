@@ -187,6 +187,7 @@ Keep a list of my games here.
 - Stick Parkour (`stick-parkour/`, 20 stickman parkour levels: wall-jump, slide, vault, flip; spikes, saws, lasers, crumbling floors, moving platforms, 3 stars)
 - Bridge Builder (`bridge-builder/`, 15 levels: draw a bridge from road, wood and steel beams within a budget, then a car and truck cross; beams show stress and snap; stars saved)
 - Bird Slinger (`bird-slinger/`, slingshot physics: red, yellow dash, blue split and black bomb birds vs wood, stone and glass structures; 25 levels, 3 stars, level select, saved progress)
+- 2048 Classic (`2048-classic/`, 4x4 sliding merge puzzle with 3x3 to 6x6 boards, 4 themes, 3 undos, best score per size)
 
 ## ads
 
