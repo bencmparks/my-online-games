@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>8 Ball Pool | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #0f3d2a; color: #f0fdf4; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #0b2e20, #14532d); }
+    main { width: min(100%, 52rem); padding: 1.25rem; border: .2rem solid #86efac; border-radius: 1.25rem; background: rgb(8 40 26 / 92%); text-align: center; } a { color: #bbf7d0; } h1 { margin: .4rem 0; color: #fef08a; }
+    .stage { position: relative; width: 100%; }
+    canvas { display: block; width: 100%; height: auto; border: .2rem solid #86efac; border-radius: .6rem; background: #052e16; touch-action: none; }
+    button { padding: .65rem 1rem; border: 0; border-radius: .5rem; background: #fef08a; color: #14532d; cursor: pointer; font: inherit; font-weight: bold; }
+    button.alt { background: #86efac; } button:hover { filter: brightness(1.08); }
+    #menu { position: absolute; inset: 0; display: grid; place-content: center; gap: .6rem; background: rgb(5 30 18 / 90%); border-radius: .6rem; padding: 1rem; }
+    #menu.hidden { display: none; } #menu h2 { margin: 0; color: #fef08a; } #menu p { margin: .2rem 0; } .row { display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; }
+    #status { min-height: 1.5rem; color: #fef08a; font-weight: bold; margin: .5rem 0 .2rem; } #wins { font-size: .9rem; color: #bbf7d0; margin: .2rem 0; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🎱 8 Ball Pool</h1>
+  <p id="status" aria-live="polite">Pick a mode to start.</p>
+  <div class="stage">
+    <canvas id="game" width="800" height="540" aria-label="8 Ball Pool game"></canvas>
+    <div id="menu">
+      <h2 id="menuTitle">🎱 8 Ball Pool</h2>
+      <p id="menuMsg">Pot your group, then the 8-ball. Drag back from the cue ball and release to shoot.</p>
+      <div class="row"><button id="b2p" type="button">2 Players</button></div>
+      <div class="row"><button class="alt" data-cpu="easy" type="button">vs Robot: Easy</button><button class="alt" data-cpu="normal" type="button">vs Robot: Normal</button><button class="alt" data-cpu="hard" type="button">vs Robot: Hard</button></div>
+      <p id="menuWins"></p>
+    </div>
+  </div>
+  <p id="wins"></p>
+  <p><button id="mute" type="button">🔊 Sound on</button> <button id="menuBtn" class="alt" type="button">Menu</button></p>
+  <p style="font-size:.85rem">Press on the table and drag away from where you want to shoot (like a slingshot); the farther you pull, the harder the shot. Release to fire. After a foul, drag the cue ball to place it, then release.</p>
+</main><script src="../shared/profile.js"></script><script>
+(() => {
+  const cv = document.getElementById("game"), ctx = cv.getContext("2d");
+  const W = 800, H = 540, L = 50, T = 100, R = 750, B = 450, BR = 10, MIDX = 400;
+  const POCKETS = [[L, T, 24], [R, T, 24], [L, B, 24], [R, B, 24], [MIDX, T, 20], [MIDX, B, 20]];
+  const COLORS = ["#fff", "#facc15", "#2563eb", "#dc2626", "#7c3aed", "#f97316", "#16a34a", "#7f1d1d", "#111", "#facc15", "#2563eb", "#dc2626", "#7c3aed", "#f97316", "#16a34a", "#7f1d1d"];
+  const q = new URLSearchParams(location.search), botsParam = q.get("bots"), FAST = Math.max(1, +q.get("fast") || 1);
+  const $ = id => document.getElementById(id);
+  const statusEl = $("status"), menu = $("menu");
+  let saved = { robotWins: { easy: 0, normal: 0, hard: 0 }, robotLosses: { easy: 0, normal: 0, hard: 0 }, p1: 0, p2: 0 };
+  try { if (typeof GameProfiles !== "undefined") saved = Object.assign(saved, GameProfiles.getGame("pool-8", saved)); } catch (e) {}
+  function persist() { try { if (typeof GameProfiles !== "undefined") GameProfiles.saveGame("pool-8", saved); localStorage.setItem("pool-8-wins", JSON.stringify(saved)); } catch (e) {} }
+  function winsText() { const w = saved.robotWins, l = saved.robotLosses; return `Wins vs Robot (W-L) — Easy ${w.easy}-${l.easy}, Normal ${w.normal}-${l.normal}, Hard ${w.hard}-${l.hard} · 2 Players: P1 ${saved.p1}, P2 ${saved.p2}`; }
+  function showWins() { $("wins").textContent = winsText(); $("menuWins").textContent = winsText(); }
+
+  let audio = null, muted = false;
+  function tick(v, f) {
+    if (muted || botsParam) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain(); o.type = "triangle"; o.frequency.value = f || 700 + Math.random() * 200;
+      g.gain.setValueAtTime(Math.min(.3, v), audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .08);
+      o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + .09);
+    } catch (e) {}
+  }
+  $("mute").onclick = () => { muted = !muted; $("mute").textContent = muted ? "🔇 Sound off" : "🔊 Sound on"; };
+
+  let balls, players, cur, state, mode, diff, shot, timer, aimAngle, pointer, pressed, winner, shotCount, msg, tray;
+  const isBot = i => botsParam ? true : (mode === "cpu" && i === 1);
+  const typeOf = n => n === 0 ? "cue" : n === 8 ? "eight" : n < 8 ? "solid" : "stripe";
+
+  function newGame(m, d) {
+    mode = m; diff = d || "normal";
+    if (botsParam) { mode = "cpu"; diff = botsParam; }
+    balls = []; tray = []; shotCount = 0; winner = null; window.__result = null;
+    balls.push({ n: 0, x: 250, y: (T + B) / 2, vx: 0, vy: 0, out: false });
+    const nums = [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
+    for (let i = nums.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [nums[i], nums[j]] = [nums[j], nums[i]]; }
+    const order = [];
+    for (let r = 0; r < 5; r++) for (let c = 0; c <= r; c++) {
+      let n;
+      if (r === 2 && c === 1) n = 8;
+      else if (r === 4 && c === 0) n = nums.splice(nums.findIndex(v => v < 8), 1)[0];
+      else if (r === 4 && c === 4) n = nums.splice(nums.findIndex(v => v > 8), 1)[0];
+      else n = nums.shift();
+      order.push([r, c, n]);
+    }
+    for (const [r, c, n] of order) balls.push({ n, x: 525 + r * (BR * 1.74 + .3), y: (T + B) / 2 + (c - r / 2) * (BR * 2 + .3), vx: 0, vy: 0, out: false });
+    const nm = mode === "cpu" ? ["You", "Robot (" + diff[0].toUpperCase() + diff.slice(1) + ")"] : ["Player 1", "Player 2"];
+    if (botsParam) { nm[0] = "Robot A"; nm[1] = "Robot B"; }
+    players = [{ name: nm[0], group: null }, { name: nm[1], group: null }];
+    cur = 0; state = "aim"; aimAngle = Math.PI; pressed = false; pointer = null; timer = 40; msg = "Break!";
+    menu.classList.add("hidden"); updateStatus(); showWins();
+  }
+
+  function groupLeft(g) { return balls.filter(b => !b.out && b.n && typeOf(b.n) === g).length; }
+  function targetDesc(i) { const p = players[i]; if (!p.group) return "open table"; return groupLeft(p.group) === 0 ? "the 8-ball" : p.group + "s"; }
+  function updateStatus() {
+    if (state === "over") return;
+    statusEl.textContent = `${players[cur].name}'s turn — ${targetDesc(cur)}${state === "place" ? " · ball in hand" : ""}${msg ? " · " + msg : ""}`;
+  }
+
+  const speedOf = b => Math.hypot(b.vx, b.vy);
+  function moving() { return balls.some(b => !b.out && (b.vx || b.vy)); }
+
+  function fire(angle, power) {
+    const c = balls[0], s = 3 + power * 21;
+    c.vx = Math.cos(angle) * s; c.vy = Math.sin(angle) * s;
+    const p = players[cur];
+    shot = { first: null, pocketed: [], rail: false, scratch: false, clearedBefore: !!p.group && groupLeft(p.group) === 0 };
+    state = "moving"; shotCount++; msg = ""; tick(.25 * power + .05, 300);
+  }
+
+  function substep() {
+    for (const b of balls) if (!b.out) { b.x += b.vx / 8; b.y += b.vy / 8; }
+    for (let i = 0; i < balls.length; i++) {
+      const a = balls[i]; if (a.out) continue;
+      for (let j = i + 1; j < balls.length; j++) {
+        const b = balls[j]; if (b.out) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+        if (d2 >= 4 * BR * BR || d2 === 0) continue;
+        const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, ov = 2 * BR - d;
+        a.x -= nx * ov / 2; a.y -= ny * ov / 2; b.x += nx * ov / 2; b.y += ny * ov / 2;
+        const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (rv < 0) {
+          const imp = -(1 + .96) * rv / 2;
+          a.vx -= imp * nx; a.vy -= imp * ny; b.vx += imp * nx; b.vy += imp * ny;
+          tick(Math.min(.3, -rv / 40));
+          if (!shot.first && i === 0) shot.first = b;
+        }
+      }
+    }
+    for (const b of balls) {
+      if (b.out) continue;
+      let hit = false;
+      if (b.x < L + BR) { b.x = L + BR; b.vx = Math.abs(b.vx) * .78; hit = true; }
+      if (b.x > R - BR) { b.x = R - BR; b.vx = -Math.abs(b.vx) * .78; hit = true; }
+      if (b.y < T + BR) { b.y = T + BR; b.vy = Math.abs(b.vy) * .78; hit = true; }
+      if (b.y > B - BR) { b.y = B - BR; b.vy = -Math.abs(b.vy) * .78; hit = true; }
+      if (hit) { if (shot.first) shot.rail = true; tick(Math.min(.2, speedOf(b) / 60), 220); }
+      for (const [px, py, pr] of POCKETS) {
+        if (Math.hypot(b.x - px, b.y - py) < pr) {
+          b.out = true; b.vx = b.vy = 0; shot.pocketed.push(b); tick(.25, 120);
+          if (b.n === 0) shot.scratch = true; else tray.push(b.n);
+          break;
+        }
+      }
+    }
+  }
+
+  function physicsFrame() {
+    for (let s = 0; s < 8; s++) substep();
+    for (const b of balls) {
+      if (b.out) continue;
+      const v = speedOf(b);
+      if (v < .05) { b.vx = b.vy = 0; continue; }
+      const k = Math.max(0, v * .987 - .025) / v;
+      b.vx *= k; b.vy *= k;
+    }
+    for (const b of balls) if (!b.out && !isFinite(b.x + b.y + b.vx + b.vy)) { window.__nan = true; b.x = 400; b.y = 275; b.vx = b.vy = 0; }
+    if (!moving()) endShot();
+  }
+
+  function endShot() {
+    const p = players[cur], other = 1 - cur, pot = shot.pocketed, first = shot.first;
+    let foul = false, why = "";
+    if (shot.scratch) { foul = true; why = "Scratch!"; }
+    else if (!first) { foul = true; why = "No ball hit!"; }
+    else {
+      let legal;
+      if (!p.group) legal = first.n !== 8;
+      else if (shot.clearedBefore) legal = first.n === 8;
+      else legal = typeOf(first.n) === p.group;
+      if (!legal) { foul = true; why = "Wrong ball first!"; }
+      else if (!pot.length && !shot.rail) { foul = true; why = "No rail after contact!"; }
+    }
+    if (pot.some(b => b.n === 8)) {
+      const lose = shot.scratch || !shot.clearedBefore;
+      finish(lose ? other : cur, lose ? (shot.scratch ? "potted the 8 and scratched" : "potted the 8 too early") : "potted the 8-ball");
+      return;
+    }
+    if (!p.group && !foul) {
+      const f = pot.find(b => b.n);
+      if (f) { p.group = typeOf(f.n); players[other].group = p.group === "solid" ? "stripe" : "solid"; }
+    }
+    const keep = !foul && !!p.group && pot.some(b => typeOf(b.n) === p.group);
+    const cue = balls[0];
+    timer = 50;
+    if (foul) {
+      if (cue.out) { cue.out = false; cue.x = 250; cue.y = (T + B) / 2; cue.vx = cue.vy = 0; }
+      cur = other; state = "place"; msg = why + " Ball in hand";
+      if (!placeValid(cue.x, cue.y)) autoPlace(cue);
+    } else {
+      if (!keep) cur = other;
+      state = "aim"; msg = keep ? "Nice shot, go again" : "";
+    }
+    updateStatus();
+  }
+
+  function finish(w, how) {
+    state = "over"; winner = w;
+    const loser = 1 - w, clean = how === "potted the 8-ball";
+    statusEl.textContent = `${players[w].name} wins! ${clean ? "" : "(" + players[loser].name + " " + how + ")"}`;
+    if (!botsParam) {
+      if (mode === "cpu") { if (w === 0) saved.robotWins[diff]++; else saved.robotLosses[diff]++; } else if (w === 0) saved.p1++; else saved.p2++;
+      persist();
+    }
+    window.__result = { winner: w, shots: shotCount, how };
+    showWins();
+    $("menuTitle").textContent = `${players[w].name} wins! 🏆`;
+    $("menuMsg").textContent = clean ? "Clean finish on the 8-ball." : `${players[loser].name} ${how}.`;
+    if (botsParam) menu.classList.remove("hidden"); else setTimeout(() => menu.classList.remove("hidden"), 900);
+  }
+
+  function placeValid(x, y) {
+    if (x < L + BR || x > R - BR || y < T + BR || y > B - BR) return false;
+    for (let i = 1; i < balls.length; i++) { const b = balls[i]; if (!b.out && Math.hypot(b.x - x, b.y - y) < 2 * BR + 1) return false; }
+    return true;
+  }
+  function autoPlace(cue) {
+    for (let r = 0; r < 400; r += 5) for (let a = 0; a < 6.3; a += .4) {
+      const x = 250 + Math.cos(a) * r, y = (T + B) / 2 + Math.sin(a) * r;
+      if (placeValid(x, y)) { cue.x = x; cue.y = y; return; }
+    }
+  }
+
+  // ---- robot ----
+  function segClear(ax, ay, bx, by, skip) {
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy || 1;
+    for (const b of balls) {
+      if (b.out || skip.includes(b)) continue;
+      const t = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.y - ay) * dy) / len2));
+      if (Math.hypot(ax + dx * t - b.x, ay + dy * t - b.y) < 2 * BR - 1) return false;
+    }
+    return true;
+  }
+  function legalTargets(i) {
+    const p = players[i];
+    if (!p.group) return balls.filter(b => !b.out && b.n && b.n !== 8);
+    if (groupLeft(p.group) === 0) return balls.filter(b => !b.out && b.n === 8);
+    return balls.filter(b => !b.out && b.n && typeOf(b.n) === p.group);
+  }
+  function plan(cx, cy, i) {
+    const targets = legalTargets(i), cue = balls[0]; let best = null;
+    for (const t of targets) for (const [px, py] of POCKETS) {
+      const tx = px - t.x, ty = py - t.y, d = Math.hypot(tx, ty), ux = tx / d, uy = ty / d;
+      const gx = t.x - ux * 2 * BR, gy = t.y - uy * 2 * BR;
+      const cdx = gx - cx, cdy = gy - cy, cd = Math.hypot(cdx, cdy);
+      if (cd < 1 || gx < L + BR || gx > R - BR || gy < T + BR || gy > B - BR) continue;
+      if ((cdx * ux + cdy * uy) / cd < .2) continue;
+      if (!segClear(cx, cy, gx, gy, [cue, t]) || !segClear(t.x, t.y, px, py, [cue, t])) continue;
+      const score = (cdx * ux + cdy * uy) / cd * 2 - (cd + d) / 900;
+      if (!best || score > best.score) best = { score, angle: Math.atan2(cdy, cdx), power: Math.min(1, .3 + (cd + d) / 800) };
+    }
+    if (!best && targets.length) {
+      let t = targets[0], bd = 1e9;
+      for (const o of targets) { const d = Math.hypot(o.x - cx, o.y - cy); if (d < bd) { bd = d; t = o; } }
+      best = { score: -1, angle: Math.atan2(t.y - cy, t.x - cx), power: Math.min(1, .45 + bd / 900) };
+    }
+    return best || { score: -2, angle: 0, power: .5 };
+  }
+  function botPlace() {
+    const cue = balls[0]; let best = null;
+    for (let k = 0; k < 70; k++) {
+      const x = L + BR + Math.random() * (R - L - 2 * BR), y = T + BR + Math.random() * (B - T - 2 * BR);
+      if (!placeValid(x, y)) continue;
+      const sc = diff === "easy" ? Math.random() : plan(x, y, cur).score;
+      if (!best || sc > best.score) best = { x, y, score: sc };
+    }
+    if (best) { cue.x = best.x; cue.y = best.y; } else autoPlace(cue);
+    cue.vx = cue.vy = 0;
+  }
+  function botShoot() {
+    const c = balls[0]; let pl = plan(c.x, c.y, cur);
+    const err = { easy: .07, normal: .025, hard: .005 }[diff] || .025;
+    if (diff === "easy" && Math.random() < .25) pl = { angle: Math.random() * 6.28, power: .4 + Math.random() * .5 };
+    const angle = pl.angle + (Math.random() * 2 - 1) * err;
+    const pw = Math.max(.25, Math.min(1, pl.power + (Math.random() - .5) * (diff === "hard" ? .05 : .3)));
+    aimAngle = angle; fire(angle, pw);
+  }
+
+  // ---- input ----
+  function pt(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  function human() { return !botsParam && !isBot(cur) && (state === "aim" || state === "place"); }
+  function movePlace(p) {
+    const x = Math.max(L + BR, Math.min(R - BR, p.x)), y = Math.max(T + BR, Math.min(B - BR, p.y));
+    if (placeValid(x, y)) { balls[0].x = x; balls[0].y = y; }
+  }
+  cv.addEventListener("pointerdown", e => {
+    if (!human()) return;
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    pointer = pt(e); pressed = true;
+    if (state === "place") movePlace(pointer);
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!human()) return;
+    pointer = pt(e);
+    if (state === "place" && (pressed || e.pointerType === "mouse")) movePlace(pointer);
+  });
+  cv.addEventListener("pointerup", () => {
+    if (!pressed) return; pressed = false;
+    if (!human()) return;
+    if (state === "place") { state = "aim"; msg = "Aim your shot"; updateStatus(); return; }
+    const c = balls[0], d = Math.hypot(pointer.x - c.x, pointer.y - c.y), pw = Math.max(0, Math.min(1, (d - 14) / 170));
+    if (pw < .03) return;
+    fire(Math.atan2(c.y - pointer.y, c.x - pointer.x), pw);
+  });
+  cv.addEventListener("pointercancel", () => { pressed = false; });
+
+  function aimInfo() {
+    const c = balls[0];
+    if (!pointer) return { angle: aimAngle, power: 0, pull: 0 };
+    const d = Math.hypot(pointer.x - c.x, pointer.y - c.y);
+    if (d > 4) aimAngle = Math.atan2(c.y - pointer.y, c.x - pointer.x);
+    return { angle: aimAngle, power: pressed ? Math.max(0, Math.min(1, (d - 14) / 170)) : 0, pull: pressed ? Math.min(d - 14, 190) : 0 };
+  }
+  function cast(cx, cy, dx, dy) {
+    const tx = dx > 0 ? (R - BR - cx) / dx : dx < 0 ? (L + BR - cx) / dx : 1e9, ty = dy > 0 ? (B - BR - cy) / dy : dy < 0 ? (T + BR - cy) / dy : 1e9;
+    let best = { t: Math.min(tx, ty), kind: "wall" };
+    for (let i = 1; i < balls.length; i++) {
+      const b = balls[i]; if (b.out) continue;
+      const fx = cx - b.x, fy = cy - b.y, bq = fx * dx + fy * dy, disc = bq * bq - (fx * fx + fy * fy - 4 * BR * BR);
+      if (disc < 0) continue;
+      const t = -bq - Math.sqrt(disc);
+      if (t > 0 && t < best.t) best = { t, kind: "ball", ball: b };
+    }
+    return best;
+  }
+
+  // ---- drawing ----
+  function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  function drawBall(b) {
+    const col = COLORS[b.n]; ctx.save(); ctx.translate(b.x, b.y);
+    ctx.beginPath(); ctx.arc(2, 3, BR, 0, 7); ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, BR, 0, 7); ctx.fillStyle = b.n > 8 ? "#f8fafc" : col; ctx.fill();
+    if (b.n > 8) { ctx.save(); ctx.clip(); ctx.fillStyle = col; ctx.fillRect(-BR, -BR * .55, BR * 2, BR * 1.1); ctx.restore(); }
+    if (b.n) { ctx.beginPath(); ctx.arc(0, 0, BR * .5, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.fillStyle = "#111"; ctx.font = "bold 7px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(b.n, 0, .5); }
+    const g = ctx.createRadialGradient(-3, -3, 1, 0, 0, BR); g.addColorStop(0, "rgba(255,255,255,.65)"); g.addColorStop(.35, "rgba(255,255,255,0)"); g.addColorStop(1, "rgba(0,0,0,.3)");
+    ctx.beginPath(); ctx.arc(0, 0, BR, 0, 7); ctx.fillStyle = g; ctx.fill(); ctx.restore();
+  }
+  function drawTable() {
+    ctx.fillStyle = "#0b1f16"; ctx.fillRect(0, 0, W, H);
+    const wood = ctx.createLinearGradient(0, 64, 0, 486); wood.addColorStop(0, "#8b5a2b"); wood.addColorStop(.5, "#5c3a1a"); wood.addColorStop(1, "#7a4a22");
+    rr(14, 64, 772, 422, 22); ctx.fillStyle = wood; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#2f1b0a"; ctx.stroke();
+    ctx.fillStyle = "#e7d7a8";
+    for (let i = 1; i < 8; i++) { if (i === 4) continue; const x = L + i * (R - L) / 8; for (const y of [82, 468]) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); } }
+    for (let i = 1; i < 4; i++) { const y = T + i * (B - T) / 4; for (const x of [32, 768]) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); } }
+    const felt = ctx.createRadialGradient(400, 275, 40, 400, 275, 420); felt.addColorStop(0, "#1f9d5b"); felt.addColorStop(1, "#126b3d");
+    ctx.fillStyle = felt; ctx.fillRect(L, T, R - L, B - T);
+    ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(250, T); ctx.lineTo(250, B); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.arc(525, 275, 2.5, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#0a3d22"; ctx.lineWidth = 4; ctx.strokeRect(L, T, R - L, B - T);
+    for (const [px, py, pr] of POCKETS) { ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.fillStyle = "#050505"; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#c8a24a"; ctx.stroke(); }
+  }
+  function drawHUD() {
+    for (let i = 0; i < 2; i++) {
+      const p = players[i], x = i ? 790 : 10, active = i === cur && state !== "over";
+      ctx.textAlign = i ? "right" : "left"; ctx.textBaseline = "middle";
+      ctx.fillStyle = active ? "#fef08a" : "#94a3b8"; ctx.font = "bold 18px Arial";
+      ctx.fillText((active ? "▶ " : "") + p.name, x, 20);
+      ctx.font = "13px Arial"; ctx.fillStyle = "#bbf7d0"; ctx.fillText(p.group ? p.group + "s" + (groupLeft(p.group) === 0 ? " → 8-ball" : " (" + groupLeft(p.group) + " left)") : "open", x, 42);
+    }
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fef08a"; ctx.font = "bold 14px Arial";
+    if (state !== "over") ctx.fillText(state === "place" ? "BALL IN HAND" : msg, 400, 30);
+    ctx.fillStyle = "rgba(255,255,255,.07)"; rr(L, 500, 700, 30, 15); ctx.fill();
+    tray.forEach((n, i) => drawBall({ n, x: 70 + i * 24, y: 515 }));
+  }
+  function draw() {
+    drawTable();
+    for (const b of balls) if (!b.out && b.n) drawBall(b);
+    const c = balls[0]; if (!c.out) drawBall(c);
+    if (state === "aim" && human()) {
+      const a = aimInfo(), dx = Math.cos(a.angle), dy = Math.sin(a.angle), r = cast(c.x, c.y, dx, dy);
+      const ex = c.x + dx * r.t, ey = c.y + dy * r.t;
+      ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(ex, ey, BR, 0, 7); ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.stroke();
+      if (r.kind === "ball") {
+        const nx = r.ball.x - ex, ny = r.ball.y - ey, nl = Math.hypot(nx, ny) || 1;
+        ctx.strokeStyle = "#fef08a"; ctx.beginPath(); ctx.moveTo(r.ball.x, r.ball.y); ctx.lineTo(r.ball.x + nx / nl * 60, r.ball.y + ny / nl * 60); ctx.stroke();
+      }
+      const off = BR + 6 + a.pull;
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(a.angle + Math.PI);
+      const g = ctx.createLinearGradient(off, 0, off + 260, 0); g.addColorStop(0, "#f5deb3"); g.addColorStop(.7, "#b5793a"); g.addColorStop(1, "#3b2210");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(off, -2); ctx.lineTo(off + 260, -4.5); ctx.lineTo(off + 260, 4.5); ctx.lineTo(off, 2); ctx.fill(); ctx.restore();
+      if (pressed) { ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(22, 110, 10, 330); const h = 330 * a.power; ctx.fillStyle = a.power > .75 ? "#ef4444" : a.power > .4 ? "#facc15" : "#4ade80"; ctx.fillRect(22, 440 - h, 10, h); }
+    }
+    if (state === "place" && human()) { ctx.beginPath(); ctx.arc(c.x, c.y, BR + 5, 0, 7); ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 2; ctx.stroke(); }
+    drawHUD();
+  }
+
+  function update() {
+    if (state === "moving") { physicsFrame(); return; }
+    if (state === "over") return;
+    if (isBot(cur)) {
+      if (timer > 0) { timer--; return; }
+      if (state === "place") { botPlace(); state = "aim"; timer = 40; msg = ""; updateStatus(); }
+      else if (state === "aim") botShoot();
+    }
+  }
+  function loop() {
+    if (balls) { for (let i = 0; i < FAST; i++) update(); draw(); }
+    requestAnimationFrame(loop);
+  }
+
+  $("b2p").onclick = () => newGame("2p");
+  document.querySelectorAll("[data-cpu]").forEach(b => b.onclick = () => newGame("cpu", b.dataset.cpu));
+  $("menuBtn").onclick = () => { $("menuTitle").textContent = "🎱 8 Ball Pool"; $("menuMsg").textContent = "Pot your group, then the 8-ball. Drag back from the cue ball and release to shoot."; menu.classList.remove("hidden"); };
+  showWins();
+  newGame(botsParam ? "cpu" : "2p", botsParam || "normal");
+  if (!botsParam) { menu.classList.remove("hidden"); statusEl.textContent = "Pick a mode to start."; }
+  loop();
+})();
+</script><script src="../ads.js"></script></body></html>

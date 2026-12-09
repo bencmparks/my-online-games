@@ -165,6 +165,7 @@ Keep a list of my games here.
 - Worm Zone (`worm-zone/`, Slither-style worm battle in a big circular arena: eat glowing pellets, boost, and make 15 robot worms crash into your body. Unlock skins by best length.)
 - Ragdoll Archers (`ragdoll-archers/`, Duel a ragdoll stick archer from a hilltop. Drag back to aim into wind, land headshots and unlock fire, triple and poison arrows with coins. Play a robot on Easy, Normal or Hard or a friend on one screen, best of 3.)
 - Hop Road (`hop-road/`, Hop a blocky voxel animal across endless roads, rivers and train tracks while an eagle hunts anyone who dawdles. Collect coins to unlock 8 characters.)
+- Pool 8 (`pool-8/`, Top-down 8-ball pool on a felt table with 15 balls and full 8-ball rules. Play a friend on one device or take on a robot at Easy, Normal or Hard; drag back to aim and set power.)
 
 ## ads
 
