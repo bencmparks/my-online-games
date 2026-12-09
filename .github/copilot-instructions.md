@@ -170,6 +170,7 @@ Keep a list of my games here.
 - Plant Defense (`plant-defense/`, Plant sunflowers and shooters on a 5x9 lawn, collect falling sun, and stop waves of cone, bucket, runner and pole-vaulting zombies. Ten levels unlock new plants as you go, with lawn mowers as your last defence.)
 - Parking Jam (`parking-jam/`, Slide the cars out of the way and free the red car through the exit gap. 60 levels from easy to hard, with a minimum-move target, 3 stars, undo and a hint button.)
 - Neon Dash (`neon-dash/`, A Geometry Dash-style auto-runner: jump neon spikes, gaps and blocks, bounce off pads, and fly through gravity-flip and ship portals across 10 levels. Each level has a progress bar and a practice mode with checkpoints.)
+- Dino Run (`dino-run/`, run a pixel dino across a desert, jumping cacti and ducking pterodactyls as day turns to night and speed climbs. Unlock 5 skins and hats by hi-score.)
 
 ## ads
 

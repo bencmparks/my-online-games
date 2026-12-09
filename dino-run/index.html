@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dino Run | My Online Games</title><link rel="icon" type="image/svg+xml" href="../favicon.svg"><script src="../favicon.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Arial, sans-serif; background: #78350f; color: #fffbeb; } * { box-sizing: border-box; }
+    body { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 1rem; background: linear-gradient(145deg, #78350f, #b45309); }
+    main { width: min(100%, 44rem); padding: 1.5rem; border: .2rem solid #fcd34d; border-radius: 1.25rem; background: rgb(69 26 3 / 90%); text-align: center; } a { color: #fde68a; } h1 { margin: .6rem 0; color: #fde68a; }
+    canvas { display: block; width: 100%; height: auto; margin: 1rem auto; border: .2rem solid #fcd34d; border-radius: .6rem; background: #f7f3e8; image-rendering: pixelated; touch-action: none; }
+    button { padding: .55rem .9rem; border: 0; border-radius: .5rem; background: #fde68a; color: #451a03; cursor: pointer; font: inherit; font-weight: bold; margin: .15rem; }
+    button.sel { outline: .2rem solid #fff; background: #4ade80; } button:disabled { opacity: .45; cursor: not-allowed; } #status { min-height: 1.5rem; color: #fde68a; font-weight: bold; }
+  </style>
+</head>
+<body><main>
+  <a href="../">← All games</a><h1>🦖 Dino Run</h1><p>Jump cacti, duck pterodactyls and run as far as you can.</p>
+  <p>Score: <strong id="score">0</strong> · Best: <strong id="best">0</strong></p>
+  <canvas id="game" width="600" height="200" aria-label="Dino Run game"></canvas>
+  <div id="skins"></div>
+  <button id="jump" type="button">Jump</button> <button id="duck" type="button">Duck</button> <button id="sound" type="button">Sound: off</button>
+  <p id="status" aria-live="polite">Space / ↑ / tap to jump (hold for higher), ↓ to duck.</p>
+</main><script>
+(() => {
+  const cv = document.getElementById("game"), g = cv.getContext("2d"), W = 600, H = 200, GY = 170;
+  const scoreEl = document.getElementById("score"), bestEl = document.getElementById("best"), statusEl = document.getElementById("status"), skinsEl = document.getElementById("skins");
+  const KEY = "dinoRunHi", SKEY = "dinoRunSkin";
+  let hi = +localStorage.getItem(KEY) || 0, skin = +localStorage.getItem(SKEY) || 0;
+  const SKINS = [
+    { name: "Green", need: 0, body: "#3f8f4f", hat: null },
+    { name: "Cap", need: 200, body: "#d9822b", hat: "cap" },
+    { name: "Party", need: 500, body: "#3b82c4", hat: "party" },
+    { name: "Shades", need: 1000, body: "#d65a9a", hat: "shades" },
+    { name: "Crown", need: 1500, body: "#e0b422", hat: "crown" }
+  ];
+  if (skin >= SKINS.length || SKINS[skin].need > hi) skin = 0;
+  bestEl.textContent = hi;
+  let soundOn = false, ac = null;
+  function blip(f, d, type = "square", v = .05) {
+    if (!soundOn) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), gn = ac.createGain();
+      o.type = type; o.frequency.value = f; gn.gain.value = v; gn.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + d);
+      o.connect(gn); gn.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    } catch (e) {}
+  }
+
+  let state = "title", dino, obs, clouds, stars, speed, dist, score, t, nextSpawn, night, nightTarget, blink, held = { jump: false, duck: false }, groundOff;
+  stars = Array.from({ length: 30 }, (_, i) => ({ x: (i * 97) % W, y: 8 + (i * 53) % 90, s: i % 3 ? 1 : 2 }));
+  clouds = Array.from({ length: 4 }, (_, i) => ({ x: i * 170 + 40, y: 25 + (i * 37) % 50 }));
+  function reset() {
+    dino = { x: 40, y: GY, vy: 0, air: false, duck: false, w: 22, h: 24, step: 0 };
+    obs = []; speed = 260; dist = 0; score = 0; t = 0; nextSpawn = 500; night = 0; nightTarget = 0; blink = 0; groundOff = 0;
+    scoreEl.textContent = 0;
+  }
+  reset();
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  function spawn() {
+    const r = Math.random(), x = W + 20;
+    if (r < .28 && score > 120) {
+      const lvl = Math.floor(Math.random() * 3), y = [166, 143, 117][lvl];
+      obs.push({ type: "ptero", x, y: y - 14, w: 30, h: 14, lvl, f: 0 });
+    } else {
+      const kind = Math.floor(Math.random() * 4);
+      const defs = [[12, 24, 1], [16, 34, 1], [14, 28, 2], [14, 24, 3]];
+      const [cw, ch, n] = defs[kind];
+      obs.push({ type: "cactus", x, y: GY - ch, w: cw * n + (n - 1) * 3, h: ch, cw, n });
+    }
+    nextSpawn = dist + rnd(260, 480) + speed * .45;
+  }
+  function jumpDown() {
+    if (state === "title") { start(); }
+    else if (state === "over") { if (t > .4) start(); return; }
+    held.jump = true;
+    if (state === "play" && !dino.air) { dino.vy = -640; dino.air = true; blip(660, .09); }
+  }
+  function start() { reset(); state = "play"; statusEl.textContent = "Run!"; }
+  function die() {
+    state = "over"; t = 0; blip(120, .35, "sawtooth", .08);
+    if (score > hi) { hi = score; localStorage.setItem(KEY, hi); bestEl.textContent = hi; buildSkins(); }
+    statusEl.textContent = `Game over! Score ${score}. Press Space or tap to restart.`;
+  }
+  function hitbox(d) { return d.duck && !d.air ? { x: d.x + 2, y: GY - 14, w: 28, h: 14 } : { x: d.x + 3, y: d.y - d.h + 2, w: d.w - 4, h: d.h - 3 }; }
+  function step(dt) {
+    t += dt;
+    if (state !== "play") { if (state === "title") { dino.step += dt * 6; groundOff += 60 * dt; } return; }
+    const d = dino;
+    d.duck = held.duck;
+    const gravity = d.vy < 0 && held.jump ? 1500 : 2800 + (held.duck && d.air ? 2500 : 0);
+    if (d.air) {
+      d.vy += gravity * dt; d.y += d.vy * dt;
+      if (d.y >= GY) { d.y = GY; d.vy = 0; d.air = false; }
+    }
+    d.step += dt * (6 + speed / 60);
+    speed = Math.min(640, speed + 4.5 * dt);
+    const mv = speed * dt;
+    dist += mv; groundOff += mv;
+    const ns = Math.floor(dist / 40);
+    if (ns > score) {
+      const old = score; score = ns; scoreEl.textContent = score;
+      if (Math.floor(score / 100) > Math.floor(old / 100)) { blink = .9; blip(880, .12); setTimeout(() => blip(1100, .12), 110); }
+    }
+    nightTarget = Math.floor(score / 400) % 2 === 1 && score >= 400 ? 1 : 0;
+    night += Math.sign(nightTarget - night) * Math.min(Math.abs(nightTarget - night), dt * .5);
+    if (blink > 0) blink -= dt;
+    if (dist >= nextSpawn) spawn();
+    obs.forEach(o => { o.x -= mv * (o.type === "ptero" ? 1.15 : 1); o.f += dt * 8; });
+    obs = obs.filter(o => o.x + o.w > -10);
+    clouds.forEach(c => { c.x -= 15 * dt; if (c.x < -40) { c.x = W + 20; c.y = rnd(15, 80); } });
+    const hb = hitbox(d);
+    for (const o of obs) {
+      if (hb.x < o.x + o.w - 2 && hb.x + hb.w > o.x + 2 && hb.y < o.y + o.h - 2 && hb.y + hb.h > o.y + 2) { die(); break; }
+    }
+  }
+  const mix = (a, b, k) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const A = p(a), B = p(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(",")})`; };
+  function px(x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); }
+  function drawDino(d, sk, dead) {
+    const fg = night > .5 ? "#e8e8e8" : "#535353", body = sk.body, x = Math.round(d.x), top = Math.round(d.y);
+    const ducking = d.duck && !d.air;
+    const leg = Math.floor(d.step) % 2;
+    if (!ducking) {
+      const y = top - 24;
+      px(x + 2, y + 10, 4, 6, body); px(x, y + 12, 4, 4, body);
+      px(x + 4, y + 8, 12, 10, body);
+      px(x + 10, y, 12, 10, body);
+      px(x + 18, y + 8, 4, 2, body); px(x + 13, y + 10, 2, 2, body);
+      px(x + 15, y + 2, 3, 3, "#fff"); px(x + (dead ? 16 : 17), y + 3, 2, 2, dead ? "#c00" : "#111");
+      px(x + 14, y + 12, 5, 2, body); px(x + 15, y + 14, 2, 2, body);
+      const l = d.air ? 0 : leg;
+      px(x + 6, y + 18, 4, 5 + (l ? 0 : 1), body); px(x + 12, y + 18, 4, 5 + (l ? 1 : 0), body);
+      px(x + 6, y + 23, 5, 1, fg); px(x + 12, y + 23, 5, 1, fg);
+      hat(sk.hat, x, y);
+    } else {
+      const y = top - 14;
+      px(x, y + 4, 4, 4, body); px(x + 2, y + 4, 18, 7, body);
+      px(x + 18, y, 14, 9, body); px(x + 28, y + 6, 4, 2, body);
+      px(x + 24, y + 1, 3, 3, "#fff"); px(x + 25, y + 2, 2, 2, "#111");
+      px(x + 6, y + 10, 4, 4, body); px(x + 14, y + 10, 4, 4, body);
+      if (leg) px(x + 6, y + 10, 4, 3, body);
+      hat(sk.hat, x + 12, y + 4);
+    }
+  }
+  function hat(h, x, y) {
+    if (h === "cap") { px(x + 10, y - 2, 12, 4, "#c0392b"); px(x + 20, y, 6, 2, "#c0392b"); }
+    else if (h === "party") { px(x + 14, y - 8, 4, 8, "#a855f7"); px(x + 12, y - 2, 8, 2, "#facc15"); px(x + 15, y - 10, 2, 2, "#f43f5e"); }
+    else if (h === "shades") { px(x + 14, y + 2, 9, 4, "#111"); px(x + 12, y + 3, 3, 1, "#111"); }
+    else if (h === "crown") { px(x + 11, y - 4, 10, 4, "#facc15"); px(x + 11, y - 7, 2, 3, "#facc15"); px(x + 15, y - 7, 2, 3, "#facc15"); px(x + 19, y - 7, 2, 3, "#facc15"); px(x + 15, y - 3, 2, 2, "#ef4444"); }
+  }
+  function drawObs(o) {
+    const fg = night > .5 ? "#e8e8e8" : "#535353", ca = night > .5 ? "#9bd49b" : "#4d7c3a", x = Math.round(o.x), y = Math.round(o.y);
+    if (o.type === "cactus") {
+      for (let i = 0; i < o.n; i++) {
+        const cx = x + i * (o.cw + 3), c = o.cw, hh = o.h - (i === 1 ? 4 : 0), cy = GY - hh;
+        px(cx + c / 2 - 3, cy, 6, hh, ca);
+        if (hh > 26) { px(cx, cy + 8, 3, 8, ca); px(cx, cy + 14, c / 2 - 2, 3, ca); px(cx + c - 3, cy + 5, 3, 8, ca); px(cx + c / 2 + 2, cy + 11, c / 2 - 2, 3, ca); }
+        else { px(cx, cy + 6, 3, 6, ca); px(cx + c - 3, cy + 8, 3, 6, ca); px(cx, cy + 10, c, 3, ca); }
+      }
+    } else {
+      const up = Math.floor(o.f) % 2;
+      px(x + 8, y + 5, 16, 6, fg); px(x, y + 7, 10, 3, fg); px(x + 22, y + 4, 8, 4, fg); px(x + 28, y + 6, 4, 2, fg);
+      px(x + 24, y + 5, 2, 2, night > .5 ? "#111" : "#fff");
+      if (up) { px(x + 10, y - 2, 10, 4, fg); px(x + 12, y - 5, 5, 3, fg); } else { px(x + 10, y + 10, 10, 4, fg); px(x + 12, y + 13, 5, 2, fg); }
+    }
+  }
+  function draw() {
+    const sky = mix("#f7f3e8", "#12172e", night), fg = night > .5 ? "#e8e8e8" : "#535353";
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    if (night > 0) {
+      g.globalAlpha = night; stars.forEach(s => px(s.x, s.y, s.s, s.s, "#fff"));
+      px(500, 28, 14, 14, "#f5f0c8"); px(505, 26, 10, 18, sky); g.globalAlpha = 1;
+    }
+    clouds.forEach(c => { g.globalAlpha = .7; px(c.x, c.y, 34, 8, mix("#dcd6c6", "#3a4166", night)); px(c.x + 8, c.y - 5, 18, 6, mix("#dcd6c6", "#3a4166", night)); g.globalAlpha = 1; });
+    px(0, GY, W, 1, fg);
+    for (let i = 0; i < 24; i++) { const gx = ((i * 83 - groundOff) % 640 + 640) % 640 - 20; px(gx, GY + 5 + (i * 7) % 18, 2 + i % 3 * 2, 1, fg); }
+    obs.forEach(drawObs);
+    drawDino(dino, SKINS[skin], state === "over");
+    const show = !(blink > 0 && Math.floor(blink * 8) % 2 === 0);
+    g.fillStyle = fg; g.font = "bold 16px monospace"; g.textAlign = "right";
+    if (show) g.fillText(String(score).padStart(5, "0"), W - 10, 20);
+    g.globalAlpha = .6; g.fillText("HI " + String(hi).padStart(5, "0"), W - 80, 20); g.globalAlpha = 1;
+    g.textAlign = "center";
+    if (state === "title") {
+      g.font = "bold 28px monospace"; g.fillText("DINO RUN", W / 2, 70);
+      g.font = "14px monospace"; g.fillText("Press Space / tap to start", W / 2, 95);
+      g.fillText("Hold jump for higher · Down to duck", W / 2, 115);
+    } else if (state === "over") {
+      g.font = "bold 28px monospace"; g.fillText("GAME OVER", W / 2, 75);
+      g.font = "14px monospace"; g.fillText("Press Space / tap to restart", W / 2, 100);
+    }
+  }
+  function buildSkins() {
+    skinsEl.innerHTML = "";
+    SKINS.forEach((s, i) => {
+      const b = document.createElement("button"); b.type = "button";
+      const ok = hi >= s.need; b.disabled = !ok; b.className = i === skin ? "sel" : "";
+      b.textContent = ok ? s.name : `🔒 ${s.need}`; b.title = ok ? s.name : `Reach a hi-score of ${s.need}`;
+      b.onclick = () => { skin = i; localStorage.setItem(SKEY, i); buildSkins(); };
+      skinsEl.appendChild(b);
+    });
+  }
+  buildSkins();
+
+  addEventListener("keydown", e => {
+    if (e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); if (!e.repeat) jumpDown(); }
+    else if (e.code === "ArrowDown") { e.preventDefault(); held.duck = true; }
+  });
+  addEventListener("keyup", e => {
+    if (e.code === "Space" || e.code === "ArrowUp") held.jump = false;
+    else if (e.code === "ArrowDown") held.duck = false;
+  });
+  cv.addEventListener("pointerdown", e => { e.preventDefault(); jumpDown(); });
+  addEventListener("pointerup", () => { held.jump = false; held.duck = false; });
+  const jb = document.getElementById("jump"), db = document.getElementById("duck");
+  jb.addEventListener("pointerdown", e => { e.preventDefault(); jumpDown(); }); db.addEventListener("pointerdown", e => { e.preventDefault(); held.duck = true; });
+  document.getElementById("sound").onclick = e => { soundOn = !soundOn; e.target.textContent = "Sound: " + (soundOn ? "on" : "off"); blip(600, .1); };
+
+  let last = 0;
+  function frame(ts) {
+    const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
+    step(dt); draw(); requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.dinoHook = { step, draw, press: jumpDown, hold: v => { held.jump = v; }, duck: v => { held.duck = v; }, get s() { return { state, score, speed, dino, obs, hi, night }; } };
+})();
+</script><script src="../ads.js"></script></body></html>
