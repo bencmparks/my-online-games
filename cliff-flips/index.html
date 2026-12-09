@@ -136,7 +136,9 @@ function fig(o){
   thA+=wob(0);thB+=wob(1);shA+=wob(2);shB+=wob(3);arA+=wob(4);arB+=wob(5);
   const hip=[0,0],V=(p,l,a)=>[p[0]+Math.sin(a)*l,p[1]+Math.cos(a)*l];
   const neckA=Math.PI-tors,sho=[Math.sin(tors)*17,-Math.cos(tors)*17];
-  const seg=(p,q,col,w)=>{x.strokeStyle=ou;x.lineWidth=w+2.5;x.beginPath();x.moveTo(p[0],p[1]);x.lineTo(q[0],q[1]);x.stroke();x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(p[0],p[1]);x.lineTo(q[0],q[1]);x.stroke()};
+  const seg=(p,q,col,w)=>{x.strokeStyle=ou;x.lineWidth=w+2.5;x.beginPath();x.moveTo(p[0],p[1]);x.lineTo(q[0],q[1]);x.stroke();x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(p[0],p[1]);x.lineTo(q[0],q[1]);x.stroke();
+    x.strokeStyle="rgba(0,0,0,.22)";x.lineWidth=w*.45;x.beginPath();x.moveTo(p[0]+w*.22,p[1]+w*.22);x.lineTo(q[0]+w*.22,q[1]+w*.22);x.stroke();
+    x.strokeStyle="rgba(255,255,255,.35)";x.lineWidth=w*.3;x.beginPath();x.moveTo(p[0]-w*.2,p[1]-w*.22);x.lineTo(q[0]-w*.2,q[1]-w*.22);x.stroke()};
   x.save();x.scale(k,k);x.lineCap="round";x.lineJoin="round";
   // far arm and leg first
   const kB=V(hip,11,thB),fB=V(kB,11,thB+shB),eB=V(sho,9,arB),hB=V(eB,9,arB+fa);
@@ -149,7 +151,7 @@ function fig(o){
   x.fillStyle="#222";x.beginPath();x.arc(fA[0]+1.5,fA[1]+1,3.2,0,7);x.fill();x.beginPath();x.arc(fB[0]+1.5,fB[1]+1,3,0,7);x.fill();
   const hd=[sho[0]+Math.sin(tors+(o.tk?.35:0))*8,sho[1]-Math.cos(tors+(o.tk?.35:0))*8];
   x.fillStyle=ou;x.beginPath();x.arc(hd[0],hd[1],8,0,7);x.fill();
-  x.fillStyle=sk;x.beginPath();x.arc(hd[0],hd[1],6.5,0,7);x.fill();
+  const hg=x.createRadialGradient(hd[0]-2,hd[1]-2,1,hd[0],hd[1],7);hg.addColorStop(0,"#ffe0b2");hg.addColorStop(1,"#d9a066");x.fillStyle=hg;x.beginPath();x.arc(hd[0],hd[1],6.5,0,7);x.fill();
   x.fillStyle="#3b2210";x.beginPath();x.arc(hd[0]-1,hd[1]-1.6,6.6,Math.PI*.95,Math.PI*2.1);x.fill();
   x.fillStyle="#111";x.beginPath();x.arc(hd[0]+3,hd[1]-.5,1,0,7);x.fill();
   x.restore();
@@ -199,20 +201,31 @@ function draw(){
   // pool with point squares drawn in perspective (back edge narrower than the front edge)
   const zl=L.base-L.zw/2,bk=hy-4,fr=hy+14,inset=.1*L.sw*s;
   x.fillStyle="#bae6fd";x.beginPath();x.moveTo(X(zl)+inset-6,bk-3);x.lineTo(X(zl+L.zw)-inset+6,bk-3);x.lineTo(X(zl+L.zw)+6,fr+3);x.lineTo(X(zl)-6,fr+3);x.fill();
-  const cols=["#fca5a5","#fdba74","#fde047","#fdba74","#fca5a5"];
+  // pool rim: front wall and back wall give it thickness
+  x.fillStyle="#0369a1";x.beginPath();x.moveTo(X(zl)-6,fr+3);x.lineTo(X(zl+L.zw)+6,fr+3);x.lineTo(X(zl+L.zw)+6,fr+14);x.lineTo(X(zl)-6,fr+14);x.fill();
+  x.fillStyle="#075985";x.fillRect(X(zl)-6,fr+11,X(zl+L.zw)-X(zl)+12,3);
+  x.fillStyle="#0002";x.beginPath();x.ellipse((X(zl)+X(zl+L.zw))/2,fr+17,(X(zl+L.zw)-X(zl))/2+14,5,0,0,7);x.fill();
+  const cols=["#fca5a5","#fdba74","#fde047","#fdba74","#fca5a5"],dk=["#dc2626","#ea580c","#ca8a04","#ea580c","#dc2626"];
   for(let i=0;i<5;i++){
-    const a=X(zl+i*L.sw),b=X(zl+(i+1)*L.sw);
-    x.fillStyle=cols[i];if(hit===i&&st==="result")x.fillStyle="#fff";
+    const a=X(zl+i*L.sw),b=X(zl+(i+1)*L.sw),lit=hit===i&&st==="result";
+    x.fillStyle=lit?"#94a3b8":dk[i];x.beginPath();x.moveTo(a,fr);x.lineTo(b,fr);x.lineTo(b,fr+5);x.lineTo(a,fr+5);x.fill();
+    x.fillStyle=cols[i];if(lit)x.fillStyle="#fff";
     x.beginPath();x.moveTo(a+inset,bk);x.lineTo(b-inset,bk);x.lineTo(b,fr);x.lineTo(a,fr);x.fill();
+    const tg=x.createLinearGradient(0,bk,0,fr);tg.addColorStop(0,"rgba(255,255,255,.45)");tg.addColorStop(1,"rgba(0,0,0,.12)");x.fillStyle=tg;x.fill();
     x.strokeStyle="#0369a1";x.lineWidth=1.5;x.stroke();
     x.fillStyle="#0c4a6e";x.font="bold "+Math.max(11,Math.round(14*s*1.3))+"px Arial";x.textAlign="center";x.fillText(SQ[i],(a+b)/2,fr-2);
   }
   const cx0=X(0),cy0=Y(0),by=Math.max(H5+10,hy+120);
   structure(X,Y,s,cy0,cx0,by);
+  // depth: lit top face and shaded side face on the take-off structure
+  x.fillStyle="rgba(0,0,0,.32)";x.beginPath();x.moveTo(cx0,cy0);x.lineTo(cx0+18*s,cy0-11*s);x.lineTo(cx0+18*s,by);x.lineTo(cx0,by);x.fill();
+  x.fillStyle="rgba(255,255,255,.3)";x.beginPath();x.moveTo(0,cy0-11*s);x.lineTo(cx0+18*s,cy0-11*s);x.lineTo(cx0,cy0);x.lineTo(0,cy0);x.fill();
+  x.strokeStyle="rgba(255,255,255,.5)";x.lineWidth=1.5;x.beginPath();x.moveTo(0,cy0);x.lineTo(cx0,cy0);x.lineTo(cx0+18*s,cy0-11*s);x.stroke();
   g=x.createLinearGradient(cx0-80*s,0,cx0,0);g.addColorStop(0,"#00000000");g.addColorStop(1,"#00000055");x.fillStyle=g;x.fillRect(cx0-80*s,cy0,80*s,by-cy0);
   const sh=shake>0?Math.sin(T*70)*shake*10:0;
   // shadow on the platform while running
   if(st==="ready"||st==="run"||st==="crouch"){x.fillStyle="#0003";x.beginPath();x.ellipse(X(P.x),Y(0)+2,16*s,3.5*s,0,0,7);x.fill()}
+  if(st==="air"){const hgt=Math.max(0,L.h-CONTACT-P.y),k=Math.max(.35,1-hgt/420);x.fillStyle="rgba(0,40,80,"+.3*k+")";x.beginPath();x.ellipse(X(P.x+hgt*.12),hy+6,22*s*k,5*s*k,0,0,7);x.fill()}
   for(let i=0;i<hist.length;i++){const h=hist[i];x.save();x.globalAlpha=.08+i*.05;x.translate(X(h.x)+sh,Y(h.y));x.scale(s*1.7,s*1.7);x.rotate(h.a);fig({k:1,tk:h.tk,flail:0});x.restore()}
   x.save();x.translate(X(P.x)+sh,Y(st==="crouch"?P.y+ct/.14*5:P.y));x.scale(s*1.7,s*1.7);x.rotate(P.a);
   const idle=st==="ready";
@@ -223,6 +236,7 @@ function draw(){
   for(const r of rings){if(r.t<0)continue;x.strokeStyle="rgba(255,255,255,"+Math.max(0,.8-r.t*.65)+")";x.lineWidth=2;x.beginPath();x.ellipse(X(r.x),hy+4,(10+r.t*90)*s,(3+r.t*14)*s,0,0,7);x.stroke()}
   for(const b of bub){x.strokeStyle="rgba(255,255,255,"+b.l*.7+")";x.lineWidth=1.2;x.beginPath();x.arc(X(b.x),Y(b.y),2.5,0,7);x.stroke()}
   for(const q of part){x.fillStyle="rgba(255,255,255,"+Math.max(0,q.l)+")";x.beginPath();x.arc(X(q.x),Y(q.y),3,0,7);x.fill()}
+  const vg=x.createRadialGradient(W/2,H5/2,H5*.45,W/2,H5/2,W*.65);vg.addColorStop(0,"rgba(0,0,0,0)");vg.addColorStop(1,"rgba(0,20,40,.35)");x.fillStyle=vg;x.fillRect(0,0,W,H5);
   x.textAlign="center";x.strokeStyle="#0008";x.lineWidth=4;
   if(st==="air"){
     const m="Flips: "+flipsNow+"  (+"+flipsNow*100+")";
