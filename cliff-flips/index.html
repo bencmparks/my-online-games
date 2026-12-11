@@ -22,6 +22,15 @@ canvas{display:block;width:100%;height:auto;border-radius:.75rem;background:#7dd
 #banner{top:46px;font-size:2rem}
 button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-radius:.5rem;background:#fde047;color:#241a06;font:inherit;font-weight:bold;cursor:pointer}
 #msg{min-height:1.5rem;font-weight:bold;color:#fff;margin:.4rem 0}
+#levels{position:absolute;inset:0;border-radius:.75rem;background:linear-gradient(#0b3b5aee,#0b2a3fee);padding:.8rem;overflow:auto;display:none}
+#levels h2{margin:.2rem 0 .6rem;color:#fde047}
+#grid{display:grid;grid-template-columns:repeat(6,1fr);gap:.5rem}
+#grid button{margin:0;padding:.4rem .2rem;display:flex;flex-direction:column;align-items:center;gap:.1rem;background:#e0f2fe;border-color:#0369a1;color:#0c4a6e}
+#grid button b{font-size:1.2rem}
+#grid button small{font-size:.65rem;font-weight:normal}
+#grid button .st{color:#f59e0b;letter-spacing:1px;font-size:.85rem}
+#grid button:disabled{background:#475569;border-color:#334155;color:#94a3b8;cursor:not-allowed}
+#grid button.next{background:#fde047;border-color:#a16207}
 </style>
 </head>
 <body>
@@ -30,9 +39,9 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 <h1>Cliff Flips</h1>
 <p>Click to run and jump, hold to tuck and spin, let go to stretch out and slow down. Switch between back flips, front flips and gainers (B). Trampoline stages bounce you very high, and every third stage has bonus hoops (+50). Land on your feet on the point squares of the landing mat. Each flip is worth 100!</p>
 <div class="bar"><div>Stage<b id="lv">1</b></div><div>Points needed<b id="goal">100</b></div><div>This jump<b id="cur">0</b></div><div>Total<b id="sc">0</b></div><div>Best<b id="best">0</b></div></div>
-<div class="wrap"><canvas id="c" width="800" height="500"></canvas><div class="hud" id="flips"></div><div class="hud" id="banner"></div></div>
+<div class="wrap"><canvas id="c" width="800" height="500"></canvas><div class="hud" id="flips"></div><div class="hud" id="banner"></div><div id="levels"><h2>Choose a level</h2><div id="grid"></div></div></div>
 <div id="msg">Click to jump!</div>
-<button id="dir">Back flips</button><button id="snd">Sound: on</button><button id="skin">Skin: Classic</button><button id="reset">Restart from stage 1</button>
+<button id="lvbtn">Levels</button><button id="dir">Back flips</button><button id="snd">Sound: on</button><button id="skin">Skin: Classic</button><button id="reset">Restart from stage 1</button>
 </main>
 <script src="three.min.js"></script>
 <script>
@@ -40,7 +49,11 @@ const $=i=>document.getElementById(i),c=$("c"),W=800,H5=500;
 const LK="cliffFlipsStage",BK="cliffFlipsBest2",G=900,TAU=Math.PI*2,HIP=37,CONTACT=37;
 const THEMES=["Cliff","House","Island","Tower","Bridge","Trampoline"],SQ=[10,25,50,25,10];
 const PAL={Cliff:{sky:["#5bb8f0","#bae6fd","#fde68a"],sea:0x1fb6d8,fog:0xd6f0fb,rock:0x8b6a43,top:0x4ade80},House:{sky:["#60a5fa","#dbeafe","#fef3c7"],sea:0x2aa6dd,fog:0xe0eefc,rock:0xb45309,top:0x991b1b},Island:{sky:["#0ea5e9","#a5f3fc","#fde68a"],sea:0x22c7c0,fog:0xdaf6f3,rock:0xd9b779,top:0x86efac},Tower:{sky:["#fb923c","#fde68a","#fef3c7"],sea:0x2f7fd0,fog:0xfde7c0,rock:0x94a3b8,top:0xcbd5e1},Bridge:{sky:["#a78bfa","#fbcfe8","#fde68a"],sea:0x4a86e0,fog:0xf4d9ec,rock:0x78716c,top:0xa8a29e},Trampoline:{sky:["#38bdf8","#bae6fd","#fef9c3"],sea:0,fog:0xdff3fb,rock:0xb91c1c,top:0xfacc15}};
-let stage=Math.max(1,parseInt(localStorage.getItem(LK))||1),best=parseInt(localStorage.getItem(BK))||0,total=0;
+const LEVELS=30,STK="cliffFlipsStars";
+let stars=[];try{stars=JSON.parse(localStorage.getItem(STK))||[]}catch(e){}
+if(!stars.length){const m=parseInt(localStorage.getItem("cliffFlipsMax"))||1;for(let i=1;i<m&&i<=LEVELS;i++)stars[i-1]=1}
+const unlockedTo=()=>{let n=1;while(n<LEVELS&&stars[n-1]>0)n++;return n};
+let stage=Math.min(LEVELS,Math.max(1,parseInt(localStorage.getItem(LK))||1),unlockedTo()),best=parseInt(localStorage.getItem(BK))||0,total=0;
 let dirn=-1,mode=0,bonusHit=0,tramp=null,held=false,st="ready",T=0,P,L,part=[],resT=0,ok=false,got=0,hit=-1,slow=1,flipsNow=0;
 let rag=0,tk=0,runPh=0,ct=0,flail=0,crashed=false,shake=0,rings=[],bub=[],bannerT=0;
 // sound effects (WebAudio)
@@ -202,12 +215,12 @@ function press(){
   try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(e){}
   if(st==="ready"){tone(300,.15,"triangle",.1,600);st="run";$("msg").textContent="Hold to tuck and spin, release to stretch and slow down!"}
   else if(st==="air"||st==="run"||st==="crouch")held=true;
-  else if(st==="result"&&resT>.5){if(ok){stage++;localStorage.setItem(LK,stage);if(stage>maxStage){maxStage=stage;localStorage.setItem("cliffFlipsMax",stage);const u=SKINS.find(k=>k[4]===stage);if(u)setTimeout(()=>{$("msg").textContent="New skin unlocked: "+u[0]+"! (press Skin to wear it)"},50)}}setup()}
+  else if(st==="result"&&resT>.5){if(ok){if(stage<LEVELS){stage++;localStorage.setItem(LK,stage);if(stage>maxStage){maxStage=stage;localStorage.setItem("cliffFlipsMax",stage);const u=SKINS.find(k=>k[4]===stage);if(u)setTimeout(()=>{$("msg").textContent="New skin unlocked: "+u[0]+"! (press Skin to wear it)"},50)}}else{openMenu();return}}setup()}
 }
 const release=()=>{held=false};
 c.addEventListener("pointerdown",e=>{e.preventDefault();press()});
 addEventListener("pointerup",release);addEventListener("pointercancel",release);
-addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();if(!e.repeat)press()}if(e.code==="KeyB")toggle()});
+addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();if(!e.repeat&&!menuOpen)press()}if(e.code==="KeyB")toggle();if(e.code==="Escape"&&menuOpen)closeMenu()});
 addEventListener("keyup",e=>{if(e.code==="Space")release()});
 function toggle(){mode=(mode+1)%3;dirn=mode===1?1:-1;$("dir").textContent=["Back flips","Front flips","Gainer (high)"][mode]}
 // skins unlock as you reach higher stages
@@ -220,6 +233,22 @@ $("dir").onclick=toggle;
 $("snd").textContent=mute?"Sound: off":"Sound: on";
 $("snd").onclick=()=>{mute=!mute;localStorage.setItem("cliffFlipsMute",mute?"1":"0");$("snd").textContent=mute?"Sound: off":"Sound: on"};
 $("reset").onclick=()=>{stage=1;total=0;localStorage.setItem(LK,1);setup()};
+let menuOpen=false,starsNow=0;
+const ICON={Cliff:"⛰️",House:"🏠",Island:"🏝️",Tower:"🗼",Bridge:"🌉",Trampoline:"🤸"};
+function openMenu(){
+  menuOpen=true;held=false;const g=$("grid"),un=unlockedTo();g.innerHTML="";
+  for(let n=1;n<=LEVELS;n++){
+    const b=document.createElement("button"),s=stars[n-1]||0,th=THEMES[(n-1)%THEMES.length];
+    b.disabled=n>un;if(n===un&&!s)b.className="next";
+    b.innerHTML=n>un?"<b>🔒</b><small>Level "+n+"</small>":"<b>"+n+"</b><small>"+ICON[th]+" "+th+(n%3===0?" + hoops":"")+"</small><span class='st'>"+"★".repeat(s)+"☆".repeat(3-s)+"</span>";
+    b.onclick=()=>{stage=n;localStorage.setItem(LK,n);closeMenu();setup()};
+    g.appendChild(b);
+  }
+  $("levels").style.display="block";
+}
+function closeMenu(){menuOpen=false;$("levels").style.display="none"}
+$("lvbtn").onclick=()=>{menuOpen?closeMenu():openMenu()};
+$("levels").addEventListener("pointerdown",e=>e.stopPropagation());
 function splash(px,py,n,big){for(let i=0;i<n;i++){const a=-Math.PI/2+(Math.random()-.5)*1.6;part.push({x:px,y:py,z:(Math.random()-.5)*30,vx:Math.cos(a)*(60+Math.random()*big),vy:Math.sin(a)*(120+Math.random()*big*2),vz:(Math.random()-.5)*70,l:1})}}
 function land(){
   st="result";resT=0;P.y=L.h-CONTACT;
@@ -238,13 +267,16 @@ function land(){
       ok=true;total+=got;[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.3,"triangle",.14),i*110));
       for(let i=0;i<60;i++){const a=Math.random()*TAU,r=40+Math.random()*130;part.push({x:P.x,y:L.h-60,z:(Math.random()-.5)*40,vx:Math.cos(a)*r,vy:-120-Math.random()*260,vz:(Math.random()-.5)*80,l:1.6,c:[0xef4444,0xfde047,0x22c55e,0x3b82f6,0xf472b6,0xffffff][i%6]})}
       if(total>best){best=total;localStorage.setItem(BK,best)}
+      const sc=1+(upright&&SQ[idx]>=25?1:0)+(perfect&&SQ[idx]===50&&(!L.hoops.length||bonusHit===L.hoops.length)?1:0);
+      if(sc>(stars[stage-1]||0)){stars[stage-1]=sc;localStorage.setItem(STK,JSON.stringify(stars))}
+      starsNow=sc;
       m=(perfect?"PERFECT! ":dive?"Head first! ":"Nice! ")+flips+" flip"+(flips==1?"":"s")+" + square "+SQ[idx]+(bonusHit?" + "+bonusHit+" hoop"+(bonusHit==1?"":"s"):"")+" = "+got+" points!";
     }else m=got+" points, you need "+L.goal+". Try more flips or a better square!";
     $("cur").textContent=got;$("sc").textContent=total;$("best").textContent=best;
   }
   if(hit>=0)tiles[hit].material=new THREE.MeshLambertMaterial({color:0xffffff});
-  $("banner").textContent=ok?"STAGE CLEAR! +"+got:"TRY AGAIN";$("banner").style.color=ok?"#bbf7d0":"#fecaca";$("flips").textContent="";
-  $("msg").textContent=m+" (click to "+(ok?"go to stage "+(stage+1):"retry")+")";
+  $("banner").textContent=ok?"STAGE CLEAR! "+"★".repeat(starsNow)+"☆".repeat(3-starsNow):"TRY AGAIN";$("banner").style.color=ok?"#bbf7d0":"#fecaca";$("flips").textContent="";
+  $("msg").textContent=m+" (click to "+(ok?(stage<LEVELS?"go to level "+(stage+1):"open the level map"):"retry")+")";
 }
 function step(rt){
   const near=st==="air"&&P.vy>0&&L.h-CONTACT-P.y<110;slow+=((near?.45:1)-slow)*Math.min(1,rt*10);
@@ -316,7 +348,7 @@ function render(dt){
 let last=0;
 const SPEED=.6;
 function loop(ts){const dt=Math.min(.033,(ts-last)/1000||0)*SPEED;last=ts;step(dt);render(dt);requestAnimationFrame(loop)}
-setup();requestAnimationFrame(loop);
+setup();openMenu();requestAnimationFrame(loop);
 </script>
 <script src="../ads.js"></script>
 </body>
