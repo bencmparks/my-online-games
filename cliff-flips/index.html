@@ -37,11 +37,11 @@ button{margin:.4rem .2rem 0;padding:.5rem .9rem;border:1px solid #a16207;border-
 <main>
 <a href="../">&larr; All games</a>
 <h1>Cliff Flips</h1>
-<p>Click to run and jump, hold to tuck and spin, let go to stretch out and slow down. Switch between back flips, front flips and gainers (B). Trampoline stages bounce you very high, and every third stage has bonus hoops (+50). Land on your feet on the point squares of the landing mat. Each flip is worth 100!</p>
+<p>One button: click (or hold the mouse) to run and jump, hold to tuck and spin, let go to stretch out and slow down. Every level sets the trick, a back flip, a front flip or a high gainer, from a different spot. Trampoline levels bounce you very high, and every third level has bonus hoops (+50). Land on your feet on the point squares of the mat for up to 3 stars. Each flip is worth 100!</p>
 <div class="bar"><div>Stage<b id="lv">1</b></div><div>Points needed<b id="goal">100</b></div><div>This jump<b id="cur">0</b></div><div>Total<b id="sc">0</b></div><div>Best<b id="best">0</b></div></div>
 <div class="wrap"><canvas id="c" width="800" height="500"></canvas><div class="hud" id="flips"></div><div class="hud" id="banner"></div><div id="levels"><h2>Choose a level</h2><div id="grid"></div></div></div>
 <div id="msg">Click to jump!</div>
-<button id="lvbtn">Levels</button><button id="dir">Back flips</button><button id="snd">Sound: on</button><button id="skin">Skin: Classic</button><button id="reset">Restart from stage 1</button>
+<button id="lvbtn">Levels</button><button id="dir" disabled>Trick</button><button id="snd">Sound: on</button><button id="skin">Skin: Classic</button><button id="reset">Restart from stage 1</button>
 </main>
 <script src="three.min.js"></script>
 <script>
@@ -204,11 +204,11 @@ function setup(){
   // dropping out of the tuck brakes you a little, so the nominal landing assumes holding all the way
   L={h,vy,hoops:[],theme:th,goal:100+25*Math.min(6,Math.floor(s/2)),sw,zw:sw*5,base:210*ft-28+(Math.random()*24-12)};
   if(stage%3===0)for(const f of [.3,.5,.7]){const t=ft*f;L.hoops.push({x:-30+210*t,y:-HIP-vy*t+G*t*t/2,r:46,done:0})}
-  bonusHit=0;
+  bonusHit=0;setTrick();
   P={x:-125,y:-HIP,vx:0,vy:0,a:0,w:0};tk=0;runPh=0;ct=0;flail=0;crashed=false;shake=0;rings=[];bub=[];
   part=[];st="ready";T=0;held=false;got=0;hit=-1;slow=1;bannerT=0;
   $("lv").textContent=stage+" ("+L.theme+(L.hoops.length?", Hoops":"")+")";$("goal").textContent=L.goal;$("cur").textContent=0;$("sc").textContent=total;$("best").textContent=best;
-  $("msg").textContent="Click to jump!";$("flips").textContent="";$("banner").textContent="";
+  $("msg").textContent="Click to jump! Trick: "+TRICKS[mode];$("flips").textContent="";$("banner").textContent="";
   buildScene();initCam();
 }
 function press(){
@@ -222,7 +222,9 @@ c.addEventListener("pointerdown",e=>{e.preventDefault();press()});
 addEventListener("pointerup",release);addEventListener("pointercancel",release);
 addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();if(!e.repeat&&!menuOpen)press()}if(e.code==="KeyB")toggle();if(e.code==="Escape"&&menuOpen)closeMenu()});
 addEventListener("keyup",e=>{if(e.code==="Space")release()});
-function toggle(){mode=(mode+1)%3;dirn=mode===1?1:-1;$("dir").textContent=["Back flips","Front flips","Gainer (high)"][mode]}
+function toggle(){}
+const TRICKS=["Back flips","Front flips","Gainer (high)"];
+function setTrick(){mode=((stage-1)*5+Math.floor((stage-1)/6))%3;dirn=mode===1?1:-1;$("dir").textContent="Trick: "+TRICKS[mode]}
 // skins unlock as you reach higher stages
 const SKINS=[["Classic",0xef4444,0x22c55e,0x16a34a,1],["Ocean",0x0ea5e9,0xf8fafc,0xcbd5e1,3],["Sunny",0xfacc15,0xdc2626,0xb91c1c,5],["Ninja",0x1f2937,0x374151,0x111827,8],["Pink Power",0xec4899,0x7c3aed,0x6d28d9,11],["Gold Star",0xfbbf24,0xfde047,0xeab308,15]];
 let maxStage=parseInt(localStorage.getItem("cliffFlipsMax"))||1,skin=Math.min(SKINS.length-1,parseInt(localStorage.getItem("cliffFlipsSkin"))||0);
