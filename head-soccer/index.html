@@ -39,7 +39,7 @@
 </main><script>
 (() => {
   "use strict";
-  const W = 900, H = 500, G = 440, GW = 70, GH = 150, GTOP = G - GH, BAR = 10;
+  const W = 900, H = 500, G = 440, GW = 50, GH = 108, GTOP = G - GH, BAR = 8;
   const cv = document.getElementById("game"), cx = cv.getContext("2d");
   const $ = id => document.getElementById(id);
   const FLAGS = [
@@ -81,9 +81,10 @@
 
   // o: {dir, sw (kick swing 0..1), ph (run phase), frozen, sad}
   function drawPlayer(c, x, y, hr, col, flag, o) {
-    const dir = o.dir, hy = y - 36 - hr, ph = o.ph || 0, sw = o.sw || 0;
+    hr /= .72; const dir = o.dir, hy = y - 36 - hr, ph = o.ph || 0, sw = o.sw || 0;
     c.save(); c.lineCap = "round"; c.lineJoin = "round";
-    c.fillStyle = "rgba(0,0,0,.25)"; c.beginPath(); c.ellipse(x, G + 4, 34, 7, 0, 0, 7); c.fill();
+    c.fillStyle = "rgba(0,0,0,.25)"; c.beginPath(); c.ellipse(x, G + 4, 25, 5, 0, 0, 7); c.fill();
+    c.translate(x, y); c.scale(.72, .72); c.translate(-x, -y);
     const shoe = (fx, fy) => { c.fillStyle = "#1e293b"; c.beginPath(); c.ellipse(fx + dir * 4, fy, 11, 6, 0, 0, 7); c.fill(); };
     const run = Math.sin(ph) * 6;
     c.strokeStyle = shade(col, -30); c.lineWidth = 9;
@@ -153,7 +154,7 @@
   const startX = (side, role) => side ? (role ? 610 : 760) : (role ? 290 : 140);
   const rnd = (a, b) => a + Math.random() * (b - a);
   function mkPlayer(side, role) {
-    return { side, role, x: startX(side, role), y: G, vx: 0, vy: 0, dir: side ? -1 : 1, hr: 38, big: 0, spd: 0, frozen: 0, kt: 0, kcd: 0, hit: false, ph: 0, ctl: { l: 0, r: 0, j: 0, k: 0 }, ai: null, aiT: 0, tx: 0, col: "#fff", flag: FLAGS[0], mood: 0 };
+    return { side, role, x: startX(side, role), y: G, vx: 0, vy: 0, dir: side ? -1 : 1, hr: 27, big: 0, spd: 0, frozen: 0, kt: 0, kcd: 0, hit: false, ph: 0, ctl: { l: 0, r: 0, j: 0, k: 0 }, ai: null, aiT: 0, tx: 0, col: "#fff", flag: FLAGS[0], mood: 0 };
   }
   function start(opts) {
     opts = opts || {};
@@ -165,7 +166,7 @@
       if (q.side === 1 && (m === "bot" || m === "bots")) q.ai = LV[lv];
       if (q.side === 0 && m === "bots") q.ai = LV[opts.lv1 ?? lv];
     }
-    S = { mode: m, lv, p: ps, ball: { x: W / 2, y: 180, vx: 0, vy: 0, r: 20, giant: 0, rot: 0, still: 0 }, score: [0, 0], time: opts.time || 90, ot: false, over: false, goalT: 0, ready: 1.2, scorer: -1, pw: [], spawnT: rnd(4, 7), parts: [], paused: false, tick: 0 };
+    S = { mode: m, lv, p: ps, ball: { x: W / 2, y: 180, vx: 0, vy: 0, r: 15, giant: 0, rot: 0, still: 0 }, score: [0, 0], time: opts.time || 90, ot: false, over: false, goalT: 0, ready: 1.2, scorer: -1, pw: [], spawnT: rnd(4, 7), parts: [], paused: false, tick: 0 };
     $("pause").textContent = "Pause";
     $("status").textContent = m === "bot" ? "You are P1 — attack the right goal!" : m === "2p" ? "P1 attacks right, P2 attacks left." : "Bots playing";
     try { localStorage.setItem("head-soccer-pref", JSON.stringify({ f1: $("f1").value, f2: $("f2").value, c1: $("c1").value, c2: $("c2").value, lv: $("lv").value, mode })); } catch (e) { }
@@ -188,10 +189,10 @@
       tx = ownX + d * 190 + (b.x - W / 2) * .1;
       if (b.y < G - 135 && Math.abs(b.x - p.x) < 80 && b.vy > -50) c.j = 1;
     } else if (ahead) {
-      tx = bx - d * 66;
-      if (rel > 8 && rel < 100 && b.y > G - 125 && Math.random() < lv.kp) c.k = 1;
-      if (b.y < G - 135 && Math.abs(b.x - p.x) < 95 && b.vy > -50) c.j = 1;
-      if (rel > 8 && rel < 150 && b.y < G - 60 && b.y > G - 135 && Math.random() < .3) c.j = 1;
+      tx = bx - d * 48;
+      if (rel > 8 && rel < 75 && b.y > G - 90 && Math.random() < lv.kp) c.k = 1;
+      if (b.y < G - 100 && Math.abs(b.x - p.x) < 70 && b.vy > -50) c.j = 1;
+      if (rel > 8 && rel < 110 && b.y < G - 45 && b.y > G - 100 && Math.random() < .3) c.j = 1;
     } else {
       tx = bx - d * 120;
       if (Math.abs(b.x - p.x) < 110 && Math.random() < .5) c.j = 1;
@@ -258,18 +259,18 @@
     }
     if (S.ready > 0) return;
     b.vy += 1250 * dt; b.vx *= 1 - .12 * dt; b.x += b.vx * dt; b.y += b.vy * dt;
-    b.r += ((b.giant > 0 ? 34 : 20) - b.r) * .05;
+    b.r += ((b.giant > 0 ? 26 : 15) - b.r) * .05;
     for (const q of p) {
-      const hy = q.y - 36 - q.hr;
+      const hy = q.y - 26 - q.hr;
       if (ballVsCircle(b, q.x, hy, q.hr, q.vx, q.vy, .92)) { b.vy -= 30; sfx(300 + Math.random() * 60, .04); }
-      ballVsCircle(b, q.x, q.y - 26, 19, q.vx, q.vy, .6);
+      ballVsCircle(b, q.x, q.y - 19, 14, q.vx, q.vy, .6);
       if (q.kt > 0 && !q.hit) {
-        const sw = Math.sin(Math.PI * (1 - q.kt / .22)), fx = q.x + q.dir * (24 + 30 * sw), fy = q.y - 18 - 12 * sw;
+        const sw = Math.sin(Math.PI * (1 - q.kt / .22)), fx = q.x + q.dir * (17 + 22 * sw), fy = q.y - 13 - 9 * sw;
         let ddx = b.x - fx, ddy = b.y - fy; const dist = Math.hypot(ddx, ddy);
-        if (dist < b.r + 22) {
+        if (dist < b.r + 16) {
           q.hit = true;
           b.vx = q.dir * (620 + Math.abs(q.vx) * .3) * (q.spd > 0 ? 1.15 : 1); b.vy = -360 + Math.max(-200, Math.min(0, ddy * 4));
-          const k = (b.r + 22) / (dist || 1); b.x = fx + ddx * k; b.y = fy + ddy * k;
+          const k = (b.r + 16) / (dist || 1); b.x = fx + ddx * k; b.y = fy + ddy * k;
           sfx(150, .08); burst(fx, fy, "#fff", 5);
         }
       }
@@ -308,7 +309,7 @@
     for (const o of S.pw) {
       o.vy = Math.min(o.vy + 300 * dt, 160); o.y = Math.min(o.y + o.vy * dt, G - 28); o.life -= dt;
       for (const q of S.p) {
-        if (o.life > 0 && (Math.hypot(q.x - o.x, q.y - q.hr - 36 - o.y) < q.hr + 18 || Math.hypot(q.x - o.x, q.y - 22 - o.y) < 40)) { o.life = 0; apply(o.t.k, q.side); burst(o.x, o.y, o.t.c, 16); sfx(780, .15); }
+        if (o.life > 0 && (Math.hypot(q.x - o.x, q.y - q.hr - 26 - o.y) < q.hr + 18 || Math.hypot(q.x - o.x, q.y - 16 - o.y) < 30)) { o.life = 0; apply(o.t.k, q.side); burst(o.x, o.y, o.t.c, 16); sfx(780, .15); }
       }
     }
     S.pw = S.pw.filter(o => o.life > 0);
@@ -347,7 +348,7 @@
     }
     if (S.goalT > 0 && !S.over) { S.goalT -= dt; if (S.goalT <= 0) resetKick(); }
     for (let i = 0; i < 3; i++) subStep(dt / 3);
-    for (const q of S.p) q.hr += ((q.big > 0 ? 55 : 38) - q.hr) * .12;
+    for (const q of S.p) q.hr += ((q.big > 0 ? 40 : 27) - q.hr) * .12;
     if (!S.over && S.ready <= 0 && S.goalT <= 0) powerups(dt);
     for (const q of S.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 900 * dt; q.t -= dt; }
     S.parts = S.parts.filter(q => q.t > 0);
