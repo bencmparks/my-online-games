@@ -232,7 +232,7 @@
 
   function subStep(dt) {
     const { p, ball: b } = S, frozenAll = S.goalT > 0;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < p.length; i++) {
       const q = p[i], c = q.ctl, fz = q.frozen > 0, can = !fz && !frozenAll && S.ready <= 0;
       const sp = 330 * (q.spd > 0 ? 1.5 : 1) * (q.ai ? q.ai.spd : 1);
       const want = can ? ((c.r ? 1 : 0) - (c.l ? 1 : 0)) * sp : 0;
