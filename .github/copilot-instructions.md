@@ -195,6 +195,7 @@ Keep a list of my games here.
 - Sniper Shot (`sniper-shot/`, scope-view sniper game, 20 cartoon missions, wind, moving targets, limited bullets, hold Shift to steady, 3 stars)
 - Super Pixel Bros (`super-pixel-bros/`, pixel platformer with 12 levels in 4 worlds, mushrooms, fire flowers, moving platforms, boss every world, saved progress)
 - Jelly Jump (`jelly-jump/`, endless vertical jumper with springs, jetpacks, propeller hats, monsters, 4 themes, saved best height)
+- Duck Slide Rush (`duck-slide/`, pseudo-3D rubber-duck waterslide racer, 12 tracks in 4 parks, 7 rival ducks (Easy/Normal/Hard), boost pads and bubble rings, coins, 10 duck skins and 3 upgrades)
 - Tank Battalion (`tank-battalion/`, Battle City style, guard the eagle base, 20 stages, 4 enemy tank kinds, 5 power-ups, bricks/steel/water/bushes/ice, 1 or 2 player co-op)
 - Boxing Random (`boxing-random/`, one-button ragdoll boxing, random round twists (low gravity, big gloves, slippery floor), first to 5, 2 players or Robot)
 - Paper Plane (`paper-plane/`, paper plane glider, steer with pointer, updrafts, stars, 3 environments unlocked by distance, hi-score)
