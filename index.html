@@ -97,6 +97,7 @@
       line-height: 1.5;
     }
 
+    .game-card .thumb { display: block; width: 100%; aspect-ratio: 8 / 5; object-fit: cover; border-radius: .6rem; margin: 0 0 .75rem; border: .12rem solid rgb(255 255 255 / 55%); background: rgb(15 23 42 / 35%); }
     .games .game-card:nth-child(6n + 1) { background-color: rgb(239 68 68 / 45%); }
     .games .game-card:nth-child(6n + 2) { background-color: rgb(249 115 22 / 45%); }
     .games .game-card:nth-child(6n + 3) { background-color: rgb(234 179 8 / 45%); }
@@ -555,6 +556,18 @@
       paint(); filter();
       q.addEventListener("input", filter);
     })();
+  </script>
+  <script>
+    // Card pictures: thumbs/<folder>.jpg (a screenshot of the game); cards without a picture just stay text-only
+    document.querySelectorAll(".games .game-card").forEach(function (a) {
+      var h = a.getAttribute("href") || "";
+      if (/^(https?:|profile)/.test(h)) return;
+      var slug = h.replace(/\/index\.html$/, "").replace(/\.html$/, "").replace(/[\/\\]/g, "-").replace(/^-+|-+$/g, "");
+      var im = new Image(); im.className = "thumb"; im.loading = "lazy"; im.alt = ""; im.decoding = "async";
+      im.onerror = function () { im.remove(); };
+      im.src = "thumbs/" + slug + ".jpg";
+      a.insertBefore(im, a.firstChild);
+    });
   </script>
   <div id="preview" aria-hidden="true"></div>
   <script>

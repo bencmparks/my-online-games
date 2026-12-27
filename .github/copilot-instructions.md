@@ -9,6 +9,8 @@ The gateway has a "2 player games" toggle button that shows only cards marked wi
 
 The gateway also has category chips (Cars, 3D, Sports, Fighting, Shooters and space, Puzzle, Words and trivia, Cards and board, Runners and platformers, Idle and tycoon, Adventure and story, Strategy, Creative, Arcade). Categories come from the `CATS` list in the filter script of root `index.html` (game folder names per category) and from an optional `data-cat="car 3d"` attribute on the card using the ids `car 3d sports fight shoot puzzle words cards runner idle story strategy creative arcade`. When a new game is added, give its card `data-cat` with the matching ids.
 
+Gateway cards show a picture: the page script adds `thumbs/<folder>.jpg` (for `funcraft/hub.html` it is `thumbs/funcraft-hub.jpg`) above the title, and a card with no picture stays text-only. When a new game is added, save a 320x200 JPEG screenshot of its title screen (headless Edge at 800x500) as that file.
+
 ## games
 
 Keep a list of my games here.
