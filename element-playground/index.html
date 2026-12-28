@@ -210,5 +210,202 @@ document.getElementById("clr").onclick=()=>{g.fill(0);life.fill(0)};
 // ad reward: a burst of random elements falls from the sky
 function burst(){for(let n=0;n<600;n++){const v=[1,2,5,6,9,11,13,14,15,16,21,28,29,30][R(14)];set(R(W),R(8),v,v===FIRE?40:0)}}
 GameAds.init({reward:"element rain 🌧️",onReward:burst});
+// categories and reaction book
+const CATS={"Powders":[1,13,14,15,16,17,18,19,20,42,49,50,51,53,54,55,61,74,78],"Liquids":[2,6,9,11,21,22,23,24,25,26,27,28,58,59,60,63,65,66,67,68,69],"Gases":[10,12,29,30,31,32,70,71,72,73],"Solids":[3,4,8,33,34,35,36,37,38,39,40,52,56,64],"Fire and explosives":[5,41,45,46,48,57,79],"Life and nature":[7,47,75,76,77],"Weather":[80,81],"Tools":[0,43,44,62]};
+const CATOF={};for(const k in CATS)CATS[k].forEach(i=>CATOF[i]=k);
+const DESC=`Eraser|Wipes anything you paint over.
+Sand|Falls in piles and sinks through liquids.
+Water|Flows and fills; the base of many reactions.
+Stone|Solid, never moves; only acid and blasts that reach it matter.
+Wood|Solid that burns slowly.
+Fire|Spreads to anything flammable and rises as smoke.
+Oil|Light liquid that floats on water and burns hard.
+Plant|Grows next to water and burns.
+Ice|Melts near heat and slowly freezes nearby water.
+Lava|Heavy hot liquid that ignites things and turns to stone in water.
+Steam|Rises and condenses back into water.
+Acid|Eats almost everything it touches.
+Smoke|Drifts up and fades.
+Gunpowder|Powder that explodes when fire touches it.
+Salt|Powder that dissolves in water.
+Snow|Light powder that melts into water.
+Dirt|Powder that turns to mud in water and grows seeds.
+Ash|Leftover powder.
+Gravel|Heavy powder that sinks fast.
+Sugar|Sweet powder that dissolves in water and feeds ants.
+Thermite|Powder that bursts into a huge molten blob when lit.
+Honey|Thick, slow liquid ants love.
+Mercury|Very heavy liquid that sinks under everything.
+Slime|Thick green liquid.
+Nitro|Liquid explosive that blows up near heat.
+Liquid N2|Freezing liquid that turns water to ice.
+Brine|Salty water that rusts metal and resists fire.
+Blood|Red liquid that feeds fungus.
+Mud|Thick liquid that dries back to dirt in heat.
+Methane|Light flammable gas.
+Hydrogen|Very light flammable gas.
+Helium|Very light harmless gas.
+Poison gas|Drifting gas that kills plants.
+Glass|Solid made from sand and lava; acid cannot eat it.
+Metal|Solid that conducts sparks and rusts in salt water.
+Brick|Solid wall material.
+Obsidian|Hard solid made when lava meets cold.
+Coal|Solid that burns for a long time.
+Wax|Solid that burns slowly.
+Gold|Solid that nothing here dissolves.
+Sponge|Soaks up water, brine and blood.
+TNT|Block that explodes big near heat.
+Seed|Sprouts into a plant on wet dirt.
+Cloner|Copies whatever touches it.
+Void|Deletes everything it touches.
+Fuse|Burns along its length to set off explosives.
+Spark|Runs along metal and lights flammables.
+Fungus|Spreads across wood, plants and blood.
+Firework|Flies up and bursts into sparks.
+Rust|Powder made when metal gets wet with salt or acid.
+Flour|Powder that makes a dust explosion near fire.
+Cement|Powder that sets into concrete with water.
+Concrete|Hard solid that blasts cannot break.
+Quicklime|Powder that flashes water into steam.
+Sulfur|Powder that burns into poison gas.
+Magnesium|Burns with a blazing flame and splits water.
+Dry Ice|Cold block that turns to CO2 gas and freezes water.
+Lightning|Falls fast and strikes what it hits.
+Gasoline|Light liquid that burns very fast.
+Alcohol|Light liquid that burns.
+Vinegar|Mild acid liquid for kitchen reactions.
+Baking Soda|Powder that fizzes with vinegar.
+Foam|Light bubbles that float up and pop.
+Milk|Liquid that curdles with vinegar.
+Cheese|Solid made from curdled milk; burns slowly.
+Ink|Dyes water dark.
+Bleach|Cleans colours and kills plants.
+Tar|Very thick, slow liquid that burns slowly.
+Soda|Fizzy liquid that erupts with sugar.
+Napalm|Sticky liquid that burns long and spreads fire.
+CO2|Heavy gas that smothers fire.
+Oxygen|Gas that feeds fire.
+Chlorine|Heavy poisonous gas.
+Neon|Light gas that glows pink.
+Sodium|Powder that explodes in water.
+Firefly|Flits about and blinks.
+Ant|Walks, digs through dirt and eats sugar.
+Flower|Pretty plant grown from fertilizer.
+Fertilizer|Powder that makes plants flower.
+Bomb|Falls and explodes when it lands.
+Cloud|Drifts and rains water.
+Storm|Dark cloud that rains and drops lightning.`.split("\n").map(l=>l.split("|"));
+const REC=`Fire/Lava|Wood/Plant/Oil/Coal/Wax/Sugar/Fuse/Fungus/Seed/Gasoline/Alcohol/Tar/Cheese/Flower/Sulfur|Ignites and burns
+Fire|Methane/Hydrogen|Burns the gas
+Fire|Water|Both turn to Steam
+Fire/Lava|Ice/Snow|Melts to Water
+Fire|Gunpowder|Explosion
+Fire|Nitro|Big explosion
+Fire|TNT|Huge explosion
+Fire|Thermite|Molten burst
+Fire|Flour|Dust explosion
+Fire|Fertilizer|Blast
+Fire|Bomb|Big blast
+Fire|Napalm|Burns long and spreads
+Fire|Gasoline/Alcohol|Flares up fast
+Fire|Magnesium|Blazes bright
+Fire|Sulfur|Poison gas
+Fire|Fuse|Burns along the fuse
+Fire|Mud|Dries to Dirt
+Fire|Brine|Steam
+Fire|Milk|Steam
+Fire|Dry Ice|Turns to CO2
+Fire|Cloud|Steam
+Fire|Ant/Firefly|Dies
+Fire|Oxygen|Spreads faster
+Fire|CO2|Fire goes out
+Water|Lava|Stone and Steam
+Water|Salt|Brine
+Water|Sugar|Dissolves
+Water|Dirt|Mud
+Water|Seed+Dirt|Seed grows into Plant
+Water|Plant|Plant grows
+Water|Ice|Freezes slowly
+Water|Cement|Concrete
+Water|Quicklime|Steam
+Water|Magnesium|Hydrogen
+Water|Sodium|Hydrogen and a blast
+Water|Chlorine|Bleach
+Water|Ink|Dyes the water
+Water|CO2|Soda
+Water|Dry Ice|Ice
+Water|Metal|Slowly rusts
+Water|Sponge|Soaked up
+Water|Lightning|Steam
+Water|Ant/Firefly|Drowns
+Liquid N2|Water/Brine|Ice
+Liquid N2|Lava|Obsidian
+Liquid N2|Fire|Both vanish
+Lava|Sand|Slowly makes Glass
+Lava|Brine|Obsidian and Steam
+Acid|Almost anything|Dissolves it
+Acid|Glass/Gold/Mercury/Water/Lava|No effect
+Acid|Bleach|Chlorine
+Brine|Metal|Rusts faster
+Vinegar|Baking Soda|Foam and CO2
+Vinegar|Milk|Cheese
+Vinegar|Metal|Rust
+Soda|Sugar|Foam eruption
+Bleach|Ink/Blood/Slime|Turns to Water
+Bleach|Plant/Fungus/Flower|Kills them
+Chlorine|Plant/Fungus/Flower/Slime/Ant/Firefly|Kills them
+Chlorine|Sodium|Salt and a flash
+Sodium|Brine/Blood/Ice/Snow|Hydrogen and a blast
+CO2|Fire|Puts it out
+Poison gas|Plant|Kills it
+Poison gas|Ant/Firefly|Kills them
+Lightning|Sand|Glass
+Lightning|Wood/Plant/Oil/Gasoline|Ignites
+Lightning|Metal|Spark
+Lightning|Neon|Firework
+Spark|Metal|Runs along the metal
+Spark|Flammables|Ignites
+Spark|Neon|Firework
+Ant|Sugar/Honey|Eats and breeds
+Ant|Dirt|Digs tunnels
+Ant|Acid/Water|Dies
+Fertilizer|Plant|Flower grows on top
+Fungus|Wood/Plant/Blood|Spreads
+Seed|Dirt (wet)|Sprouts
+Sponge|Water/Brine/Blood|Soaks it up
+Cloud|Anything below|Rains Water
+Storm|Anything below|Rains Water and Lightning
+Bomb|Ground|Explodes when it lands
+Cloner|Any element|Copies it
+Void|Any element|Deletes it
+Dirt|Water|Mud
+Mud|Fire/Lava|Dirt
+Snow|Fire/Lava|Water
+Dry Ice|Heat|Turns to CO2
+Magnesium|Fire|Burns bright`.split("\n").map(l=>l.split("|"));
+(function(){
+ const st=document.createElement("style");st.textContent="#cats{display:flex;flex-wrap:wrap;gap:.3rem;justify-content:center;margin:.5rem 0 0}#cats button{padding:.3rem .6rem;border:.15rem solid transparent;border-radius:2rem;background:#1f2937;color:#e5e7eb;font-weight:700;cursor:pointer}#cats button.on{border-color:#fdba74;background:#7c2d12}#bk{position:fixed;inset:0;z-index:50;background:#000c;display:none;place-items:center;padding:.6rem}#bk.show{display:grid}#bkc{width:min(100%,46rem);max-height:94vh;overflow:auto;background:#111827;border:.2rem solid #f97316;border-radius:1rem;padding:.8rem;text-align:left}#bkc h2{margin:0 0 .4rem;color:#fdba74}#bkc input{width:100%;padding:.4rem;border-radius:.5rem;border:1px solid #374151;background:#0b1020;color:#fff;margin:.3rem 0}.bkt{display:flex;gap:.3rem;flex-wrap:wrap;margin:.3rem 0}.bkt button{padding:.3rem .6rem;border:.15rem solid transparent;border-radius:2rem;background:#1f2937;color:#e5e7eb;font-weight:700;cursor:pointer}.bkt button.on{border-color:#fdba74;background:#7c2d12}.ec{display:flex;gap:.6rem;padding:.5rem;margin:.4rem 0;border-radius:.6rem;background:#1f2937}.ec i{flex:none;width:1.4rem;height:1.4rem;border-radius:.3rem;margin-top:.1rem}.ec b{color:#fff}.ec small{color:#9ca3af}.ec ul{margin:.2rem 0 0;padding-left:1.1rem;font-size:.85rem;color:#d1d5db}.ec button{margin-top:.3rem;padding:.25rem .5rem;border:0;border-radius:.4rem;background:#f97316;color:#000;font-weight:700;cursor:pointer}.rr{padding:.35rem .5rem;margin:.25rem 0;border-radius:.5rem;background:#1f2937;font-size:.9rem}.rr b{color:#fdba74}";document.head.append(st);
+ const cats=document.createElement("div");cats.id="cats";pal.before(cats);
+ const names=["All",...Object.keys(CATS)];let sel=localStorage.getItem("epCat")||"All";if(!names.includes(sel))sel="All";
+ function show(){[...pal.children].forEach((b,i)=>b.style.display=sel==="All"||CATOF[i]===sel?"":"none");[...cats.children].forEach(c=>c.classList.toggle("on",c.dataset.n===sel))}
+ names.forEach(n=>{const b=document.createElement("button");b.textContent=n;b.dataset.n=n;b.onclick=()=>{sel=n;localStorage.setItem("epCat",n);show()};cats.append(b)});show();
+ const bk=document.createElement("div");bk.id="bk";bk.innerHTML='<div id="bkc"><div style="display:flex;justify-content:space-between;align-items:center"><h2>📖 Reaction Book</h2><button id="bkx" style="padding:.3rem .7rem;border:0;border-radius:.5rem;background:#374151;color:#fff;font-weight:700;cursor:pointer">Close</button></div><div class="bkt" id="bkv"></div><input id="bks" placeholder="Search elements or reactions..."><div class="bkt" id="bkcat"></div><div id="bkl"></div></div>';document.body.append(bk);
+ let view="Elements",bcat="All";const $=id=>document.getElementById(id);
+ const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+ const recText=r=>"<b>"+esc(r[0].replace(/\//g,", "))+"</b> + <b>"+esc(r[1].replace(/\//g,", "))+"</b> → "+esc(r[2]);
+ const has=(side,name)=>side.split("/").some(s=>s.split("+")[0].trim()===name||s.trim()===name);
+ function draw(){const q=$("bks").value.toLowerCase().trim(),out=[];
+  $("bkv").innerHTML="";["Elements","Reactions"].forEach(v=>{const b=document.createElement("button");b.textContent=v;b.className=v===view?"on":"";b.onclick=()=>{view=v;draw()};$("bkv").append(b)});
+  $("bkcat").style.display=view==="Elements"?"flex":"none";$("bkcat").innerHTML="";names.forEach(n=>{const b=document.createElement("button");b.textContent=n;b.className=n===bcat?"on":"";b.onclick=()=>{bcat=n;draw()};$("bkcat").append(b)});
+  if(view==="Elements"){DESC.forEach(([nm,ds],i)=>{if(i===0)return;if(bcat!=="All"&&CATOF[i]!==bcat)return;const rs=REC.filter(r=>has(r[0],nm)||has(r[1],nm));
+   if(q&&!(nm+" "+ds+" "+rs.map(r=>r.join(" ")).join(" ")).toLowerCase().includes(q))return;
+   const c=E[i][2];out.push('<div class="ec"><i style="background:'+c+'"></i><div><b>'+esc(nm)+'</b> <small>'+esc(CATOF[i])+'</small><div>'+esc(ds)+'</div>'+(rs.length?"<ul>"+rs.map(r=>"<li>"+recText(r)+"</li>").join("")+"</ul>":"")+'<button data-i="'+i+'">Paint with '+esc(nm)+'</button></div></div>')})}
+  else REC.forEach(r=>{if(!q||r.join(" ").toLowerCase().includes(q))out.push('<div class="rr">'+recText(r)+"</div>")});
+  $("bkl").innerHTML=out.join("")||"<p>Nothing found.</p>"}
+ $("bkl").onclick=e=>{const i=e.target.dataset&&e.target.dataset.i;if(i){sel="All";localStorage.setItem("epCat","All");show();pal.children[+i].click();bk.classList.remove("show")}};
+ $("bks").oninput=draw;$("bkx").onclick=()=>bk.classList.remove("show");bk.onclick=e=>{if(e.target===bk)bk.classList.remove("show")};
+ const ob=document.createElement("button");ob.id="bkbtn";ob.textContent="📖 Book";ob.onclick=()=>{draw();bk.classList.add("show")};document.querySelector(".ctl").append(ob);
+ addEventListener("keydown",e=>{if(e.key==="Escape")bk.classList.remove("show")});
+})();
 loop();
 </script></body></html>
