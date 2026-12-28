@@ -179,6 +179,20 @@
     @media (max-width: 1100px) { .games { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     @media (max-width: 700px) { .games { grid-template-columns: 1fr; } }
     @media (hover: none) { #preview { display: none; } }
+    /* picture-only neon square cards; the name and blurb stay in the page for search, sorting and screen readers */
+    .games .game-card { --neon: #ff2bd6; position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; border: .22rem solid var(--neon) !important; border-radius: .9rem; background: #05010f !important; box-shadow: 0 0 .5rem var(--neon), 0 0 1.4rem var(--neon); }
+    .games .game-card:nth-child(6n + 1) { --neon: #ff2bd6; } .games .game-card:nth-child(6n + 2) { --neon: #00f0ff; } .games .game-card:nth-child(6n + 3) { --neon: #39ff14; }
+    .games .game-card:nth-child(6n + 4) { --neon: #fff01f; } .games .game-card:nth-child(6n + 5) { --neon: #ff6a00; } .games .game-card:nth-child(6n) { --neon: #b026ff; }
+    .games .game-card:hover, .games .game-card:focus-visible { border-color: #fff !important; box-shadow: 0 0 .8rem var(--neon), 0 0 2.4rem var(--neon), 0 0 3.6rem var(--neon); transform: translateY(-.25rem) scale(1.04); z-index: 2; }
+    .games .game-card h2, .games .game-card p { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .games .game-card .thumb { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: 1; margin: 0; border: 0; border-radius: 0; object-fit: cover; filter: saturate(2.1) contrast(1.18) brightness(1.12); }
+    .games .game-card.nopic { display: grid; place-items: center; padding: .5rem; text-align: center; background: linear-gradient(135deg, #1a0638, #06242e) !important; }
+    .games .game-card.nopic h2 { position: static; width: auto; height: auto; clip: auto; white-space: normal; overflow: visible; color: var(--neon); text-shadow: 0 0 .6rem var(--neon); font-size: 1.1rem; }
+    .game-card .vid { position: absolute; inset: 0; overflow: hidden; background: #0b1020; opacity: 0; transition: opacity 200ms ease; pointer-events: none; }
+    .game-card .vid.on { opacity: 1; }
+    .game-card .vid iframe { position: absolute; top: 0; left: 0; width: 800px; height: 800px; border: 0; transform-origin: 0 0; background: #0b1020; filter: saturate(1.8) contrast(1.1) brightness(1.1); }
+    @media (hover: none) { .game-card .vid { display: none; } }
+    html, body { overflow-x: clip; }
 
     @keyframes rainbow-sky {
       to { background-position: 0 0, 0 0, 0 0, 0 0, 100% 100%; }
@@ -565,7 +579,7 @@
       if (/^(https?:|profile)/.test(h)) return;
       var slug = h.replace(/\/index\.html$/, "").replace(/\.html$/, "").replace(/[\/\\]/g, "-").replace(/^-+|-+$/g, "");
       var im = new Image(); im.className = "thumb"; im.loading = "lazy"; im.alt = ""; im.decoding = "async";
-      im.onerror = function () { im.remove(); };
+      im.onerror = function () { im.remove(); a.classList.add("nopic"); };
       im.src = "thumbs/" + slug + ".jpg";
       a.insertBefore(im, a.firstChild);
     });
@@ -581,25 +595,19 @@
   </script>
   <script>
     (function () {
-      var box = document.getElementById('preview'), timer, cur;
-      function hide() { clearTimeout(timer); cur = null; box.classList.remove('show'); setTimeout(function () { if (!cur) box.innerHTML = ''; }, 160); }
+      var timer, cur;
+      function hide() { clearTimeout(timer); var c = cur; cur = null; if (c) { var o = c.querySelector('.vid'); if (o) o.remove(); } }
       function show(a) {
         if (cur === a) return;
         cur = a;
         clearTimeout(timer);
         timer = setTimeout(function () {
-          var r = a.getBoundingClientRect(), w = box.offsetWidth || 320, h = box.offsetHeight || 216;
-          var left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
-          var top = r.top - h - 10;
-          if (top < 8) top = Math.min(r.bottom + 10, innerHeight - h - 8);
-          box.style.left = left + 'px';
-          box.style.top = top + 'px';
+          var v = document.createElement('div');
           var f = document.createElement('iframe'), href = a.getAttribute('href');
           f.tabIndex = -1;
           f.setAttribute('title', 'Preview');
-          box.innerHTML = '';
-          box.appendChild(f);
-          box.classList.add('show');
+          v.className = 'vid';
+          v.appendChild(f); f.style.transform = 'scale(' + a.clientWidth / 800 + ')'; f.onload = function () { v.classList.add('on'); }; a.appendChild(v);
           var token = a;
           fetch(href).then(function (r) { if (!r.ok) throw 0; return r.text(); }).then(function (html) {
             if (cur !== token) return;

@@ -223,6 +223,8 @@ Keep a list of my games here.
 - Sumo Push (`sumo-push/`, top-down sumo, light/medium/heavy sumo, charge-dash, 3 ring shapes, best of 5, 2 players or Robot)
 - Bumper Cars (`bumper-cars/`, top-down drifting bumper arena, 2 players on one keyboard plus 2-4 robots, flat/ice/hazard arenas, power-ups, best of 5)
 
+- Gateway cards (root `index.html`): picture-only neon square cards (name and blurb stay in the DOM, visually hidden, for search/sort/screen readers; `thumbs/<folder>.jpg` boosted with a CSS neon filter and a neon glow border; cards with no picture fall back to showing the name). Hovering a card runs the game live inside the square (an iframe with an autoplay bot and throwaway storage), not a recorded video.
+
 ## ads
 
 Shared `ads.js` (root) shows a cross-promo ad with a **Get hint** button. Clicking it plays a 10 s recorded gameplay video (`ads/<game>.webm`, recorded from the real game while a skilled bot plays it; only canvas games in `HAS_VIDEO` in `ads.js` are advertised), then gives a reward via `GameAds.init({reward, onReward})`. Games without init get +10 site-wide Ad Coins. Most games include `<script src="../ads.js"></script>`. Custom rewards: Cliff Chucker (+250 coins), Pig Escape (Lila rested), Element Merging (2 hints), Element Playground (element rain).
