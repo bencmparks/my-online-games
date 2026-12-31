@@ -306,7 +306,7 @@ function launchGlide(d, dir, power) {
   d.air = true; d.gl = true; d.vh = 650 * (power || 1); d.h = Math.max(d.h, 20); d.ox = dir * 1.3; d.airT = 0; d.glides++; d.wall = 0; d.gdz = -1;
   if (d.me) { SFX.jump(); R.popup.push({ t: 'Glide!', life: 1.2 }); }
 }
-function spray(x, y, n, col, sp) { if (GL && R) { (R.sq3 = R.sq3 || []).push(n); return; } for (let i = 0; i < n; i++) R.parts.push({ x, y, vx: (Math.random() - .5) * (sp || 160), vy: -Math.random() * (sp || 160) * 1.1, life: .5 + Math.random() * .5, col: col || '#dff6ff', sz: 2 + Math.random() * 3 }); }
+function spray(x, y, n, col, sp) { if (GL && R) { if (!R.sq3) R.sq3 = []; if (R.sq3.length < 30) R.sq3.push(n); return; } for (let i = 0; i < n; i++) R.parts.push({ x, y, vx: (Math.random() - .5) * (sp || 160), vy: -Math.random() * (sp || 160) * 1.1, life: .5 + Math.random() * .5, col: col || '#dff6ff', sz: 2 + Math.random() * 3 }); }
 function zoneOf(T, i) { for (const z of T.zones) if (i >= z.a && i <= z.b) return z; return null; }
 function stepDuck(d, inp, dt) {
   const T = R.T, N = T.N, segs = T.segs;
@@ -322,7 +322,7 @@ function stepDuck(d, inp, dt) {
       const g = inp.dive ? 2400 : inp.hold ? 380 : 1100, term = inp.dive ? -1900 : inp.hold ? -230 : -620;
       d.vh -= g * dt; if (d.vh < term) d.vh = term;
       d.x += (ax * .9 + d.ox) * dt; d.ox *= Math.exp(-1.1 * dt); d.v *= Math.exp(-.04 * dt);
-    } else { d.vh -= GRAV * dt; d.x = clamp(d.x + ax * dt, -1.3, 1.3); if (inp.dive) d.vh -= 2000 * dt; }
+    } else { d.vh -= GRAV * dt; d.x = clamp(d.x + ax * dt, -.97, .97); if (inp.dive) d.vh -= 2000 * dt; }
     d.z += d.v * dt; d.h += d.vh * dt;
     d.h += oy - trackY(T, d.z); d.rot += (d.gl ? 3 : 6.28 / 1.0) * dt * (d.flip ? 1 : 0);
     const i1 = clamp(d.z / SEG | 0, 0, N - 1), s1 = segs[i1];
@@ -707,6 +707,7 @@ function initGL() {
     const scene = new TH.Scene(); scene.autoUpdate = false; const cam = new TH.PerspectiveCamera(64, 1.6, .3, 800);
     scene.add(new TH.AmbientLight(0xffffff, .8)); const sun = new TH.DirectionalLight(0xffffff, .75); sun.position.set(.4, 1, .3); scene.add(sun);
     GL = { rd, scene, cam, grp: null };
+    $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); GL = null; G3 = null; });
     Object.assign(TMP, { v1: new TH.Vector3(), v2: new TH.Vector3(), v3: new TH.Vector3(), v4: new TH.Vector3(), v5: new TH.Vector3(), v6: new TH.Vector3(), m1: new TH.Matrix4(), m2: new TH.Matrix4(), m3: new TH.Matrix4(), q: new TH.Quaternion(), e: new TH.Euler(), s: new TH.Vector3(), o: new TH.Object3D(), c: new TH.Color() });
     mkShared(); return true;
   } catch (e) { GL = null; return false; }
@@ -766,7 +767,17 @@ function archGroup(G, M, w, h, col, label) {
   if (label) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: label, fog: false })); sp.scale.set(w * 1.6, w * .4, 1); sp.position.set(TMP.v1.x, 0, 0); sp.userData.base = h + 2.2; sp.frustumCulled = false; sp.visible = true; G.grp.add(sp); const pos = new THREE.Vector3(0, h + 1.9, 0).applyMatrix4(M); sp.position.copy(pos); sp.updateMatrixWorld(true); }
   return meshes;
 }
-function disposeG3() { if (!G3) return; GL.scene.remove(G3.grp); for (const g of G3.disp) g.dispose(); G3 = null; }
+function isShared(x) { if (!TX) return false; for (const k in TX) { const v = TX[k]; if (v === x) return true; if (v && typeof v === 'object' && !v.isBufferGeometry && !v.isTexture && !v.isMaterial) for (const j in v) if (v[j] === x) return true; } return false; }
+function disposeG3() {
+  if (!G3) return; const G = G3; GL.scene.remove(G.grp); GL.scene.background = null;
+  G.grp.traverse(o => {
+    if (o.isInstancedMesh && o.dispose) o.dispose();
+    if (o.geometry && !isShared(o.geometry)) o.geometry.dispose();
+    const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of ms) if (!isShared(m)) { if (m.map && !isShared(m.map)) m.map.dispose(); m.dispose(); }
+  });
+  for (const g of G.disp) if (g && g.dispose) g.dispose(); G3 = null;
+}
 function mesh(geo, mat, p, s, r) { const m = new THREE.Mesh(geo, mat); m.position.set(p[0], p[1], p[2]); m.scale.set(s[0], s[1], s[2]); if (r) m.rotation.set(r[0], r[1], r[2]); return m; }
 function mkHat3(k) {
   const H = new THREE.Group(), P = (c, o) => new THREE.MeshPhongMaterial(Object.assign({ color: c, shininess: 60 }, o || {})), A = (g, m, p, s, r) => H.add(mesh(g, m, p, s, r));
@@ -978,24 +989,24 @@ function render() {
   // start gate lights
   if (G.lights) { const lit = R.state === 'fly' ? 0 : R.state === 'count' ? clamp(Math.ceil(3.2 - R.cd), 0, 3) : 4; G.lights.forEach((m, i) => m.color.setHex(lit >= 4 ? 0x35ff7a : i < lit ? 0xff3b30 : 0x551111)); }
   // camera
-  const pl = poseAt(F, pz, {}), ph2 = poseAt(F, Math.min(pz + SEG * 6, F.n * SEG - SEG * 2), {});
-  let dh = ph2.th - CAM.hd; if (CAM.on !== R) { CAM.hd = ph2.th; CAM.on = R; dh = 0; CAM.y = pp.y; } CAM.hd += dh * Math.min(1, 4 * dt);
-  CAM.y = Math.abs(CAM.y - pp.y) > 14 ? pp.y : lerp(CAM.y, pp.y, Math.min(1, 6 * dt));
-  const kick = R.kick, shk = R.shake, sx = Math.sin(CAM.hd), cz = Math.cos(CAM.hd);
-  const ax = lerp(pl.x + pl.rx * 0, pp.x, .55), az = lerp(pl.z + pl.rz * 0, pp.z, .55);
+  const pl = poseAt(F, pz, {}), lim = F.n * SEG - SEG * 2, bk = poseAt(F, clamp(pz - 1500, 0, lim), {}), ad = poseAt(F, clamp(pz + 900, 0, lim), {});
+  CAM.on = R; CAM.gb = (CAM.gb || 0) + (((p.gl && p.air) ? 1 : 0) - (CAM.gb || 0)) * Math.min(1, 3 * dt); CAM.y = pl.y;
+  const kick = R.kick, shk = R.shake, gb = CAM.gb, off = clamp(p.x, -1, 1) * LW * .45;
+  const c0x = bk.x + bk.rx * off + (pp.x - pl.x) * .3 * gb, c0y = bk.y + bk.uy * 8.4 + (pp.y - pl.y) * .5 * gb, c0z = bk.z + bk.rz * off + (pp.z - pl.z) * .3 * gb;
+  const l0x = lerp(ad.x + ad.rx * off, pp.x, .6 * gb), l0y = lerp(ad.y + 1.5, pp.y + 1.5, .6 * gb), l0z = lerp(ad.z + ad.rz * off, pp.z, .6 * gb);
   let fov = 62 + 16 * kick, cpx, cpy, cpz, lx, ly, lz, roll = pl.bk * .5;
   if (R.state === 'fly') {
     const u = 1 - R.fly / R.flyT, e = ease(u), z = lerp(T.finZ, R.startZ, e), a = poseAt(F, clamp(z, 0, F.n * SEG - SEG * 2), {}), ba = Math.min(1, Math.max(0, (u - .8) / .2));
     const fx0 = a.x + a.fx * -26 + a.rx * 20, fy0 = a.y + 26, fz0 = a.z + a.fz * -26 + a.rz * 20;
-    cpx = lerp(fx0, ax - sx * 14, ba); cpy = lerp(fy0, CAM.y + 8.4, ba); cpz = lerp(fz0, az - cz * 14, ba); lx = lerp(a.x, ax + sx * 9, ba); ly = lerp(a.y, CAM.y + 1.2, ba); lz = lerp(a.z, az + cz * 9, ba); roll = 0; fov = 66;
+    cpx = lerp(fx0, c0x, ba); cpy = lerp(fy0, c0y, ba); cpz = lerp(fz0, c0z, ba); lx = lerp(a.x, l0x, ba); ly = lerp(a.y, l0y, ba); lz = lerp(a.z, l0z, ba); roll = 0; fov = 66;
   } else if (p.fin && R.state !== 'count') {
     const an = (tm - p.finT) * .7 + 3; cpx = pp.x + Math.cos(an) * 17; cpy = pp.y + 8; cpz = pp.z + Math.sin(an) * 17; lx = pp.x; ly = pp.y + 2; lz = pp.z; roll = 0;
-  } else { cpx = ax - sx * 14; cpy = CAM.y + 8.4 + (p.air ? Math.max(0, p.h) * HS * .3 : 0); cpz = az - cz * 14; lx = ax + sx * 9; ly = CAM.y + 1.2; lz = az + cz * 9; }
+  } else { cpx = c0x; cpy = c0y; cpz = c0z; lx = l0x; ly = l0y; lz = l0z; }
   cpx += (Math.random() - .5) * shk * .7; cpy += (Math.random() - .5) * shk * .6; cpz += (Math.random() - .5) * shk * .7;
-  cam.fov = fov; cam.updateProjectionMatrix(); cam.position.set(cpx, cpy, cpz); cam.up.set(Math.sin(roll), Math.cos(roll), 0); cam.lookAt(lx, ly, lz); cam.updateMatrixWorld(true);
-  G.sky.position.copy(cam.position); G.ground.position.set(cpx, CAM.y - 30.5, cpz); G.sky.updateMatrixWorld(true); G.ground.updateMatrixWorld(true);
+  cam.fov = fov; cam.updateProjectionMatrix(); cam.position.set(cpx, cpy, cpz); { const fl = Math.hypot(lx - cpx, lz - cpz) || 1, fxn = (lx - cpx) / fl, fzn = (lz - cpz) / fl; cam.up.set(fzn * Math.sin(roll), Math.cos(roll), -fxn * Math.sin(roll)); } cam.lookAt(lx, ly, lz); cam.updateMatrixWorld(true);
+  G.sky.position.copy(cam.position); G.ground.position.set(cpx, Math.min(CAM.y, pp.y) - 30.5, cpz); G.sky.updateMatrixWorld(true); G.ground.updateMatrixWorld(true);
   // lane projection for pointer steering
-  { const a0 = new THREE.Vector3(), a1 = new THREE.Vector3(); frameAt(F, pz, 0, 0, a0, v2, v3, v4); frameAt(F, pz, 1, 0, a1, v2, v3, v4); a0.project(cam); a1.project(cam); const c0 = (a0.x * .5 + .5) * W, c1 = (a1.x * .5 + .5) * W; R.pScr = { cx: c0, w: Math.max(8, Math.abs(c1 - c0)) }; }
+  { const a0 = new THREE.Vector3(), xs = []; for (let k = 0; k <= 16; k++) { frameAt(F, pz, -1.6 + k * .2, 0, a0, v2, v3, v4); a0.project(cam); xs.push((a0.x * .5 + .5) * W); } R.pScr = { cx: xs[8], w: Math.max(8, Math.abs(xs[13] - xs[8]) / 1), xs }; R.pScr.w = Math.max(8, Math.abs(xs[13] - xs[8]) / .8); }
   GL.rd.render(GL.scene, cam);
   // overlay
   const c = cx; c.clearRect(0, 0, W, H);
@@ -1015,7 +1026,12 @@ function readInput() {
   const p = R && R.p; let ax = 0, push = 0;
   const dk = (keys.ArrowRight || keys.d || btn.R ? 1 : 0) - (keys.ArrowLeft || keys.a || btn.L ? 1 : 0);
   if (dk) { ax = dk * 3.2; push = 1; }
-  else if (ptr.on && R && R.pScr && p) { const tx = (ptr.x - R.pScr.cx) / Math.max(8, R.pScr.w); ax = clamp((tx - p.x) * 8, -3.2, 3.2); push = Math.abs(tx) > 1.4 ? 1 : 0; if (p.air && p.gl) ax = clamp(tx * 1.2 - p.x, -1, 1) * 3.2; }
+  else if (ptr.on && R && R.pScr && p) {
+    const S = R.pScr, xs = S.xs; let tx;
+    if (xs) { const n = xs.length - 1, ln = i => -1.6 + i * 3.2 / n; if (ptr.x <= xs[0]) tx = ln(0) + (ptr.x - xs[0]) / Math.max(8, S.w); else if (ptr.x >= xs[n]) tx = ln(n) + (ptr.x - xs[n]) / Math.max(8, S.w); else { let i = 0; while (i < n - 1 && xs[i + 1] < ptr.x) i++; tx = lerp(ln(i), ln(i + 1), (ptr.x - xs[i]) / Math.max(1e-3, xs[i + 1] - xs[i])); } }
+    else tx = (ptr.x - S.cx) / Math.max(8, S.w);
+    ax = clamp((tx - p.x) * 8, -3.2, 3.2); push = Math.abs(tx) > 1.25 ? 1 : 0; if (p.air && p.gl) ax = clamp(tx * 1.2 - p.x, -1, 1) * 3.2;
+  }
   IN.ax = ax; IN.push = push; IN.boost = (keys.w || keys.ArrowUp || keys.Shift || btn.Boost || ptr.down) ? 1 : 0; IN.hold = IN.boost;
   IN.brake = (keys.s || keys.ArrowDown || btn.Brake) ? 1 : 0; IN.dive = (keys.s || keys.ArrowDown || btn.Dive) ? 1 : 0;
 }
@@ -1064,7 +1080,7 @@ function runAutotest(n) {
 }
 window.QuackChute = {
   step(n) { for (let i = 0; i < (n || 1); i++) stepRace(1 / 60); }, startRace, runAutotest, save, openPack, buySkin, buyUp, SKINS, PACKS, playReveal, buildShop, setTab, render, keys, persist,
-  get race() { return R; }, ranking, launchGlide, respawn, buildTrack, toTitle, onRaceDone
+  get race() { return R; }, readInput, IN, get phase() { return phase; }, glinfo() { return GL ? { g: GL.rd.info.memory.geometries, t: GL.rd.info.memory.textures, p: GL.rd.info.programs.length } : null; }, ranking, launchGlide, respawn, buildTrack, toTitle, onRaceDone
 };
 /* ---------- main loop ---------- */
 let last = performance.now(), acc = 0;
@@ -1073,7 +1089,8 @@ function frame(now) {
   if (!AUTO) {
     let n = 0; while (acc >= 1 / 60 && n++ < 5) {
       acc -= 1 / 60;
-      if (R && R.state === 'fly' && (ptr.on || Object.values(keys).some(Boolean))) R.skip = 1;
+      if (R && R.state === 'fly' && (ptr.on || Object.values(keys).some(Boolean) || Object.values(btn).some(Boolean))) R.skip = 1;
+      if (R && phase === 'race' && R.state !== 'race') IN.hop = 0;
       if (phase === 'race') { readInput(); stepRace(1 / 60); } else if (R && R.demo && (phase === 'title' || phase === 'levels' || phase === 'shop')) { stepRace(1 / 60); if (R.over) startDemo(); }
     }
     if (acc > .2) acc = 0; if (phase === 'results') drawPodium(dt); if (R) render();
