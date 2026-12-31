@@ -42,7 +42,7 @@
       <h2>QUACK CHUTE</h2><p>Race 7 rival rubber ducks down the winding waterpark slides!</p>
       <div class="row"><button id="playBtn" type="button">▶ Play</button><button id="levelsBtn" class="alt" type="button">Levels</button><button id="shopBtn" class="alt" type="button">Shop &amp; Packs</button></div>
       <div class="row"><span>Rivals:</span><span id="diff" class="row"></span></div>
-      <p class="help">Steer: mouse / drag / A D ← → · Boost: W ↑ Shift or hold click · Brake: S ↓ · Hop: Space · Shove into the rim to glide off into a pool!</p>
+      <p class="help">Steer: A D ← → (or drag on a touch screen) · Boost: W ↑ Shift · Brake: S ↓ · Hop: Space · The mouse does nothing during a race · Shove into the rim to glide off into a pool!</p>
     </div>
     <div class="overlay" id="levels"><h2>Pick a slide</h2><div id="levelGrid" class="grid g6"></div><button id="levelsBack" type="button">Back</button></div>
     <div class="overlay" id="shop"><h2>Duck Shop</h2><p>🪙 <b id="shopCoins">0</b> · <span id="ownCount"></span></p>
@@ -1042,15 +1042,15 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; for (const k in btn) btn[k] = false; ptr.down = false; });
 function ptrX(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
-cv.addEventListener('pointermove', e => { ptr.x = ptrX(e); if (e.pointerType === 'mouse' || ptr.down) ptr.on = true; });
-cv.addEventListener('pointerdown', e => { ptr.x = ptrX(e); ptr.on = true; ptr.down = e.pointerType === 'mouse'; ptr.touch = e.pointerType !== 'mouse'; try { cv.setPointerCapture(e.pointerId); } catch (x) {} actx(); });
-cv.addEventListener('pointerup', e => { ptr.down = false; if (e.pointerType !== 'mouse') ptr.on = false; });
+cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') return; ptr.x = ptrX(e); if (ptr.down) ptr.on = true; });
+cv.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; ptr.x = ptrX(e); ptr.on = true; ptr.down = false; ptr.touch = true; try { cv.setPointerCapture(e.pointerId); } catch (x) {} actx(); });
+cv.addEventListener('pointerup', e => { if (e.pointerType === 'mouse') return; ptr.down = false; ptr.on = false; });
 cv.addEventListener('pointercancel', () => { ptr.down = false; ptr.on = false; });
-cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { ptr.on = false; } });
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') return; ptr.on = false; });
 for (const [id, k] of [['bL', 'L'], ['bR', 'R'], ['bBoost', 'Boost'], ['bBrake', 'Brake'], ['bDive', 'Dive']]) {
-  const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); btn[k] = true; actx(); }); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { btn[k] = false; });
+  const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); if (e.pointerType === 'mouse') return; btn[k] = true; actx(); }); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { btn[k] = false; });
 }
-$('bHop').addEventListener('pointerdown', e => { e.preventDefault(); IN.hop = 1; actx(); });
+$('bHop').addEventListener('pointerdown', e => { e.preventDefault(); if (e.pointerType === 'mouse') return; IN.hop = 1; actx(); });
 function togglePause() {
   if (phase === 'race') { phase = 'pause'; showOv('pause'); } else if (phase === 'pause') { phase = 'race'; showOv(null); }
 }
