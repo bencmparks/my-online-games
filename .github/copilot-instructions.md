@@ -222,6 +222,7 @@ Keep a list of my games here.
 - Stick Fight (`stick-fight/`, side-view stickman brawler, punch/kick/block, dropped weapons, 5 arenas, best of 3, 2 players or Robot)
 - Sumo Push (`sumo-push/`, top-down sumo, light/medium/heavy sumo, charge-dash, 3 ring shapes, best of 5, 2 players or Robot)
 - Bumper Cars (`bumper-cars/`, top-down drifting bumper arena, 2 players on one keyboard plus 2-4 robots, flat/ice/hazard arenas, power-ups, best of 5)
+- Quack Chute (`quack-chute/`, original rubber-duck waterslide race: pseudo-3D narrow winding chute, steer by drag/A/D, boost, brake/dive (S), hop (Space); shove off the rim to glide into pools or lower stretches, obstacles (blocks, slalom walls, bumpers, sweepers, hammers, doors, boost gates, goo), 7 named rivals, podium, 30 levels in themed parks with saved best place, 10 coin skins plus Basic/Super/Mega skin packs with rarity odds and reveal, 3 upgrades; localStorage keys prefixed quackChute; `window.QuackChute` hooks and ?autotest=1)
 
 - Gateway cards (root `index.html`): picture-only neon square cards (name and blurb stay in the DOM, visually hidden, for search/sort/screen readers; `thumbs/<folder>.jpg` boosted with a CSS neon filter and a neon glow border; cards with no picture fall back to showing the name). Hovering a card runs the game live inside the square (an iframe with an autoplay bot and throwaway storage), not a recorded video.
 
