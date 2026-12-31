@@ -56,7 +56,7 @@ Keep a list of my games here.
 - Hangman (`hangman/`)
 - Slide Puzzle (`slide-puzzle/`)
 - Archery (`archery/`)
-- Tower Defense (`tower-defense/`, 12 levels with different paths (10-15 waves each, tougher enemies and more bosses as you go; winning unlocks the next level, progress saved in localStorage towerDefenseLevel))
+- Tower Defense (`tower-defense/`, 24 levels with different paths (10-21 waves each, tougher enemies and more bosses as you go, armored shell enemies from level 13; winning unlocks the next level, progress saved in localStorage towerDefenseLevel); 8 towers (keys 1-8): Archer, Cannon, Frost, then Sniper (unlocks at level 3), Flame (5), Tesla chain lightning (8), Poison damage over time (11), Missile (15); each upgradeable to level 3)
 - Hoops (`hoops/`)
 - Mini Sudoku (`mini-sudoku/`)
 - Mancala (`mancala/`)
