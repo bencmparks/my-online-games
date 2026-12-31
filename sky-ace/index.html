@@ -48,7 +48,7 @@
     <p id="status" aria-live="polite">Pick a plane, then take off (or team up with a friend below)! Move and turn: arrows or W A S D (or a gamepad stick; A/RT shoot, B/LT missile) · Shoot: left click, Space or the Shoot button · Missile: right click, B or X. 2 Players (split screen): P2 uses I J K L, Right Shift to shoot and Enter for missiles.</p>
     <section id="hangar">
       <h3>Choose a level</h3>
-      <div id="pager"><button id="pagePrev" type="button">◀</button> <span id="pageLabel"></span> <button id="pageNext" type="button">▶</button> <button id="pageCur" type="button">Go to my level</button> <button id="ownerBtn" type="button" title="Owner code">🔑</button></div>
+      <div id="pager"><button id="pagePrev" type="button">◀</button> <span id="pageLabel"></span> <button id="pageNext" type="button">▶</button> <button id="pageCur" type="button">Go to my level</button> <button id="pageFar" type="button" title="Select the farthest level you have unlocked">Go to farthest level</button> <button id="ownerBtn" type="button" title="Owner code">🔑</button></div>
       <div id="levels"></div>
       <p id="goal"></p>
       <button id="fly" type="button">Take off!</button>
@@ -172,6 +172,7 @@
     document.querySelector("#pagePrev").onclick = () => { levelPage -= 1; renderLevels(); };
     document.querySelector("#pageNext").onclick = () => { levelPage += 1; renderLevels(); };
     document.querySelector("#pageCur").onclick = () => { levelPage = Math.floor((save.pick - 1) / PAGE); renderLevels(); };
+    document.querySelector("#pageFar").onclick = () => { save.pick = Math.min(save.unlocked, LEVELS.length); persist(); levelPage = Math.floor((save.pick - 1) / PAGE); renderLevels(); };
     levelsEl.addEventListener("click", (event) => { const b = event.target.closest("button[data-level]"); if (!b || b.disabled) return; save.pick = Number(b.dataset.level); persist(); renderLevels(); });
     const keys = new Set(), clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     let mode = "hangar", game = null, last = performance.now(), idleTime = 0;
